@@ -77,6 +77,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * @param validationModel Model used for the key-validation probe. Defaults to [VALIDATION_MODEL].
  * @param observationRegistry Micrometer registry for Spring AI's chat model instrumentation.
  * @param restClientBuilder Unused since Spring AI 2.0; retained for source compatibility.
+ * @param workspaceId Sent as the `anthropic-workspace-id` header, which Anthropic requires for a key
+ * that is not scoped to a workspace. No header is sent when null or blank.
  */
 open class AnthropicModelFactory(
     private val apiKey: String,
@@ -85,13 +87,25 @@ open class AnthropicModelFactory(
     protected val observationRegistry: ObservationRegistry = ObservationRegistry.NOOP,
     @Suppress("UNUSED_PARAMETER")
     restClientBuilder: ObjectProvider<RestClient.Builder> = ObjectProviders.empty(),
+    private val workspaceId: String? = null,
 ) : ByokFactory<LlmService<*>>, AutoCloseable {
+
+    @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
+    constructor(
+        apiKey: String,
+        baseUrl: String? = null,
+        validationModel: String = VALIDATION_MODEL,
+        observationRegistry: ObservationRegistry = ObservationRegistry.NOOP,
+        restClientBuilder: ObjectProvider<RestClient.Builder> = ObjectProviders.empty(),
+    ) : this(apiKey, baseUrl, validationModel, observationRegistry, restClientBuilder, null)
 
     protected val logger = LoggerFactory.getLogger(javaClass)
 
     companion object {
         /** Default model used for key validation probes — cheapest available. */
         const val VALIDATION_MODEL = AnthropicModels.CLAUDE_HAIKU_4_5
+
+        private const val WORKSPACE_ID_HEADER = "anthropic-workspace-id"
 
         private val READ_TIMEOUT: Duration = Duration.ofMillis(600_000)
         private val cleanupLogger = LoggerFactory.getLogger(AnthropicModelFactory::class.java)
@@ -123,6 +137,7 @@ open class AnthropicModelFactory(
             logger.info("Using custom Anthropic base URL: {}", baseUrl)
             builder.baseUrl(baseUrl)
         }
+        if (!workspaceId.isNullOrBlank()) builder.putHeader(WORKSPACE_ID_HEADER, workspaceId)
         return builder.build()
     }
 
@@ -140,6 +155,7 @@ open class AnthropicModelFactory(
             .apiKey(apiKey)
             .timeout(READ_TIMEOUT)
         if (!baseUrl.isNullOrBlank()) builder.baseUrl(baseUrl)
+        if (!workspaceId.isNullOrBlank()) builder.putHeader(WORKSPACE_ID_HEADER, workspaceId)
         return builder.build()
     }
 

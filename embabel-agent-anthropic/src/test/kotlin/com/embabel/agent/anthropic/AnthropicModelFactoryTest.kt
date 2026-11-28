@@ -378,6 +378,61 @@ class AnthropicModelFactoryBuildValidatedTest {
     }
 
     @Test
+    fun `a configured workspace ID is sent by both the sync and the async client`() {
+        assertEquals(listOf("wrkspc_123", "wrkspc_123"), workspaceHeaders("wrkspc_123"))
+    }
+
+    @Test
+    fun `no workspace header is sent when the workspace ID is absent or blank`() {
+        assertEquals(listOf(null, null), workspaceHeaders(null))
+        assertEquals(listOf(null, null), workspaceHeaders(" "))
+    }
+
+    @Test
+    fun `the constructors earlier callers link to are still there`() {
+        val types = arrayOf(
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            ObservationRegistry::class.java,
+            ObjectProvider::class.java,
+        )
+        AnthropicModelFactory::class.java.getConstructor(*types)
+        AnthropicModelFactory::class.java.getConstructor(
+            *types, Integer.TYPE, Class.forName("kotlin.jvm.internal.DefaultConstructorMarker"),
+        )
+    }
+
+    /** The `anthropic-workspace-id` header of one request from each of the factory's two clients. */
+    private fun workspaceHeaders(workspaceId: String?): List<String?> {
+        val headers = mutableListOf<String?>()
+        val local = HttpServer.create(InetSocketAddress(0), 0)
+        local.createContext("/v1/models") { exchange ->
+            headers.add(exchange.requestHeaders.getFirst("anthropic-workspace-id"))
+            val body = """{"data":[],"has_more":false,"first_id":null,"last_id":null}""".toByteArray()
+            exchange.responseHeaders.set("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        local.start()
+        try {
+            object : AnthropicModelFactory(
+                apiKey = "test-key",
+                baseUrl = "http://localhost:${local.address.port}",
+                workspaceId = workspaceId,
+            ) {
+                fun listModelsWithBothClients() {
+                    syncClient().models().list()
+                    asyncClient().models().list().get()
+                }
+            }.use { it.listModelsWithBothClients() }
+        } finally {
+            local.stop(0)
+        }
+        return headers
+    }
+
+    @Test
     fun `buildValidated rejects a blank key without calling the provider`() {
         var requests = 0
         server.createContext("/v1/messages") { exchange ->
