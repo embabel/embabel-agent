@@ -28,7 +28,6 @@ import com.embabel.common.ai.autoconfig.RegisteredModel
 import com.embabel.common.ai.model.EmbeddingService
 import com.embabel.common.ai.model.LlmOptions
 import com.embabel.common.ai.model.OptionsConverter
-import com.embabel.common.ai.model.PerTokenPricingModel
 import com.embabel.common.ai.model.PricingModel
 import com.embabel.common.ai.model.ReasoningEffort
 import com.embabel.common.ai.model.SpringAiEmbeddingService
@@ -232,12 +231,7 @@ class GoogleGenAiModelsConfig(
                 ?: GoogleGenAiOptionsConverter,
             thinkingSupported = true,
             knowledgeCutoffDate = modelDef.knowledgeCutoffDate,
-            pricingModel = modelDef.pricingModel?.let {
-                PerTokenPricingModel(
-                    usdPer1mInputTokens = it.usdPer1mInputTokens,
-                    usdPer1mOutputTokens = it.usdPer1mOutputTokens,
-                )
-            },
+            pricingModel = modelDef.pricingModel,
             toolResponseContentAdapter = TOOL_RESPONSE_CONTENT_ADAPTER,
             nativeUsageReader = GoogleGenAiNativeUsageReader,
         )

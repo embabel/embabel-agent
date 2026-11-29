@@ -19,6 +19,7 @@ import com.embabel.agent.api.models.GoogleGenAiModels
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.core.io.DefaultResourceLoader
 import java.io.File
@@ -129,6 +130,31 @@ class GoogleGenAiModelLoaderTest {
         assertNotNull(model.pricingModel, "$modelId should have a price")
         assertEquals(2.0, model.pricingModel?.usdPer1mInputTokens)
         assertEquals(10.0, model.pricingModel?.usdPer1mOutputTokens)
+    }
+
+    /**
+     * Google's published cache prices (aistudio.google.com/docs/pricing, Standard tier, prompts up to
+     * 200k tokens). Implicit cache hits are billed there; implicit caching has no write or storage charge.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "gemini-4-hydrogen, 0.075",
+        "gemini-4-neon, 0.15",
+        "gemini-4-carbon, 0.10",
+        "gemini-4-argon, 0.10",
+        "gemini-3.8-flash, 0.075",
+        "gemini-3.6-flash, 0.075",
+        "gemini-3.5-flash-lite, 0.03",
+        "gemini-3.1-flash-lite, 0.025",
+        "gemini-3.1-pro-preview, 0.20",
+        "gemini-3.1-pro-preview-customtools, 0.20",
+        "gemini-3-flash-preview, 0.05",
+        "gemini-2.5-flash-lite, 0.01",
+    )
+    fun `a model should have its cache read price`(modelId: String, usdPer1mCacheRead: Double) {
+        val model = GoogleGenAiModelLoader().loadAutoConfigMetadata().models.single { it.modelId == modelId }
+
+        assertEquals(usdPer1mCacheRead, model.pricingModel?.usdPer1mCacheReadInputTokens)
     }
 
     @Test

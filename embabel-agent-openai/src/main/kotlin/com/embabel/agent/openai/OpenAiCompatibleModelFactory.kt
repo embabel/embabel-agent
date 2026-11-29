@@ -17,6 +17,7 @@ package com.embabel.agent.openai
 
 import com.embabel.agent.api.models.AtlasCloudModels
 import com.embabel.agent.api.models.DeepSeekModels
+import com.embabel.agent.api.models.GeminiModels
 import com.embabel.agent.api.models.GoogleGenAiModels
 import com.embabel.agent.api.models.MistralAiModels
 import com.embabel.agent.api.models.OpenAiModels
@@ -165,6 +166,15 @@ open class OpenAiCompatibleModelFactory(
                 forwardsReasoningEffort
             },
         )
+
+        /**
+         * Gemini's reader for Gemini, OpenAI's for every other provider. Gemini's own module names the
+         * provider [GeminiModels.PROVIDER]; a user's own key reaches the same endpoint as [GoogleGenAiModels.PROVIDER].
+         */
+        private fun defaultNativeUsageReader(provider: String): SpringAiNativeUsageReader =
+            if (provider.equals(GeminiModels.PROVIDER, ignoreCase = true) ||
+                provider.equals(GoogleGenAiModels.PROVIDER, ignoreCase = true)
+            ) GeminiNativeUsageReader else OpenAiNativeUsageReader
 
         private val RESPONSES_OBJECT_MAPPER = ObjectMapper()
         private const val OPENAI_API_HOST = "api.openai.com"
@@ -624,8 +634,9 @@ open class OpenAiCompatibleModelFactory(
      * OpenAI-compatible server accepts the field; a provider whose server does - LM Studio, Docker
      * Model Runner - passes true, so a caller can turn a local thinking model's reasoning down.
      *
-     * [nativeUsageReader] reads each call's provider usage. It defaults to OpenAI's; a provider whose
-     * endpoint counts tokens differently (Gemini puts thinking only in `total_tokens`) passes its own.
+     * [nativeUsageReader] reads each call's provider usage. It defaults to Gemini's for Gemini, which
+     * puts thinking only in `total_tokens`, and to OpenAI's for every other provider; a provider whose
+     * endpoint counts tokens differently passes its own.
      */
     @JvmOverloads
     fun openAiCompatibleLlm(
@@ -637,7 +648,7 @@ open class OpenAiCompatibleModelFactory(
         @Suppress("UNUSED_PARAMETER")
         retryTemplate: RetryTemplate? = null,
         forwardsReasoningEffort: Boolean = provider.equals(OpenAiModels.PROVIDER, ignoreCase = true),
-        nativeUsageReader: SpringAiNativeUsageReader = OpenAiNativeUsageReader,
+        nativeUsageReader: SpringAiNativeUsageReader = defaultNativeUsageReader(provider),
     ): LlmService<*> {
         return SpringAiLlmService(
             name = model,
