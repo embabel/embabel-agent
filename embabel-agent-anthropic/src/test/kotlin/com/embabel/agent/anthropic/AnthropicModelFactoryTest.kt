@@ -36,6 +36,7 @@ import io.mockk.spyk
 import io.mockk.verify
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -154,6 +155,69 @@ class AnthropicModelFactoryTest {
         )
         val service = factory.build(model = AnthropicModels.CLAUDE_HAIKU_4_5) as SpringAiLlmService
         assertTrue(service.name.isNotEmpty())
+    }
+
+    @Test
+    fun `a configured workspace ID is sent by both the sync and the async client`() {
+        assertEquals(listOf("wrkspc_123", "wrkspc_123"), workspaceHeaders("wrkspc_123"))
+    }
+
+    @Test
+    fun `surrounding whitespace is not sent with the workspace ID`() {
+        assertEquals(listOf("wrkspc_123", "wrkspc_123"), workspaceHeaders("  wrkspc_123\n"))
+    }
+
+    @Test
+    fun `no workspace header is sent when the workspace ID is absent or blank`() {
+        assertEquals(listOf(null, null), workspaceHeaders(null))
+        assertEquals(listOf(null, null), workspaceHeaders(" "))
+    }
+
+    @Test
+    fun `the constructors earlier callers link to are still there`() {
+        val types = arrayOf(
+            String::class.java,
+            String::class.java,
+            String::class.java,
+            ObservationRegistry::class.java,
+            ObjectProvider::class.java,
+        )
+        // A synthetic constructor links for compiled callers but cannot be called from Java source.
+        assertFalse(AnthropicModelFactory::class.java.getConstructor(*types).isSynthetic)
+        val defaults = AnthropicModelFactory::class.java.getConstructor(
+            *types, Integer.TYPE, Class.forName("kotlin.jvm.internal.DefaultConstructorMarker"),
+        )
+        // A Kotlin caller that passed only the API key: every other argument is omitted.
+        defaults.newInstance("test-key", null, null, null, null, 0b11110, null).close()
+    }
+
+    /** The `anthropic-workspace-id` header of one request from each of the factory's two clients. */
+    private fun workspaceHeaders(workspaceId: String?): List<String?> {
+        val headers = mutableListOf<String?>()
+        val local = HttpServer.create(InetSocketAddress(0), 0)
+        local.createContext("/v1/models") { exchange ->
+            headers.add(exchange.requestHeaders.getFirst("anthropic-workspace-id"))
+            val body = """{"data":[],"has_more":false,"first_id":null,"last_id":null}""".toByteArray()
+            exchange.responseHeaders.set("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        local.start()
+        try {
+            object : AnthropicModelFactory(
+                apiKey = "test-key",
+                baseUrl = "http://localhost:${local.address.port}",
+                workspaceId = workspaceId,
+            ) {
+                fun listModelsWithBothClients() {
+                    syncClient().models().list()
+                    asyncClient().models().list().get()
+                }
+            }.use { it.listModelsWithBothClients() }
+        } finally {
+            local.stop(0)
+        }
+        return headers
     }
 }
 
@@ -375,61 +439,6 @@ class AnthropicModelFactoryBuildValidatedTest {
         assertThrows<InvalidApiKeyException> {
             factory().buildValidated(AnthropicModels.CLAUDE_HAIKU_4_5)
         }
-    }
-
-    @Test
-    fun `a configured workspace ID is sent by both the sync and the async client`() {
-        assertEquals(listOf("wrkspc_123", "wrkspc_123"), workspaceHeaders("wrkspc_123"))
-    }
-
-    @Test
-    fun `no workspace header is sent when the workspace ID is absent or blank`() {
-        assertEquals(listOf(null, null), workspaceHeaders(null))
-        assertEquals(listOf(null, null), workspaceHeaders(" "))
-    }
-
-    @Test
-    fun `the constructors earlier callers link to are still there`() {
-        val types = arrayOf(
-            String::class.java,
-            String::class.java,
-            String::class.java,
-            ObservationRegistry::class.java,
-            ObjectProvider::class.java,
-        )
-        AnthropicModelFactory::class.java.getConstructor(*types)
-        AnthropicModelFactory::class.java.getConstructor(
-            *types, Integer.TYPE, Class.forName("kotlin.jvm.internal.DefaultConstructorMarker"),
-        )
-    }
-
-    /** The `anthropic-workspace-id` header of one request from each of the factory's two clients. */
-    private fun workspaceHeaders(workspaceId: String?): List<String?> {
-        val headers = mutableListOf<String?>()
-        val local = HttpServer.create(InetSocketAddress(0), 0)
-        local.createContext("/v1/models") { exchange ->
-            headers.add(exchange.requestHeaders.getFirst("anthropic-workspace-id"))
-            val body = """{"data":[],"has_more":false,"first_id":null,"last_id":null}""".toByteArray()
-            exchange.responseHeaders.set("Content-Type", "application/json")
-            exchange.sendResponseHeaders(200, body.size.toLong())
-            exchange.responseBody.use { it.write(body) }
-        }
-        local.start()
-        try {
-            object : AnthropicModelFactory(
-                apiKey = "test-key",
-                baseUrl = "http://localhost:${local.address.port}",
-                workspaceId = workspaceId,
-            ) {
-                fun listModelsWithBothClients() {
-                    syncClient().models().list()
-                    asyncClient().models().list().get()
-                }
-            }.use { it.listModelsWithBothClients() }
-        } finally {
-            local.stop(0)
-        }
-        return headers
     }
 
     @Test

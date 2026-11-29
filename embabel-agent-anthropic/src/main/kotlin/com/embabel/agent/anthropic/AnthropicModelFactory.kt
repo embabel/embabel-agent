@@ -45,6 +45,7 @@ import java.time.Duration
 import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.jvm.internal.DefaultConstructorMarker
 
 /**
  * Builds Anthropic [LlmService] instances from a raw API key.
@@ -80,7 +81,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * @param workspaceId Sent as the `anthropic-workspace-id` header, which Anthropic requires for a key
  * that is not scoped to a workspace. No header is sent when null or blank.
  */
-open class AnthropicModelFactory(
+open class AnthropicModelFactory @JvmOverloads constructor(
     private val apiKey: String,
     private val baseUrl: String? = null,
     private val validationModel: String = VALIDATION_MODEL,
@@ -90,14 +91,26 @@ open class AnthropicModelFactory(
     private val workspaceId: String? = null,
 ) : ByokFactory<LlmService<*>>, AutoCloseable {
 
+    /** Binary compatibility: the synthetic constructor Kotlin callers compiled before [workspaceId] link to. */
+    @Suppress("UNUSED_PARAMETER")
     @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
     constructor(
         apiKey: String,
-        baseUrl: String? = null,
-        validationModel: String = VALIDATION_MODEL,
-        observationRegistry: ObservationRegistry = ObservationRegistry.NOOP,
-        restClientBuilder: ObjectProvider<RestClient.Builder> = ObjectProviders.empty(),
-    ) : this(apiKey, baseUrl, validationModel, observationRegistry, restClientBuilder, null)
+        baseUrl: String?,
+        validationModel: String?,
+        observationRegistry: ObservationRegistry?,
+        restClientBuilder: ObjectProvider<RestClient.Builder>?,
+        mask: Int,
+        marker: DefaultConstructorMarker?,
+    ) : this(
+        // Bit n of mask is set when the old caller omitted the n-th argument (0-based).
+        apiKey = apiKey,
+        baseUrl = baseUrl,
+        validationModel = if (mask and 0b00100 != 0) VALIDATION_MODEL else validationModel!!,
+        observationRegistry = if (mask and 0b01000 != 0) ObservationRegistry.NOOP else observationRegistry!!,
+        restClientBuilder = if (mask and 0b10000 != 0) ObjectProviders.empty() else restClientBuilder!!,
+        workspaceId = null,
+    )
 
     protected val logger = LoggerFactory.getLogger(javaClass)
 
@@ -137,7 +150,7 @@ open class AnthropicModelFactory(
             logger.info("Using custom Anthropic base URL: {}", baseUrl)
             builder.baseUrl(baseUrl)
         }
-        if (!workspaceId.isNullOrBlank()) builder.putHeader(WORKSPACE_ID_HEADER, workspaceId)
+        if (!workspaceId.isNullOrBlank()) builder.putHeader(WORKSPACE_ID_HEADER, workspaceId.trim())
         return builder.build()
     }
 
@@ -155,7 +168,7 @@ open class AnthropicModelFactory(
             .apiKey(apiKey)
             .timeout(READ_TIMEOUT)
         if (!baseUrl.isNullOrBlank()) builder.baseUrl(baseUrl)
-        if (!workspaceId.isNullOrBlank()) builder.putHeader(WORKSPACE_ID_HEADER, workspaceId)
+        if (!workspaceId.isNullOrBlank()) builder.putHeader(WORKSPACE_ID_HEADER, workspaceId.trim())
         return builder.build()
     }
 

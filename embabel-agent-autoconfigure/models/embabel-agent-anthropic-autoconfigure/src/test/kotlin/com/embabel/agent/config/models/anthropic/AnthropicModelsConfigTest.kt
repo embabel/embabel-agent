@@ -165,6 +165,7 @@ class AnthropicModelsConfigTest {
     @CsvSource(
         "wrkspc_env, wrkspc_property, wrkspc_env",
         "'', wrkspc_property, wrkspc_property",
+        "'   ', wrkspc_property, wrkspc_property",
         ", wrkspc_property, wrkspc_property",
     )
     fun `workspace ID comes from the environment variable, else from the property`(
@@ -190,10 +191,15 @@ class AnthropicModelsConfigTest {
                 observationRegistry = beanFactory.getBeanProvider(ObservationRegistry::class.java),
                 restClientBuilder = beanFactory.getBeanProvider(RestClient.Builder::class.java),
                 configurableBeanFactory = beanFactory,
+                modelLoader = object : LlmAutoConfigMetadataLoader<AnthropicModelDefinitions> {
+                    override fun loadAutoConfigMetadata() = AnthropicModelDefinitions(
+                        models = listOf(AnthropicModelDefinition(name = "haiku", modelId = "claude-haiku-4-5")),
+                    )
+                },
                 envWorkspaceId = env,
             ).use {
                 it.anthropicModelsInitializer()
-                val llm = beanFactory.getBean("claude_haiku_45") as SpringAiLlmService
+                val llm = beanFactory.getBean("haiku") as SpringAiLlmService
                 assertThrows<Exception> {
                     llm.createMessageSender(LlmOptions()).call(listOf(UserMessage("Hi")), emptyList())
                 }
