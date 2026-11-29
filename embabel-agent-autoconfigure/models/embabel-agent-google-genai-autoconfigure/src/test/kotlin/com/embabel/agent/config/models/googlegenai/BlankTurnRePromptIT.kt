@@ -43,7 +43,7 @@ import org.springframework.context.ApplicationContext
     matches = ".+",
     disabledReason = "Integration test requires GOOGLE_PROJECT_ID",
 )
-class BlankTurnRePromptIT : BlankTurnRePromptTestSupport(GoogleGenAiModels.GEMINI_2_5_FLASH) {
+class BlankTurnRePromptIT : BlankTurnRePromptTestSupport(GoogleGenAiModels.GEMINI_3_8_FLASH) {
 
     override fun withContext(check: (ApplicationContext) -> Unit) {
         ApplicationContextRunner()
@@ -51,7 +51,8 @@ class BlankTurnRePromptIT : BlankTurnRePromptTestSupport(GoogleGenAiModels.GEMIN
             .withPropertyValues(
                 // Vertex mode: this is where a blank assistant turn is rejected.
                 "embabel.agent.platform.models.googlegenai.project-id=\${GOOGLE_PROJECT_ID}",
-                "embabel.agent.platform.models.googlegenai.location=us-central1",
+                // gemini-3.8-flash is not served in us-central1.
+                "embabel.agent.platform.models.googlegenai.location=global",
                 // One attempt, so a rejected re-prompt fails fast instead of sitting out the backoff.
                 "embabel.agent.platform.models.googlegenai.max-attempts=1",
             )

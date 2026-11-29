@@ -15,14 +15,18 @@
  */
 package com.embabel.agent.spi.support.streaming
 
+import com.embabel.agent.api.event.LlmInvocationEvent
 import com.embabel.agent.api.event.LlmRequestEvent
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
+import com.embabel.agent.api.tool.callback.ToolCallInspector
 import com.embabel.agent.core.Action
 import com.embabel.agent.core.AgentProcess
+import com.embabel.agent.core.LlmInvocation
 import com.embabel.agent.core.support.LlmInteraction
 import com.embabel.agent.spi.LlmService
 import com.embabel.agent.spi.ToolDecorator
+import com.embabel.agent.spi.loop.streaming.LlmInferenceStreamEvent
 import com.embabel.agent.spi.loop.streaming.LlmMessageStreamer
 import com.embabel.agent.spi.loop.streaming.DefaultStreamingToolLoop
 import com.embabel.agent.spi.loop.AutoCorrectionPolicy
@@ -36,12 +40,16 @@ import com.embabel.agent.spi.support.buildPromptContributionsString
 import com.embabel.agent.spi.support.guardrails.validateUserInput
 import com.embabel.chat.Message
 import com.embabel.chat.UserMessage
+import com.embabel.common.ai.converters.SchemaGeneratorCustomizer
 import com.embabel.common.ai.converters.streaming.StreamingJacksonOutputConverter
 import com.embabel.common.core.streaming.StreamingEvent
+import com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder
 import tools.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
+import java.time.Duration
+import java.time.Instant
 
 /**
  * Vendor-neutral implementation of [StreamingLlmOperations].
@@ -57,12 +65,14 @@ import reactor.core.publisher.Mono
  * @param objectMapper ObjectMapper for JSON parsing
  * @param llmService The LLM service for prompt contributions
  * @param toolDecorator Decorator to make tools platform-aware
+ * @param schemaGeneratorCustomizer Configures the JSON schema generator, as for non-streaming calls
  */
 internal class StreamingLlmOperationsImpl(
     private val messageStreamer: LlmMessageStreamer,
     private val objectMapper: ObjectMapper,
     private val llmService: LlmService<*>,
     private val toolDecorator: ToolDecorator,
+    private val schemaGeneratorCustomizer: SchemaGeneratorCustomizer,
 ) : StreamingLlmOperations {
 
     private val logger = LoggerFactory.getLogger(StreamingLlmOperationsImpl::class.java)
@@ -207,12 +217,15 @@ internal class StreamingLlmOperationsImpl(
         @Suppress("UNCHECKED_CAST")
         val outputClassAny = outputClass as Class<Any>
         @Suppress("UNCHECKED_CAST")
-        val streamingConverter = StreamingJacksonOutputConverter<Any>(
+        val streamingConverter = object : StreamingJacksonOutputConverter<Any>(
             clazz = outputClassAny,
             objectMapper = objectMapper,
             fieldFilter = interaction.fieldFilter,
             thinkingEnabled = interaction.llm.thinking?.enabled ?: false,
-        ) as StreamingJacksonOutputConverter<O>
+        ) {
+            override fun schemaGeneratorConfigBuilder(): SchemaGeneratorConfigBuilder =
+                super.schemaGeneratorConfigBuilder().also(schemaGeneratorCustomizer::customize)
+        } as StreamingJacksonOutputConverter<O>
 
         // Build prompt contributions with streaming format instructions
         val promptContributions = buildPromptContributions(interaction)
@@ -320,7 +333,7 @@ internal class StreamingLlmOperationsImpl(
         }
 
         return DefaultStreamingToolLoop(
-            messageStreamer = messageStreamer,
+            messageStreamer = agentProcess?.let { recordingUsage(it, interaction) } ?: messageStreamer,
             objectMapper = objectMapper,
             injectionStrategy = injectionStrategy,
             maxIterations = interaction.maxToolIterations,
@@ -330,6 +343,44 @@ internal class StreamingLlmOperationsImpl(
             toolNotFoundPolicy = interaction.toolNotFoundPolicy ?: AutoCorrectionPolicy(),
         ).execute(messages, tools)
     }
+
+    /**
+     * Records each inference's terminal usage in [agentProcess], as the synchronous path's
+     * billing inspector does, so streaming counts toward process usage, cost and budgets.
+     */
+    private fun recordingUsage(agentProcess: AgentProcess, interaction: LlmInteraction): LlmMessageStreamer =
+        object : LlmMessageStreamer {
+            override fun stream(
+                messages: List<Message>,
+                tools: List<Tool>,
+                toolCallInspectors: List<ToolCallInspector>,
+            ): Flux<String> = messageStreamer.stream(messages, tools, toolCallInspectors)
+
+            override fun streamInference(
+                messages: List<Message>,
+                tools: List<Tool>,
+            ): Flux<LlmInferenceStreamEvent> = Flux.defer {
+                val start = Instant.now()
+                messageStreamer.streamInference(messages, tools).doOnNext { event ->
+                    val usage = (event as? LlmInferenceStreamEvent.Complete)?.usage ?: return@doOnNext
+                    val invocation = LlmInvocation(
+                        llmMetadata = llmService,
+                        usage = usage,
+                        agentName = agentProcess.agent.name,
+                        timestamp = start,
+                        runningTime = Duration.between(start, Instant.now()),
+                    )
+                    agentProcess.recordLlmInvocation(invocation)
+                    agentProcess.processContext.onProcessEvent(
+                        LlmInvocationEvent(
+                            agentProcess = agentProcess,
+                            invocation = invocation,
+                            interactionId = interaction.id.value,
+                        )
+                    )
+                }
+            }
+        }
 
     /**
      * Convert raw streaming chunks to NDJSON lines.

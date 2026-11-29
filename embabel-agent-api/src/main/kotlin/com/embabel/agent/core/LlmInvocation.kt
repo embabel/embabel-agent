@@ -55,11 +55,8 @@ interface LlmInvocationHistory {
      * Cost will correctly reflect this.
      * Look in the list for more details about what tokens were spent where.
      */
-    fun usage(): Usage {
-        val promptTokens = llmInvocations.sumOf { it.usage.promptTokens ?: 0 }
-        val completionTokens = llmInvocations.sumOf { it.usage.completionTokens ?: 0 }
-        return Usage(promptTokens, completionTokens, null)
-    }
+    fun usage(): Usage =
+        llmInvocations.fold(Usage(0, 0, null)) { total, invocation -> total + invocation.usage }
 
     /** Total LLM call count. Default = own; overridable for subtree aggregation. */
     fun llmInvocationCount(): Int = llmInvocations.size
@@ -89,12 +86,17 @@ data class LlmInvocation(
 ) : Timestamped, Timed {
 
     /**
-     * Dollar cost of this interaction.
+     * Dollar cost of this interaction. [Usage.billableUsage] travels as the Spring AI native usage,
+     * so a [com.embabel.common.ai.model.PricingModel] that overrides `costOf(Usage)` still prices every call.
      */
     fun cost(): Double = llmMetadata.pricingModel?.costOf(
         DefaultUsage(
             usage.promptTokens ?: 0,
             usage.completionTokens ?: 0,
+            (usage.promptTokens ?: 0) + (usage.completionTokens ?: 0),
+            usage.billableUsage,
+            usage.cacheReadInputTokens?.toLong(),
+            usage.cacheWriteInputTokens?.toLong(),
         )
     ) ?: 0.0
 }

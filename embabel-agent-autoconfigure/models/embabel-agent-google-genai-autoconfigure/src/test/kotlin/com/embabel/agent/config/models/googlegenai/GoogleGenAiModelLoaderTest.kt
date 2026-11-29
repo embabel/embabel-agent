@@ -18,6 +18,8 @@ package com.embabel.agent.config.models.googlegenai
 import com.embabel.agent.api.models.GoogleGenAiModels
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.core.io.DefaultResourceLoader
 import java.io.File
 import java.nio.file.Files
@@ -105,6 +107,9 @@ class GoogleGenAiModelLoaderTest {
 
         val modelIds = result.models.map { it.modelId }
         listOf(
+            GoogleGenAiModels.GEMINI_4_HYDROGEN,
+            GoogleGenAiModels.GEMINI_4_NEON,
+            GoogleGenAiModels.GEMINI_4_CARBON,
             GoogleGenAiModels.GEMINI_4_ARGON,
             GoogleGenAiModels.GEMINI_3_8_FLASH,
             GoogleGenAiModels.GEMINI_3_6_FLASH,
@@ -114,6 +119,34 @@ class GoogleGenAiModelLoaderTest {
             GoogleGenAiModels.GEMINI_EMBEDDING_2 in result.embeddingModels.map { it.modelId },
             "Missing embedding model ${GoogleGenAiModels.GEMINI_EMBEDDING_2}",
         )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [GoogleGenAiModels.GEMINI_4_CARBON, GoogleGenAiModels.GEMINI_4_ARGON])
+    fun `Gemini 4 model should have its introductory price`(modelId: String) {
+        val model = GoogleGenAiModelLoader().loadAutoConfigMetadata().models.single { it.modelId == modelId }
+
+        assertNotNull(model.pricingModel, "$modelId should have a price")
+        assertEquals(2.0, model.pricingModel?.usdPer1mInputTokens)
+        assertEquals(10.0, model.pricingModel?.usdPer1mOutputTokens)
+    }
+
+    @Test
+    fun `Gemini 4 Hydrogen should have its price`() {
+        val model = GoogleGenAiModelLoader().loadAutoConfigMetadata().models
+            .single { it.modelId == GoogleGenAiModels.GEMINI_4_HYDROGEN }
+
+        assertEquals(1.5, model.pricingModel?.usdPer1mInputTokens)
+        assertEquals(7.5, model.pricingModel?.usdPer1mOutputTokens)
+    }
+
+    @Test
+    fun `Gemini 4 Neon should have its price`() {
+        val model = GoogleGenAiModelLoader().loadAutoConfigMetadata().models
+            .single { it.modelId == GoogleGenAiModels.GEMINI_4_NEON }
+
+        assertEquals(3.0, model.pricingModel?.usdPer1mInputTokens)
+        assertEquals(15.0, model.pricingModel?.usdPer1mOutputTokens)
     }
 
     @Test
@@ -407,7 +440,8 @@ class GoogleGenAiModelLoaderTest {
     }
 
     @Test
-    fun `should load all 13 expected Google GenAI models`() {
+    @Suppress("DEPRECATION")
+    fun `should load all 16 expected Google GenAI models`() {
 
         // Arrange
         val loader = GoogleGenAiModelLoader()
@@ -416,20 +450,28 @@ class GoogleGenAiModelLoaderTest {
         val result = loader.loadAutoConfigMetadata()
 
         // Assert
-        assertEquals(13, result.models.size, "Should load exactly 13 Google GenAI models")
+        assertEquals(16, result.models.size, "Should load exactly 16 Google GenAI models")
 
-        val expectedModels = listOf(
-            "gemini_4_argon", "gemini_3_8_flash", "gemini_3_6_flash", "gemini_3_5_flash_lite",
-            "gemini_3_1_pro_preview", "gemini_3_1_pro_preview_customtools",
-            "gemini_3_flash_preview", "gemini_3_1_flash_lite_preview", "gemini_25_pro", "gemini_25_flash",
-            "gemini_25_flash_lite",
-            "gemini_3_5_flash", "gemini_3_1_flash_lite"
+        val expectedModelIds = listOf(
+            GoogleGenAiModels.GEMINI_4_HYDROGEN,
+            GoogleGenAiModels.GEMINI_4_NEON,
+            GoogleGenAiModels.GEMINI_4_CARBON,
+            GoogleGenAiModels.GEMINI_4_ARGON,
+            GoogleGenAiModels.GEMINI_3_8_FLASH,
+            GoogleGenAiModels.GEMINI_3_6_FLASH,
+            GoogleGenAiModels.GEMINI_3_5_FLASH_LITE,
+            GoogleGenAiModels.GEMINI_3_5_FLASH,
+            GoogleGenAiModels.GEMINI_3_1_PRO_PREVIEW,
+            GoogleGenAiModels.GEMINI_3_1_PRO_PREVIEW_CUSTOMTOOLS,
+            GoogleGenAiModels.GEMINI_3_FLASH_PREVIEW,
+            GoogleGenAiModels.GEMINI_3_1_FLASH_LITE,
+            GoogleGenAiModels.GEMINI_3_1_FLASH_LITE_PREVIEW,
+            GoogleGenAiModels.GEMINI_2_5_PRO,
+            GoogleGenAiModels.GEMINI_2_5_FLASH,
+            GoogleGenAiModels.GEMINI_2_5_FLASH_LITE,
         )
 
-        expectedModels.forEach { expectedName ->
-            assertTrue(result.models.any { it.name == expectedName },
-                "Should have model: $expectedName")
-        }
+        assertEquals(expectedModelIds.toSet(), result.models.map { it.modelId }.toSet())
     }
 
     @Test
@@ -866,6 +908,34 @@ class GoogleGenAiModelLoaderTest {
         // Assert
         assertEquals(0, result.models.size)
         assertEquals(1, result.embeddingModels.size)
+    }
+
+    @Test
+    fun `should read thinking can_be_disabled per model`() {
+        val tempFile = createTempYamlFile(
+            """
+            models:
+              - name: can-off
+                model_id: gemini-can-off
+                thinking:
+                  can_be_disabled: true
+              - name: cannot-off
+                model_id: gemini-cannot-off
+                thinking:
+                  can_be_disabled: false
+              - name: undeclared
+                model_id: gemini-undeclared
+        """.trimIndent()
+        )
+
+        val result = GoogleGenAiModelLoader(
+            resourceLoader = DefaultResourceLoader(),
+            configPath = "file:${tempFile.absolutePath}"
+        ).loadAutoConfigMetadata()
+
+        assertEquals(true, result.models[0].thinking?.canBeDisabled)
+        assertEquals(false, result.models[1].thinking?.canBeDisabled)
+        assertNull(result.models[2].thinking)
     }
 
     private fun createTempYamlFile(content: String): File {
