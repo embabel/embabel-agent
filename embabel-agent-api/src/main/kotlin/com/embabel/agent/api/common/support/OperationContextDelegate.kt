@@ -529,7 +529,15 @@ internal data class OperationContextDelegate(
         val tagHintContributor = thinking?.includedTags
             ?.takeIf { thinking.injectSystemPrompt }
             ?.first()
-            ?.let { tag -> PromptContributor.fixed("You must provide your reasoning wrapped in <$tag></$tag> tags.") }
+            ?.let { tag ->
+                PromptContributor.fixed(
+                    """
+                    You MUST provide your reasoning inside <$tag></$tag> tags, outside any JSON object (before or after it).
+                    You MUST NOT put the reasoning inside a JSON object (not in any field, no extra fields).
+                    You MUST apply any JSON-only instructions below to the JSON object only.
+                    """.trimIndent()
+                )
+            }
         val toolConfig = resolveToolConfig()
         return LlmInteraction(
             llm = thinkingEnabledLlm,
