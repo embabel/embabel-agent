@@ -1137,6 +1137,9 @@ The `@LlmTool` annotation supports:
 - `name`: Tool name (defaults to method name if empty)
 - `description`: Description of what the tool does (required)
 - `returnDirect`: Whether to return the result directly without further LLM processing
++
+In parallel mode, the loop collects the batch results before returning.
+If several tools request direct return, the loop returns the last of their available results in the model's tool-call order.
 
 The `@LlmTool.Param` annotation supports:
 

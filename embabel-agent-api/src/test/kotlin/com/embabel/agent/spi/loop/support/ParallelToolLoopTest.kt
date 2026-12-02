@@ -47,6 +47,8 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -143,6 +145,49 @@ class ParallelToolLoopTest {
 
             assertEquals("Done!", result.result)
             assertEquals(1, toolCalled.get())
+        }
+    }
+
+    @Nested
+    inner class ReturnDirectTest {
+
+        @ParameterizedTest
+        @ValueSource(booleans = [false, true])
+        fun `returnDirect in a parallel batch skips the next model call`(siblingReturnsDirectly: Boolean) {
+            val directTool = Tool.of(
+                name = "start_task",
+                description = "Start a background task",
+                metadata = Tool.Metadata(returnDirect = true),
+            ) { Tool.Result.text("Task started") }
+            val siblingTool = Tool.of(
+                name = "get_status",
+                description = "Get the current status",
+                metadata = Tool.Metadata(returnDirect = siblingReturnsDirectly),
+            ) { Tool.Result.text("Ready") }
+            val toolLoop = ParallelToolLoop(
+                llmMessageSender = multiToolCallSender(
+                    listOf(ToolCall("1", "start_task", "{}"), ToolCall("2", "get_status", "{}")),
+                ),
+                objectMapper = objectMapper,
+                injectionStrategy = ToolInjectionStrategy.NONE,
+                maxIterations = 5,
+                toolDecorator = null,
+                asyncer = asyncer,
+                parallelConfig = parallelConfig,
+            )
+
+            val result = toolLoop.execute(
+                initialMessages = listOf(UserMessage("Start the task and check status")),
+                initialTools = listOf(directTool, siblingTool),
+                outputParser = { it },
+            )
+
+            assertEquals(if (siblingReturnsDirectly) "Ready" else "Task started", result.result)
+            assertEquals(1, result.totalIterations)
+            assertEquals(
+                listOf("1", "2"),
+                result.conversationHistory.filterIsInstance<ToolResultMessage>().map { it.toolCallId },
+            )
         }
     }
 
