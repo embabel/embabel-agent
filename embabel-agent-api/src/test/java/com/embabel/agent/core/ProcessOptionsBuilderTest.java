@@ -107,7 +107,8 @@ class ProcessOptionsBuilderTest {
         // Default should use Budget.DEFAULT early termination policy
         assertEquals(Delay.NONE, po.getProcessControl().getToolDelay());
         assertEquals(Delay.NONE, po.getProcessControl().getOperationDelay());
-        assertEquals(Budget.DEFAULT.earlyTerminationPolicy(), po.getProcessControl().getEarlyTerminationPolicy());
+        // The default policy reads the budget at each check, so it is not a copy of the default budget policy.
+        assertEquals("ProcessBudgetEarlyTerminationPolicy", po.getProcessControl().getEarlyTerminationPolicy().getName());
     }
 
     @Test

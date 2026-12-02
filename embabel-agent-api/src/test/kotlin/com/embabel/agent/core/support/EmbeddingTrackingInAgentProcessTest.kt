@@ -178,7 +178,7 @@ class EmbeddingTrackingInAgentProcessTest {
             )
         )
         assertEquals(0.0, process.totalCost(), 1e-9)
-        assertEquals(unpriced.name, process.firstUnpricedModel())
+        assertEquals(setOf(unpriced.name), process.unpricedModels())
         assertEquals(true, EarlyTerminationPolicy.hardBudgetLimit(1.0).shouldTerminate(process)?.error)
     }
 

@@ -209,10 +209,8 @@ interface AgentProcess : Blackboard, Timestamped, Timed, OperationStatus<AgentPr
      */
     fun totalCost(): Double = cost() + embeddingCost()
 
-    /** An invoked model without a price, or null if a monetary budget can use [totalCost]. */
-    fun firstUnpricedModel(): String? =
-        llmInvocations.firstOrNull { it.llmMetadata.pricingModel == null }?.llmMetadata?.name
-            ?: embeddingInvocations.firstOrNull { it.embeddingMetadata.pricingModel == null }?.embeddingMetadata?.name
+    /** Names of invoked models without a price, whose calls [totalCost] counts as $0. */
+    fun unpricedModels(): Set<String> = unpricedLlmModels() + unpricedEmbeddingModels()
 
     /**
      * Total token usage combining LLM and embedding invocations, including any

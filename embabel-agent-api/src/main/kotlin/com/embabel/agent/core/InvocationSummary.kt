@@ -28,8 +28,11 @@ internal fun formatInvocationSummary(
     cost: Double,
     verbose: Boolean,
     estimated: Boolean = false,
+    unpricedModels: List<String> = emptyList(),
 ): String {
-    val costStr = "%.4f".format(cost) + if (estimated) " (estimate: cache write TTL unknown)" else ""
+    val costStr = "%.4f".format(cost) +
+        (if (estimated) " (estimate: cache write TTL unknown)" else "") +
+        (if (unpricedModels.isNotEmpty()) " (incomplete: no price for ${unpricedModels.joinToString()})" else "")
     val promptStr = "%,d".format(promptTokens)
     return if (verbose) {
         val lines = mutableListOf(
