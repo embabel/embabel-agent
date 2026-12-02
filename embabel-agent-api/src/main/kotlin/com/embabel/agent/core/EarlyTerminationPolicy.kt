@@ -156,16 +156,20 @@ private data class MaxTokensEarlyTerminationPolicy(
 private data class MaxCostEarlyTerminationPolicy(
     private val budget: Double,
 ) : EarlyTerminationPolicy {
-    override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? =
-        if (agentProcess.totalCost() >= budget) {
+    override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? {
+        agentProcess.firstUnpricedModel()?.let { model ->
+            return EarlyTermination(agentProcess, true, "Cannot enforce monetary budget: no price for $model", this)
+        }
+        val cost = agentProcess.totalCost()
+        return if (cost >= budget) {
             EarlyTermination(
                 agentProcess = agentProcess,
                 error = true,
-                reason = "Exceeded budget of $${"%.4f".format(budget)}: cost=$${"%.4f".format(agentProcess.totalCost())}",
+                reason = "Exceeded budget of $${"%.4f".format(budget)}: cost=$${"%.4f".format(cost)}",
                 policy = this,
             )
         } else null
-
+    }
 }
 
 private data class FirstOfEarlyTerminationPolicy(

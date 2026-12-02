@@ -61,16 +61,19 @@ interface LlmInvocationHistory {
     /** Total LLM call count. Default = own; overridable for subtree aggregation. */
     fun llmInvocationCount(): Int = llmInvocations.size
 
-    fun costInfoString(verbose: Boolean): String =
-        formatInvocationSummary(
+    fun costInfoString(verbose: Boolean): String {
+        val usage = usage()
+        return formatInvocationSummary(
             label = "LLMs",
             modelNames = modelsUsed().map { it.name },
             callCount = llmInvocationCount(),
-            promptTokens = usage().promptTokens ?: 0,
-            completionTokens = usage().completionTokens,
+            promptTokens = usage.promptTokens ?: 0,
+            completionTokens = usage.completionTokens,
+            estimated = (usage.billableUsage?.cacheWriteUnknownTtlInputTokens ?: 0) > 0,
             cost = cost(),
             verbose = verbose,
         )
+    }
 }
 
 /**

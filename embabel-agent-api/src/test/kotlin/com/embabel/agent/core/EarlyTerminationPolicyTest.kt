@@ -53,6 +53,7 @@ class EarlyTerminationPolicyTest {
         )
         val agentProcess: AgentProcess = mockk()
         every { agentProcess.history.size } returns 3
+        every { agentProcess.firstUnpricedModel() } returns null
         every { agentProcess.totalCost() } returns 0.25
         val termination = policy.shouldTerminate(agentProcess)
         assert(termination != null)
@@ -66,6 +67,7 @@ class EarlyTerminationPolicyTest {
         )
         val agentProcess: AgentProcess = mockk()
         every { agentProcess.history.size } returns 3
+        every { agentProcess.firstUnpricedModel() } returns null
         every { agentProcess.totalCost() } returns 0.25
         val termination = policy.shouldTerminate(agentProcess)
         assertNull(termination)

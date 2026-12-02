@@ -27,8 +27,9 @@ internal fun formatInvocationSummary(
     completionTokens: Int?,
     cost: Double,
     verbose: Boolean,
+    estimated: Boolean = false,
 ): String {
-    val costStr = "%.4f".format(cost)
+    val costStr = "%.4f".format(cost) + if (estimated) " (estimate: cache write TTL unknown)" else ""
     val promptStr = "%,d".format(promptTokens)
     return if (verbose) {
         val lines = mutableListOf(

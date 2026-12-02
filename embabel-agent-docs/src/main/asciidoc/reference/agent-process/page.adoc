@@ -138,6 +138,9 @@ val processOptions = ProcessOptions()
 
 See <<reference.tools__tool-call-context>> for how tools receive this context.
 
+At each monetary budget check, an LLM or embedding call without a pricing model stops the process, including calls made by child processes.
+For a model that costs the deployment nothing, set `PricingModel.ALL_YOU_CAN_EAT` explicitly.
+When an Anthropic stream reports cache writes but not their lifetime, the cost summary labels the estimate and the budget uses the higher of the two write prices.
 
 [graphviz, embabel_execution_context.dot, png]
 ----

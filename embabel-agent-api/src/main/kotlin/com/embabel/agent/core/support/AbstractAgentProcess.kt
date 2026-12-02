@@ -194,6 +194,9 @@ abstract class AbstractAgentProcess(
     private fun childProcesses(): List<AgentProcess> =
         platformServices.agentProcessRepository.findByParentId(id)
 
+    override fun firstUnpricedModel(): String? = super.firstUnpricedModel()
+        ?: childProcesses().firstNotNullOfOrNull { it.firstUnpricedModel() }
+
     /** LLM cost = own LLM cost + sum of each child's LLM cost (recursive). */
     override fun cost(): Double =
         ownCost() + childProcesses().sumOf { it.cost() }

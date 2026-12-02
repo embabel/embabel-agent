@@ -70,15 +70,15 @@ class AnthropicCacheUsageWireTest {
         .ofType(LlmInferenceStreamEvent.Complete::class.java)
         .blockLast(Duration.ofSeconds(10))!!.usage!!
 
-    private fun assertCacheCounted(usage: Usage) {
+    private fun assertCacheCounted(usage: Usage, writeMultiplier: Double = 1.25) {
         assertEquals(800, usage.cacheReadInputTokens)
         assertEquals(50, usage.cacheWriteInputTokens)
         assertEquals(950, usage.promptTokens, "input_tokens excludes cache, so embabel adds read and write")
         assertEquals(5, usage.completionTokens)
-        // 100 uncached, 800 read, 50 written at the unconfigured default of 1.25x input, 5 out.
+        // 100 uncached, 800 read, 50 written, 5 out.
         val expected = with(PRICING) {
             100 * usdPer1mInputTokens + 800 * usdPer1mCacheReadInputTokens!! +
-                50 * usdPer1mInputTokens * 1.25 + 5 * usdPer1mOutputTokens
+                50 * usdPer1mInputTokens * writeMultiplier + 5 * usdPer1mOutputTokens
         } / 1_000_000
         val llm = llm()
         val cost = LlmInvocation(llm, usage, timestamp = Instant.now(), runningTime = Duration.ZERO).cost()
@@ -113,9 +113,11 @@ class AnthropicCacheUsageWireTest {
     }
 
     @Test
-    fun `a stream counts cache reads and writes from the cumulative message_delta usage`() {
-        reply = sse(startUsage = CACHE_USAGE, deltaUsage = CACHE_USAGE)
-        assertCacheCounted(stream())
+    fun `a stream bounds writes with unknown TTL at the one-hour price`() {
+        reply = sse(startUsage = CACHE_USAGE, deltaUsage = CACHE_USAGE.replace("\"input_tokens\":100,", ""))
+        val usage = stream()
+        assertCacheCounted(usage, writeMultiplier = 2.0)
+        assertEquals(50, usage.billableUsage?.cacheWriteUnknownTtlInputTokens)
     }
 
     @Test
@@ -127,7 +129,7 @@ class AnthropicCacheUsageWireTest {
     )
     fun `a stream counts cache reads and writes sent only in message_start`() {
         reply = sse(startUsage = CACHE_USAGE, deltaUsage = """{"output_tokens":5}""")
-        assertCacheCounted(stream())
+        assertCacheCounted(stream(), writeMultiplier = 2.0)
     }
 
     private companion object {
