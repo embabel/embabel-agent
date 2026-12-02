@@ -33,6 +33,7 @@ import com.embabel.agent.spi.loop.ExitOnEmptyPolicy
 import com.embabel.agent.spi.loop.LlmMessageSender
 import com.embabel.agent.spi.loop.ToolInjectionStrategy
 import com.embabel.agent.spi.loop.ToolNotFoundAction
+import com.embabel.agent.spi.loop.ToolNotFoundException
 import com.embabel.agent.spi.loop.ToolNotFoundPolicy
 import com.embabel.chat.ToolCall
 import tools.jackson.databind.ObjectMapper
@@ -144,6 +145,8 @@ internal class ParallelToolLoop(
                             logger.info("Tool '{}' raised control flow signal: {}", toolCall.name, cause::class.simpleName)
                             ParallelToolResult.ControlFlowSignal(toolCall, cause)
                         }
+                        // The ToolNotFoundPolicy chose to throw, as the sequential loop does
+                        is ToolNotFoundException -> ParallelToolResult.ControlFlowSignal(toolCall, cause)
                         else -> {
                             logger.error("Unexpected error for tool '{}'", toolCall.name, e)
                             ParallelToolResult.Error(toolCall, e.message ?: "Unknown error")
@@ -297,7 +300,10 @@ internal class ParallelToolLoop(
             val reason: String,
         ) : ParallelToolResult()
 
-        /** Catch-all for unhandled [ToolControlFlowSignal] (e.g., AwaitableResponseException) */
+        /**
+         * Catch-all for unhandled [ToolControlFlowSignal] (e.g., AwaitableResponseException)
+         * and [ToolNotFoundException] thrown by the [ToolNotFoundPolicy]
+         */
         data class ControlFlowSignal(
             override val toolCall: ToolCall,
             val exception: Throwable,
