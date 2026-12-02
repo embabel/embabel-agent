@@ -170,9 +170,10 @@ class AnthropicModelsConfig(
      * builder; retries are wrapped at the ChatClientLlmOperations layer instead.
      */
     private fun createAnthropicLlm(modelDef: AnthropicModelDefinition): LlmService<*> {
+        val defaultOptions = createDefaultOptions(modelDef)
         val chatModel = AnthropicChatModel
             .builder()
-            .options(createDefaultOptions(modelDef))
+            .options(defaultOptions)
             .anthropicClient(syncClient())
             .anthropicClientAsync(asyncClient())
             .toolCallingManager(
@@ -187,8 +188,7 @@ class AnthropicModelsConfig(
             name = modelDef.modelId,
             chatModel = chatModel,
             provider = AnthropicModels.PROVIDER,
-            optionsConverter = modelDef.thinking?.canBeDisabled?.let { AnthropicOptionsConverter.declaring(it) }
-                ?: AnthropicOptionsConverter,
+            optionsConverter = AnthropicOptionsConverter.declaring(modelDef.thinking?.canBeDisabled, defaultOptions.outputConfig),
             thinkingSupported = true,
             knowledgeCutoffDate = modelDef.knowledgeCutoffDate,
             // Unconfigured writes use the 5-minute TTL rate; configure a cache-write rate for 1-hour TTLs.
