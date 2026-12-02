@@ -103,6 +103,9 @@ class AnthropicProperties : RetryProperties {
  * with the BYOK path. This class adds the Spring autoconfigure wiring on top:
  * loading model definitions from YAML, registering them as beans, and applying
  * the retry policy from [AnthropicProperties].
+ *
+ * @param envWorkspaceId Workspace ID from `ANTHROPIC_WORKSPACE_ID`. A nonblank value
+ * takes precedence over `embabel.agent.platform.models.anthropic.workspace-id`.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AnthropicProperties::class)

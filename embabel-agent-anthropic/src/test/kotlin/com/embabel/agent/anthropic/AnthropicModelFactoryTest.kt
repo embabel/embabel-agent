@@ -51,6 +51,8 @@ import org.springframework.web.client.RestClient
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.Supplier
 
@@ -171,6 +173,53 @@ class AnthropicModelFactoryTest {
     fun `no workspace header is sent when the workspace ID is absent or blank`() {
         assertEquals(listOf(null, null), workspaceHeaders(null))
         assertEquals(listOf(null, null), workspaceHeaders(" "))
+    }
+
+    @Test
+    fun `workspace clients keep credentials at the original endpoint`() {
+        val receivedByTarget = ConcurrentLinkedQueue<Pair<String?, String?>>()
+        val requestsAtOrigin = AtomicInteger()
+        val target = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val origin = HttpServer.create(InetSocketAddress("localhost", 0), 0)
+        target.createContext("/v1/models") { exchange ->
+            exchange.use {
+                receivedByTarget += exchange.requestHeaders.getFirst("x-api-key") to
+                    exchange.requestHeaders.getFirst("anthropic-workspace-id")
+                val body = """{"data":[],"has_more":false,"first_id":null,"last_id":null}""".toByteArray()
+                exchange.responseHeaders.set("Content-Type", "application/json")
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.write(body)
+            }
+        }
+        origin.createContext("/v1/models") { exchange ->
+            exchange.use {
+                requestsAtOrigin.incrementAndGet()
+                exchange.responseHeaders.set("Location", "http://127.0.0.1:${target.address.port}/v1/models")
+                exchange.sendResponseHeaders(307, -1)
+            }
+        }
+        target.start()
+        origin.start()
+        try {
+            object : AnthropicModelFactory(
+                apiKey = "test-key",
+                baseUrl = "http://localhost:${origin.address.port}",
+                workspaceId = " wrkspc_123 ",
+            ) {
+                fun listModelsWithBothClients() = listOf(
+                    runCatching { syncClient().models().list() }.exceptionOrNull(),
+                    runCatching { asyncClient().models().list().get(5, TimeUnit.SECONDS) }.exceptionOrNull()?.cause,
+                )
+            }.use { factory ->
+                val failures = factory.listModelsWithBothClients()
+                assertEquals(2, requestsAtOrigin.get())
+                assertTrue(receivedByTarget.isEmpty(), "Neither client should reach the redirect destination")
+                failures.forEach { assertEquals(307, assertInstanceOf(AnthropicServiceException::class.java, it).statusCode()) }
+            }
+        } finally {
+            origin.stop(0)
+            target.stop(0)
+        }
     }
 
     @Test
