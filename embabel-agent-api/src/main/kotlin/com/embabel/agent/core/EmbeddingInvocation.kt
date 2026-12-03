@@ -67,8 +67,7 @@ interface EmbeddingInvocationHistory {
             callCount = embeddingInvocationCount(),
             promptTokens = embeddingUsage().promptTokens ?: 0,
             completionTokens = null,
-            cost = embeddingCost(),
-            unpricedModels = unpricedEmbeddingModels().sorted(),
+            cost = InvocationCost(embeddingCost(), unpricedModels = unpricedEmbeddingModels().sorted()),
             verbose = verbose,
         )
 }

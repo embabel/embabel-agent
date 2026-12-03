@@ -76,9 +76,7 @@ interface LlmInvocationHistory {
             callCount = llmInvocationCount(),
             promptTokens = usage.promptTokens ?: 0,
             completionTokens = usage.completionTokens,
-            estimated = anyCostEstimated(),
-            unpricedModels = unpricedLlmModels().sorted(),
-            cost = cost(),
+            cost = InvocationCost(cost(), anyCostEstimated(), unpricedLlmModels().sorted()),
             verbose = verbose,
         )
     }
