@@ -33,7 +33,11 @@ class BudgetSourceCompatibilityTest {
     @Test
     fun `an unqualified constructor reference to Budget still compiles`() {
         val factory = ::Budget
-        assertEquals(Budget(1.0, 2, 3), factory(1.0, 2, 3))
+        val budget = factory(1.0, 2, 3)
+        assertEquals(1.0, budget.cost)
+        assertEquals(2, budget.actions)
+        assertEquals(3, budget.tokens)
+        assertTrue(budget.costLimitSet)
     }
 
     @Test

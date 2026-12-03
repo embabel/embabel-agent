@@ -251,7 +251,7 @@ class UnpricedModelBudgetTest {
     fun `budget JSON from 1_5 without cost or the set flag restores the default limit`() {
         val mapper = EmbabelObjectMapperHolder.createDefault().get()
         assertEquals(Budget(actions = 10), mapper.readValue("""{"actions":10}""", Budget::class.java))
-        // Lead decision: legacy JSON carries no set flag, so it restores as the default (warning) limit.
+        // Legacy JSON carries no set flag, so it restores as the default (warning) limit.
         val legacy = mapper.readValue("""{"cost":1.0,"actions":50,"tokens":1000000}""", Budget::class.java)
         val process = process(ProcessOptions(budget = legacy), id = "legacy")
         process.recordLlmInvocation(call("unpriced", null))

@@ -180,9 +180,8 @@ class PersistentBudgetSnapshotTest {
         counting.findByParentIdCalls = 0
         check(parent)
 
-        // On main the default policy reads children twice per process for the token limit (LLM and
-        // embedding usage) and twice for the cost limit: 8 here. One more read per process finds
-        // unpriced models and earlier warnings together: 2. Round 4 needed 18.
+        // Per process, the token limit reads children twice (LLM and embedding usage), the cost limit
+        // twice, and one read finds unpriced models and earlier warnings together: 10 for two processes.
         assertTrue(counting.findByParentIdCalls <= 10, "findByParentId calls: ${counting.findByParentIdCalls}")
     }
 

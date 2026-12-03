@@ -26,6 +26,8 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class ProcessOptionsBuilderTest {
 
@@ -102,13 +104,16 @@ class ProcessOptionsBuilderTest {
 
     @Test
     void defaultProcessControlUsesDefaultBudgetPolicy() {
-        var po = ProcessOptions.DEFAULT;
+        var po = ProcessOptions.DEFAULT.withBudget(new Budget(1.0, 0, 3));
+        var process = mock(AgentProcess.class);
+        when(process.getProcessOptions()).thenReturn(po);
+        when(process.getHistory()).thenReturn(List.of());
 
-        // Default should use Budget.DEFAULT early termination policy
         assertEquals(Delay.NONE, po.getProcessControl().getToolDelay());
         assertEquals(Delay.NONE, po.getProcessControl().getOperationDelay());
-        // The default policy reads the budget at each check, so it is not a copy of the default budget policy.
-        assertEquals("ProcessBudgetEarlyTerminationPolicy", po.getProcessControl().getEarlyTerminationPolicy().getName());
+        var termination = po.getProcessControl().getEarlyTerminationPolicy().shouldTerminate(process);
+        assertNotNull(termination);
+        assertEquals("Max actions of 0 reached", termination.getReason());
     }
 
     @Test
