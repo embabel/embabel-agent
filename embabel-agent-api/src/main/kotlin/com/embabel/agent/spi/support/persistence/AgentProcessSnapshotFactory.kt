@@ -88,14 +88,14 @@ internal class AgentProcessSnapshotFactory(
             history = agentProcess.history,
             // Only processes already in memory: saving must not load or restore other processes.
             unpricedLlmModels = inMemory(agentProcess, liveChildren, MAX_DEPTH) { process ->
-                (process as? AbstractAgentProcess)?.ownUnpricedLlmModels()
+                (process as? AbstractAgentProcess)?.unpricedModelTracker?.ownLlmModels()
                     ?: process.llmInvocations.filter { !it.costKnown }.map { it.llmMetadata.name }.toSet()
             },
             unpricedEmbeddingModels = inMemory(agentProcess, liveChildren, MAX_DEPTH) { process ->
-                (process as? AbstractAgentProcess)?.ownUnpricedEmbeddingModels()
+                (process as? AbstractAgentProcess)?.unpricedModelTracker?.ownEmbeddingModels()
                     ?: process.embeddingInvocations.filter { !it.costKnown }.map { it.embeddingMetadata.name }.toSet()
             },
-            warnedUnpricedModels = (agentProcess as? AbstractAgentProcess)?.warnedUnpricedModels?.toSet() ?: emptySet(),
+            warnedUnpricedModels = (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels?.toSet() ?: emptySet(),
         )
     }
 

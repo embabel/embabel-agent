@@ -194,36 +194,15 @@ abstract class AbstractAgentProcess(
     private fun childProcesses(): List<AgentProcess> =
         platformServices.agentProcessRepository.findByParentId(id)
 
-    // Invocations are not saved in snapshots; these carry what the budget check and summaries need across a restore.
-    @Volatile
-    internal var restoredUnpricedLlmModels: Set<String> = emptySet()
-
-    @Volatile
-    internal var restoredUnpricedEmbeddingModels: Set<String> = emptySet()
-
-    /** Unpriced LLM models this process itself called, including before a restore. Visits no other process. */
-    internal fun ownUnpricedLlmModels(): Set<String> =
-        llmInvocations.filter { !it.costKnown }.map { it.llmMetadata.name }.toSet() + restoredUnpricedLlmModels
-
-    /** Unpriced embedding models this process itself called, including before a restore. Visits no other process. */
-    internal fun ownUnpricedEmbeddingModels(): Set<String> =
-        embeddingInvocations.filter { !it.costKnown }.map { it.embeddingMetadata.name }.toSet() +
-            restoredUnpricedEmbeddingModels
-
-    /** Unpriced models already logged for this process's run, as this process knows them; saved in snapshots. */
-    internal val warnedUnpricedModels: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-
-    /** Models this process itself called without a price, including before a restore. Visits no other process. */
-    internal fun ownUnpricedModels(): Set<String> =
-        ownUnpricedLlmModels() + ownUnpricedEmbeddingModels()
+    internal val unpricedModelTracker = UnpricedModelTracker(this)
 
     /**
      * Unpriced models in this process's tree, and the models its processes already warned about, from one walk
      * that reads each process's children once.
      */
     internal fun unpricedAndWarnedInTree(): Pair<Set<String>, Set<String>> {
-        val unpriced = ownUnpricedModels().toMutableSet()
-        val warned = warnedUnpricedModels.toMutableSet()
+        val unpriced = unpricedModelTracker.ownModels().toMutableSet()
+        val warned = unpricedModelTracker.warnedModels.toMutableSet()
         childProcesses().forEach { child ->
             if (child is AbstractAgentProcess) {
                 val (childUnpriced, childWarned) = child.unpricedAndWarnedInTree()
@@ -242,10 +221,10 @@ abstract class AbstractAgentProcess(
         super.anyCostEstimated() || childProcesses().any { it.anyCostEstimated() }
 
     override fun unpricedLlmModels(): Set<String> =
-        ownUnpricedLlmModels() + childProcesses().flatMap { it.unpricedLlmModels() }
+        unpricedModelTracker.ownLlmModels() + childProcesses().flatMap { it.unpricedLlmModels() }
 
     override fun unpricedEmbeddingModels(): Set<String> =
-        ownUnpricedEmbeddingModels() + childProcesses().flatMap { it.unpricedEmbeddingModels() }
+        unpricedModelTracker.ownEmbeddingModels() + childProcesses().flatMap { it.unpricedEmbeddingModels() }
 
     /** The root of this process's tree: the run whose budget checks share warnings. */
     internal fun topLevelProcess(): AgentProcess {

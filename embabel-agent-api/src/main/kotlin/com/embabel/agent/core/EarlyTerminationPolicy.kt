@@ -157,9 +157,8 @@ private data class MaxTokensEarlyTerminationPolicy(
 }
 
 /**
- * Stops the process once its known cost reaches [budget]. A model without a price makes the cost
- * unknowable: with [stopOnUnpricedModel] (a cost limit the caller set) the process stops; otherwise
- * each such model is logged once per process. An infinite [budget] disables the check.
+ * Keeps a process's spend within [budget] dollars. [stopOnUnpricedModel] is true for a cost limit the
+ * caller set and decides what happens when a model has no price, which makes the spend unknowable.
  */
 internal data class MaxCostEarlyTerminationPolicy(
     private val budget: Double,
@@ -168,6 +167,13 @@ internal data class MaxCostEarlyTerminationPolicy(
 
     override val name: String get() = "MaxCostEarlyTerminationPolicy"
 
+    /**
+     * Applies these checks to the process and its children, in order:
+     * 1. An infinite [budget] never terminates.
+     * 2. A model without a price terminates with an error if [stopOnUnpricedModel].
+     * 3. Otherwise that model is logged once per top-level run, and checking continues.
+     * 4. A known cost at or above [budget] terminates with an error.
+     */
     override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? {
         if (budget == Double.POSITIVE_INFINITY) return null
         val (unpriced, warnedInTree) = (agentProcess as? AbstractAgentProcess)?.unpricedAndWarnedInTree()
@@ -187,7 +193,7 @@ internal data class MaxCostEarlyTerminationPolicy(
                 )
             }
             // Kept on the process itself, so a checkpoint saves it without looking up other processes.
-            (agentProcess as? AbstractAgentProcess)?.warnedUnpricedModels?.addAll(warned)
+            (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels?.addAll(warned)
         }
         val cost = agentProcess.totalCost()
         return if (cost >= budget) {
@@ -227,7 +233,7 @@ private fun unpricedModelsWarnedFor(agentProcess: AgentProcess, warnedInTree: Se
     val warned = synchronized(warnedByRun) {
         warnedByRun.getOrPut(run) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
     }
-    (run as? AbstractAgentProcess)?.let { warned.addAll(it.warnedUnpricedModels) }
+    (run as? AbstractAgentProcess)?.let { warned.addAll(it.unpricedModelTracker.warnedModels) }
     warned.addAll(warnedInTree)
     return warned
 }
