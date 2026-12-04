@@ -31,11 +31,11 @@ internal class UnpricedModelTracker(private val process: AgentProcess) {
     /** Unpriced models already logged for this process's run, as this process knows them; saved in snapshots. */
     val warnedModels: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    /** Unpriced LLM models this process itself called, including before a restore. */
+    /** Unpriced LLM models this process called, plus, after a restore, those its subtree had at the save. */
     fun ownLlmModels(): Set<String> =
         process.llmInvocations.filter { !it.costKnown }.map { it.llmMetadata.name }.toSet() + restoredLlmModels
 
-    /** Unpriced embedding models this process itself called, including before a restore. */
+    /** Unpriced embedding models, covering the same processes as [ownLlmModels]. */
     fun ownEmbeddingModels(): Set<String> =
         process.embeddingInvocations.filter { !it.costKnown }.map { it.embeddingMetadata.name }.toSet() +
             restoredEmbeddingModels

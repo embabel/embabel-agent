@@ -103,6 +103,8 @@ interface EarlyTerminationPolicy {
         /**
          * Fallback budget limit for the agent process.
          * This is a last resort termination policy to prevent runaway costs.
+         * A call to a model without a price also terminates the process with an error at the next check,
+         * because its spend is unknown. An infinite [budget] never terminates.
          *
          * @param budget The maximum cost allowed for the process in dollars
          * @return An EarlyTerminationPolicy that enforces the budget limit
