@@ -159,8 +159,8 @@ private data class MaxTokensEarlyTerminationPolicy(
 }
 
 /**
- * Keeps a process's spend within [budget] dollars. [stopOnUnpricedModel] is true for a cost limit the
- * caller set and decides what happens when a model has no price, which makes the spend unknowable.
+ * Stops the process once its known cost reaches [budget]. [stopOnUnpricedModel] is true for a cost limit the
+ * caller set and decides what happens when a model has no price, which makes the cost unknowable.
  */
 internal data class MaxCostEarlyTerminationPolicy(
     private val budget: Double,
