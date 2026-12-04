@@ -427,6 +427,7 @@ internal data class OperationContextDelegate(
         val combinedMessages = combineImagesWithMessages(this.messages + messages)
         val interaction = thinkingInteraction(
             toolGroups = this.toolGroups + toolGroups,
+            structuredOutput = outputClass != String::class.java,
         )
         return context.processContext.createObjectWithThinking(
             messages = combinedMessages,
@@ -519,6 +520,7 @@ internal data class OperationContextDelegate(
 
     private fun thinkingInteraction(
         toolGroups: Set<ToolGroupRequirement> = this.toolGroups,
+        structuredOutput: Boolean = true,
     ): LlmInteraction {
         val thinkingEnabledLlm = llm.withThinking(
             (llm.thinking ?: Thinking.withExtraction()).applyExtraction()
@@ -529,7 +531,20 @@ internal data class OperationContextDelegate(
         val tagHintContributor = thinking?.includedTags
             ?.takeIf { thinking.injectSystemPrompt }
             ?.first()
-            ?.let { tag -> PromptContributor.fixed("You must provide your reasoning wrapped in <$tag></$tag> tags.") }
+            ?.let { tag ->
+                PromptContributor.fixed(
+                    if (structuredOutput) {
+                        """
+                        You MUST provide your reasoning inside <$tag></$tag> tags, outside any JSON object (before or after it).
+                        You MUST NOT put the reasoning inside a JSON object (not in any field, no extra fields).
+                        You MUST apply any JSON-only instructions below to the JSON object only.
+                        """.trimIndent()
+                    } else {
+                        // Plain-text output has no JSON object or JSON instructions to refer to
+                        "You must provide your reasoning wrapped in <$tag></$tag> tags."
+                    }
+                )
+            }
         val toolConfig = resolveToolConfig()
         return LlmInteraction(
             llm = thinkingEnabledLlm,
