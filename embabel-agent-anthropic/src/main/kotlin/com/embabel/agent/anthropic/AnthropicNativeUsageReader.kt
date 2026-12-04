@@ -32,13 +32,14 @@ object AnthropicNativeUsageReader : SpringAiNativeUsageReader {
     override fun readStreamAggregate(usage: SpringAiUsage, promptTokensExcludeCache: Boolean): NativeUsage? {
         read(usage)?.let { return it }
         val counts = usage.toEmbabelUsage(promptTokensExcludeCache)
-        val writes = counts.cacheWriteInputTokens?.takeIf { it > 0 } ?: return null
-        val reads = counts.cacheReadInputTokens ?: 0
+        // Only writes have a TTL to flag: without any, the generic counts already price the call, reads included.
+        val cacheWriteTokens = counts.cacheWriteInputTokens?.takeIf { it > 0 } ?: return null
+        val cacheReadTokens = counts.cacheReadInputTokens ?: 0
         return NativeUsage(
-            inputTokens = ((counts.promptTokens ?: 0) - reads - writes).coerceAtLeast(0),
+            inputTokens = ((counts.promptTokens ?: 0) - cacheReadTokens - cacheWriteTokens).coerceAtLeast(0),
             outputTokens = counts.completionTokens ?: 0,
-            cacheReadInputTokens = reads,
-            cacheWriteUnknownTtlInputTokens = writes,
+            cacheReadInputTokens = cacheReadTokens,
+            cacheWriteUnknownTtlInputTokens = cacheWriteTokens,
         )
     }
 }

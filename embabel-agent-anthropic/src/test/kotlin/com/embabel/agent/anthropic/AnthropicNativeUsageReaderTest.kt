@@ -20,6 +20,7 @@ import com.anthropic.models.messages.Usage as AnthropicSdkUsage
 import com.embabel.common.ai.model.NativeUsage
 import org.springframework.ai.chat.metadata.DefaultUsage
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class AnthropicNativeUsageReaderTest {
@@ -33,6 +34,12 @@ class AnthropicNativeUsageReaderTest {
                 AnthropicNativeUsageReader.readStreamAggregate(usage, excludesCache),
             )
         }
+    }
+
+    @Test
+    fun `stream with cache reads and no writes needs no estimate`() {
+        val usage = DefaultUsage(100, 5, 105, null, 800L, 0L)
+        assertNull(AnthropicNativeUsageReader.readStreamAggregate(usage, true))
     }
 
     @Test

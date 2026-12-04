@@ -70,7 +70,7 @@ class AnthropicCacheUsageWireTest {
         .ofType(LlmInferenceStreamEvent.Complete::class.java)
         .blockLast(Duration.ofSeconds(10))!!.usage!!
 
-    private fun assertCacheCounted(usage: Usage, writeMultiplier: Double = 1.25) {
+    private fun assertCacheCounted(usage: Usage, writeMultiplier: Double = FIVE_MINUTE_WRITE_MULTIPLIER) {
         assertEquals(800, usage.cacheReadInputTokens)
         assertEquals(50, usage.cacheWriteInputTokens)
         assertEquals(950, usage.promptTokens, "input_tokens excludes cache, so embabel adds read and write")
@@ -104,10 +104,10 @@ class AnthropicCacheUsageWireTest {
         )
         assertEquals(2950, usage.promptTokens)
         assertEquals(2050, usage.cacheWriteInputTokens)
-        // 5m writes at the 1.25x default, 1h writes at the 2x default.
         val expected = with(PRICING) {
-            100 * usdPer1mInputTokens + 800 * usdPer1mCacheReadInputTokens!! + 50 * usdPer1mInputTokens * 1.25 +
-                2000 * usdPer1mInputTokens * 2 + 40 * usdPer1mOutputTokens
+            100 * usdPer1mInputTokens + 800 * usdPer1mCacheReadInputTokens!! +
+                50 * usdPer1mInputTokens * FIVE_MINUTE_WRITE_MULTIPLIER +
+                2000 * usdPer1mInputTokens * ONE_HOUR_WRITE_MULTIPLIER + 40 * usdPer1mOutputTokens
         } / 1_000_000
         assertEquals(expected, LlmInvocation(llm, usage, timestamp = Instant.now(), runningTime = Duration.ZERO).cost(), 1e-12)
     }
@@ -116,7 +116,7 @@ class AnthropicCacheUsageWireTest {
     fun `a stream bounds writes with unknown TTL at the one-hour price`() {
         reply = sse(startUsage = CACHE_USAGE, deltaUsage = CACHE_USAGE.replace("\"input_tokens\":100,", ""))
         val usage = stream()
-        assertCacheCounted(usage, writeMultiplier = 2.0)
+        assertCacheCounted(usage, writeMultiplier = ONE_HOUR_WRITE_MULTIPLIER)
         assertEquals(50, usage.billableUsage?.cacheWriteUnknownTtlInputTokens)
     }
 
@@ -129,11 +129,15 @@ class AnthropicCacheUsageWireTest {
     )
     fun `a stream counts cache reads and writes sent only in message_start`() {
         reply = sse(startUsage = CACHE_USAGE, deltaUsage = """{"output_tokens":5}""")
-        assertCacheCounted(stream(), writeMultiplier = 2.0)
+        assertCacheCounted(stream(), writeMultiplier = ONE_HOUR_WRITE_MULTIPLIER)
     }
 
     private companion object {
         const val MODEL = AnthropicModels.CLAUDE_HAIKU_5_5
+
+        // Anthropic's published cache-write prices relative to input, typed here so expected costs stay hand-computed.
+        const val FIVE_MINUTE_WRITE_MULTIPLIER = 1.25
+        const val ONE_HOUR_WRITE_MULTIPLIER = 2.0
 
         val PRICING = PerTokenPricingModel(
             usdPer1mInputTokens = 3.0,
