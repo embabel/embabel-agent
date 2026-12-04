@@ -66,6 +66,21 @@ class AutonomyA2ARequestHandlerTest {
     inner class MessageSend {
 
         @Test
+        fun `send and get preserve application JSON in the task artifact`() {
+            val mapper = EmbabelObjectMapperHolder.createDefault().get()
+            val output = mapper.readTree("""{"amount":120,"labels":["refund",null]}""")
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution(output)
+
+            val sent = handler.handleJsonRpc(sendMessage("task-json", "hello"))
+            val fetched = handler.handleJsonRpc(GetTaskRequest("req-2", TaskQueryParams("task-json")))
+
+            for (response in listOf(sent, fetched)) {
+                val wireJson = io.a2a.util.Utils.OBJECT_MAPPER.writeValueAsString(response)
+                assertEquals(output, mapper.readTree(wireJson).at("/result/artifacts/0/parts/0/data/output"))
+            }
+        }
+
+        @Test
         fun `uses every text part of a multi-part message as the intent`() {
             val intent = slot<String>()
             every { autonomy.chooseAndRunAgent(capture(intent), any()) } returns execution("done")
