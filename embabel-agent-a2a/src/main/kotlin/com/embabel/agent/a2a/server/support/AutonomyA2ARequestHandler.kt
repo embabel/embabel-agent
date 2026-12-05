@@ -15,6 +15,9 @@
  */
 package com.embabel.agent.a2a.server.support
 
+import com.embabel.agent.domain.library.HasContent
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.embabel.agent.a2a.A2A_CONTEXT_ID_SPAN_KEY
 import com.embabel.agent.a2a.A2A_CONTEXT_ID_KEY
 import com.embabel.agent.a2a.A2A_MESSAGE_SEND
@@ -32,10 +35,12 @@ import com.embabel.agent.api.event.AgenticEventListener
 import com.embabel.agent.core.ProcessOptions
 import io.a2a.spec.*
 import io.a2a.spec.InternalError
+import io.a2a.util.Utils
 import io.micrometer.observation.Observation
 import io.micrometer.observation.ObservationRegistry
 import io.opentelemetry.context.Context
 import org.slf4j.LoggerFactory
+import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import java.time.OffsetDateTime
@@ -55,27 +60,18 @@ class AutonomyA2ARequestHandler(
     private val streamingHandler: A2AStreamingHandler,
     private val taskStateManager: TaskStateManager,
     private val observationRegistry: ObservationRegistry = ObservationRegistry.NOOP,
+    private val applicationMapper: ObjectMapper = jacksonObjectMapper(),
 ) : A2ARequestHandler {
 
     private val logger = LoggerFactory.getLogger(A2ARequestHandler::class.java)
 
     override fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>): SseEmitter {
+        // StreamingJSONRPCRequest is sealed: these are the only streaming requests
         return when (request) {
+            // message/stream: runs an agent and streams the task's events as they happen
             is SendStreamingMessageRequest -> handleMessageStream(request)
-            else -> throw UnsupportedOperationException("Method ${request.method} is not supported for streaming")
-        }
-    }
-
-    /**
-     * Handles streaming JSON-RPC requests that are not part of the standard SDK
-     */
-    fun handleCustomStreamingRequest(method: String, requestMap: Map<String, Any>, objectMapper: tools.jackson.databind.ObjectMapper): SseEmitter {
-        return when (method) {
-            TaskResubscriptionRequest.METHOD -> {
-                val request = objectMapper.convertValue(requestMap, TaskResubscriptionRequest::class.java)
-                handleTaskResubscribe(request)
-            }
-            else -> throw UnsupportedOperationException("Method $method is not supported for streaming")
+            // tasks/resubscribe: replays an existing task's events, then streams the ones still to come
+            is TaskResubscriptionRequest -> handleTaskResubscribe(request)
         }
     }
 
@@ -170,15 +166,16 @@ class AutonomyA2ARequestHandler(
                 .history(listOfNotNull(params.message))
                 .artifacts(listOf(createResultArtifact(result, params.configuration?.acceptedOutputModes)))
                 .build()
-            taskStateManager.recordEvent(taskId, task)
+            streamingHandler.publishTaskEvent(taskId, task)
 
             val jSONRPCResponse = request.successResponseWith(result = task)
             logger.info("Handled message send request, response={}", jSONRPCResponse)
             return jSONRPCResponse
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Throwable, not Exception: an Error must still fail the task, or it stays working and its streams stay open
             logger.error("Error handling message send request", e)
             observation.error(e)
-            taskStateManager.recordEvent(
+            streamingHandler.publishTaskEvent(
                 taskId,
                 Task.Builder()
                     .id(taskId)
@@ -224,26 +221,24 @@ class AutonomyA2ARequestHandler(
             val observationScope = observation.openScope()
             try {
                 // Send initial status event
-                streamingHandler.sendStreamEvent(
-                    streamId,
+                streamingHandler.publishTaskEvent(
+                    taskId,
                     TaskStatusUpdateEvent.Builder()
                         .taskId(taskId)
                         .contextId(contextId)
                         .status(createWorkingTaskStatus(params, "Task started..."))
                         .build(),
-                    taskId
                 )
 
                 val intent = intentOf(params.message).ifEmpty { "Task $taskId" }
 
-                streamingHandler.sendStreamEvent(
-                    streamId,
+                streamingHandler.publishTaskEvent(
+                    taskId,
                     TaskStatusUpdateEvent.Builder()
                         .taskId(taskId)
                         .contextId(contextId)
                         .status(createWorkingTaskStatus(params, "Processing task..."))
                         .build(),
-                    taskId
                 )
 
                 // Execute the task using autonomy service
@@ -259,29 +254,27 @@ class AutonomyA2ARequestHandler(
                 // Send FINAL status update with content
                 // Per A2A spec: final status-update with final=true is sufficient for completion
                 // Task objects in streaming should only appear at the beginning, not at the end
-                streamingHandler.sendStreamEvent(
-                    streamId,
+                streamingHandler.publishTaskEvent(
+                    taskId,
                     TaskStatusUpdateEvent.Builder()
                         .taskId(taskId)
                         .contextId(contextId)
                         .status(createCompletedTaskStatus(params, statusMessage))
                         .isFinal(true)
                         .build(),
-                    taskId
                 )
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 logger.error("Streaming error", e)
                 observation.error(e)
                 try {
-                    streamingHandler.sendStreamEvent(
-                        streamId,
+                    streamingHandler.publishTaskEvent(
+                        taskId,
                         TaskStatusUpdateEvent.Builder()
                             .taskId(taskId)
                             .contextId(contextId)
                             .status(createFailedTaskStatus(params, e))
                             .isFinal(true)
                             .build(),
-                        taskId
                     )
                 } catch (sendError: Exception) {
                     logger.error("Error sending error event", sendError)
@@ -310,9 +303,15 @@ class AutonomyA2ARequestHandler(
         return try {
             streamingHandler.resubscribeToTask(taskId, streamId)
         } catch (e: IllegalArgumentException) {
-            logger.error("Task not found: {}", taskId, e)
+            logger.warn("Task not found for resubscribe: {}", taskId)
             val emitter = SseEmitter(Long.MAX_VALUE)
-            emitter.completeWithError(e)
+            emitter.send(
+                SseEmitter.event()
+                    // Written with the A2A SDK's own mapper, which serializes the error as a JSON-RPC error
+                    // rather than as an exception with its stack trace
+                    .data(Utils.toJsonString(JSONRPCErrorResponse(request.id, TaskNotFoundError())), MediaType.APPLICATION_JSON)
+            )
+            emitter.complete()
             emitter
         } catch (e: Exception) {
             logger.error("Error resubscribing to task: {}", taskId, e)
@@ -342,7 +341,7 @@ class AutonomyA2ARequestHandler(
 
     private fun createFailedTaskStatus(
         params: MessageSendParams,
-        e: Exception,
+        e: Throwable,
     ): TaskStatus = TaskStatus(
         TaskState.FAILED,
         Message.Builder()
@@ -406,7 +405,7 @@ class AutonomyA2ARequestHandler(
      */
     private fun extractContentForDisplay(result: AgentProcessExecution): String {
         val output = result.output
-        return if (output is com.embabel.agent.domain.library.HasContent) {
+        return if (output is HasContent) {
             output.content
         } else {
             "Task completed successfully"
@@ -420,27 +419,15 @@ class AutonomyA2ARequestHandler(
         val parts = buildList {
             val output = result.output
 
-            // Check if output implements HasContent
-            if (output is com.embabel.agent.domain.library.HasContent) {
-                // Extract content and add as TextPart for end-user visibility
+            // Resolve application serializers before the A2A SDK writes the response.
+            val jsonValue = applicationMapper.convertValue(output, Any::class.java)
+            val data = if (output is HasContent) {
                 add(TextPart(output.content))
-
-                // Serialize the object without the content field for DataPart
-                // Convert to map using Jackson, then remove the content field
-                val objectMapper = tools.jackson.databind.json.JsonMapper.builder()
-                    .addModule(tools.jackson.module.kotlin.kotlinModule())
-                    .findAndAddModules()
-                    .build()
-
-                @Suppress("UNCHECKED_CAST")
-                val outputMap = objectMapper.convertValue(output, Map::class.java) as MutableMap<String, Any?>
-                outputMap.remove("content")
-
-                add(DataPart(mapOf("output" to outputMap)))
+                if (jsonValue is Map<*, *>) jsonValue - "content" else jsonValue
             } else {
-                // Standard behavior: serialize entire output in DataPart
-                add(DataPart(mapOf("output" to output)))
+                jsonValue
             }
+            add(DataPart(mapOf("output" to data)))
         }
 
         return Artifact.Builder()
