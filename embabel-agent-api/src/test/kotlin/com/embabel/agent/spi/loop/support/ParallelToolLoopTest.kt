@@ -34,6 +34,7 @@ import com.embabel.agent.spi.loop.AutoCorrectionPolicy
 import com.embabel.agent.spi.loop.ImmediateThrowPolicy
 import com.embabel.agent.spi.loop.ToolInjectionContext
 import com.embabel.agent.spi.loop.ToolInjectionStrategy
+import com.embabel.agent.spi.loop.ToolLoopResult
 import com.embabel.agent.spi.loop.ToolNotFoundException
 import com.embabel.chat.AssistantMessage
 import com.embabel.chat.AssistantMessageWithToolCalls
@@ -47,6 +48,8 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -144,6 +147,122 @@ class ParallelToolLoopTest {
             assertEquals("Done!", result.result)
             assertEquals(1, toolCalled.get())
         }
+    }
+
+    @Nested
+    inner class ReturnDirectTest {
+
+        private val toolCalls = listOf(ToolCall("1", "start_task", "{}"), ToolCall("2", "get_status", "{}"))
+        private val messages = listOf(UserMessage("Start the task and check status"))
+
+        @ParameterizedTest
+        @ValueSource(booleans = [false, true])
+        fun `returnDirect follows call order when tools finish in reverse order`(siblingReturnsDirectly: Boolean) {
+            val completionOrder = mutableListOf<String>()
+            val pending = ArrayDeque<Runnable>()
+            val reverseOrderAsyncer = ExecutorAsyncer { task ->
+                pending.addFirst(task)
+                if (pending.size == toolCalls.size) {
+                    // Run the second future to completion before running the first.
+                    pending.removeFirst().run()
+                    pending.removeFirst().run()
+                }
+            }
+            val directTool = Tool.of(
+                name = "start_task",
+                description = "Start a background task",
+                metadata = Tool.Metadata(returnDirect = true),
+            ) {
+                completionOrder.add("1")
+                Tool.Result.text("Task started")
+            }
+            val siblingTool = Tool.of(
+                name = "get_status",
+                description = "Get the current status",
+                metadata = Tool.Metadata(returnDirect = siblingReturnsDirectly),
+            ) {
+                completionOrder.add("2")
+                Tool.Result.text("Ready")
+            }
+            val result = runBatch(listOf(directTool, siblingTool), reverseOrderAsyncer)
+
+            assertEquals(listOf("2", "1"), completionOrder)
+            assertEquals(if (siblingReturnsDirectly) "Ready" else "Task started", result.result)
+            assertEquals(1, result.totalIterations)
+            assertEquals(
+                listOf("1", "2"),
+                result.conversationHistory.filterIsInstance<ToolResultMessage>().map { it.toolCallId },
+            )
+        }
+
+        @Test
+        fun `parallel sibling exception is recorded while sequential loop propagates it`() {
+            val tools = listOf(
+                startTask(),
+                Tool.of("get_status", "Get the current status") { error("status service down") },
+            )
+            val result = runBatch(tools)
+
+            assertEquals("Task started", result.result)
+            assertEquals(1, result.totalIterations)
+            assertEquals(
+                listOf("Task started", "Error: status service down"),
+                result.conversationHistory.filterIsInstance<ToolResultMessage>().map { it.content },
+            )
+
+            val sequentialLoop = DefaultToolLoop(multiToolCallSender(toolCalls), objectMapper)
+            val failure = assertThrows(IllegalStateException::class.java) {
+                sequentialLoop.execute(messages, tools) { it }
+            }
+            assertEquals("status service down", failure.message)
+        }
+
+        @Test
+        fun `returnDirect preserves a sibling timeout in history`() {
+            val submissions = mutableListOf<Runnable>()
+            val firstCallCompletes = ExecutorAsyncer { task ->
+                // Complete the first call and leave the sibling queued for the timer.
+                submissions.add(task)
+                if (submissions.size == 1) {
+                    task.run()
+                }
+            }
+            val tools = listOf(
+                startTask(),
+                Tool.of("get_status", "Get the current status") { Tool.Result.text("Ready") },
+            )
+            val result = runBatch(
+                tools,
+                firstCallCompletes,
+                ParallelModeProperties(perToolTimeout = Duration.ofMillis(100), batchTimeout = Duration.ofSeconds(5)),
+            )
+
+            assertEquals("Task started", result.result)
+            assertEquals(1, result.totalIterations)
+            assertEquals(
+                listOf("Task started", "Error: Tool execution timed out"),
+                result.conversationHistory.filterIsInstance<ToolResultMessage>().map { it.content },
+            )
+        }
+
+        private fun startTask(): Tool =
+            Tool.of("start_task", "Start a background task", Tool.Metadata(returnDirect = true)) {
+                Tool.Result.text("Task started")
+            }
+
+        private fun runBatch(
+            tools: List<Tool>,
+            batchAsyncer: ExecutorAsyncer = asyncer,
+            config: ParallelModeProperties = parallelConfig,
+        ): ToolLoopResult<String> = ParallelToolLoop(
+            llmMessageSender = multiToolCallSender(toolCalls),
+            objectMapper = objectMapper,
+            injectionStrategy = ToolInjectionStrategy.NONE,
+            maxIterations = 5,
+            toolDecorator = null,
+            asyncer = batchAsyncer,
+            parallelConfig = config,
+        ).execute(messages, tools) { it }
     }
 
     @Nested
