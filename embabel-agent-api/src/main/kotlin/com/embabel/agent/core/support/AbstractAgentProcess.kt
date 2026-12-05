@@ -194,6 +194,69 @@ abstract class AbstractAgentProcess(
     private fun childProcesses(): List<AgentProcess> =
         platformServices.agentProcessRepository.findByParentId(id)
 
+    // Invocations are not saved in snapshots; these carry what the budget check and summaries need across a restore.
+    @Volatile
+    internal var restoredUnpricedLlmModels: Set<String> = emptySet()
+
+    @Volatile
+    internal var restoredUnpricedEmbeddingModels: Set<String> = emptySet()
+
+    /** Unpriced LLM models this process itself called, including before a restore. Visits no other process. */
+    internal fun ownUnpricedLlmModels(): Set<String> =
+        llmInvocations.filter { !it.costKnown }.map { it.llmMetadata.name }.toSet() + restoredUnpricedLlmModels
+
+    /** Unpriced embedding models this process itself called, including before a restore. Visits no other process. */
+    internal fun ownUnpricedEmbeddingModels(): Set<String> =
+        embeddingInvocations.filter { !it.costKnown }.map { it.embeddingMetadata.name }.toSet() +
+            restoredUnpricedEmbeddingModels
+
+    /** Unpriced models already logged for this process's run, as this process knows them; saved in snapshots. */
+    internal val warnedUnpricedModels: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** Models this process itself called without a price, including before a restore. Visits no other process. */
+    internal fun ownUnpricedModels(): Set<String> =
+        ownUnpricedLlmModels() + ownUnpricedEmbeddingModels()
+
+    /**
+     * Unpriced models in this process's tree, and the models its processes already warned about, from one walk
+     * that reads each process's children once.
+     */
+    internal fun unpricedAndWarnedInTree(): Pair<Set<String>, Set<String>> {
+        val unpriced = ownUnpricedModels().toMutableSet()
+        val warned = warnedUnpricedModels.toMutableSet()
+        childProcesses().forEach { child ->
+            if (child is AbstractAgentProcess) {
+                val (childUnpriced, childWarned) = child.unpricedAndWarnedInTree()
+                unpriced += childUnpriced
+                warned += childWarned
+            } else {
+                unpriced += child.unpricedModels()
+            }
+        }
+        return unpriced to warned
+    }
+
+    override fun unpricedModels(): Set<String> = unpricedAndWarnedInTree().first
+
+    override fun anyCostEstimated(): Boolean =
+        super.anyCostEstimated() || childProcesses().any { it.anyCostEstimated() }
+
+    override fun unpricedLlmModels(): Set<String> =
+        ownUnpricedLlmModels() + childProcesses().flatMap { it.unpricedLlmModels() }
+
+    override fun unpricedEmbeddingModels(): Set<String> =
+        ownUnpricedEmbeddingModels() + childProcesses().flatMap { it.unpricedEmbeddingModels() }
+
+    /** The root of this process's tree: the run whose budget checks share warnings. */
+    internal fun topLevelProcess(): AgentProcess {
+        var process: AgentProcess = this
+        repeat(MAX_PROCESS_DEPTH) {
+            val parentId = process.parentId ?: return process
+            process = platformServices.agentProcessRepository.findById(parentId) ?: return process
+        }
+        return process
+    }
+
     /** LLM cost = own LLM cost + sum of each child's LLM cost (recursive). */
     override fun cost(): Double =
         ownCost() + childProcesses().sumOf { it.cost() }
@@ -711,5 +774,10 @@ abstract class AbstractAgentProcess(
                 AgentProcessStatusCode.TERMINATED
             }
         }
+    }
+
+    private companion object {
+        // Guards against a parent cycle in a corrupt repository.
+        const val MAX_PROCESS_DEPTH = 1000
     }
 }

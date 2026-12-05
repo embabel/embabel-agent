@@ -17,6 +17,9 @@ package com.embabel.agent.core
 
 import com.embabel.agent.api.event.AbstractAgentProcessEvent
 import com.embabel.agent.core.EarlyTerminationPolicy.Companion.maxActions
+import com.embabel.agent.core.support.AbstractAgentProcess
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 
 /**
  * Event triggered when an agent process is terminated early by a policy.
@@ -153,19 +156,80 @@ private data class MaxTokensEarlyTerminationPolicy(
 
 }
 
-private data class MaxCostEarlyTerminationPolicy(
+/**
+ * Stops the process once its known cost reaches [budget]. A model without a price makes the cost
+ * unknowable: with [stopOnUnpricedModel] (a cost limit the caller set) the process stops; otherwise
+ * each such model is logged once per process. An infinite [budget] disables the check.
+ */
+internal data class MaxCostEarlyTerminationPolicy(
     private val budget: Double,
+    private val stopOnUnpricedModel: Boolean = true,
 ) : EarlyTerminationPolicy {
-    override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? =
-        if (agentProcess.totalCost() >= budget) {
+
+    override val name: String get() = "MaxCostEarlyTerminationPolicy"
+
+    override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? {
+        if (budget == Double.POSITIVE_INFINITY) return null
+        val (unpriced, warnedInTree) = (agentProcess as? AbstractAgentProcess)?.unpricedAndWarnedInTree()
+            ?: (agentProcess.unpricedModels() to emptySet())
+        if (unpriced.isNotEmpty()) {
+            if (stopOnUnpricedModel) {
+                return EarlyTermination(
+                    agentProcess, true,
+                    "Cannot enforce monetary budget: no price for ${unpriced.joinToString()}", this,
+                )
+            }
+            val warned = unpricedModelsWarnedFor(agentProcess, warnedInTree)
+            unpriced.filter { warned.add(it) }.forEach {
+                logger.warn(
+                    "Process {}: no price for model '{}', so its calls count as \$0 against the default budget; " +
+                        "set a pricing model, or an explicit budget cost to stop such runs", agentProcess.id, it,
+                )
+            }
+            // Kept on the process itself, so a checkpoint saves it without looking up other processes.
+            (agentProcess as? AbstractAgentProcess)?.warnedUnpricedModels?.addAll(warned)
+        }
+        val cost = agentProcess.totalCost()
+        return if (cost >= budget) {
             EarlyTermination(
                 agentProcess = agentProcess,
                 error = true,
-                reason = "Exceeded budget of $${"%.4f".format(budget)}: cost=$${"%.4f".format(agentProcess.totalCost())}",
+                reason = "Exceeded budget of $${"%.4f".format(budget)}: cost=$${"%.4f".format(cost)}",
                 policy = this,
             )
         } else null
+    }
 
+    private companion object {
+        val logger: Logger = LoggerFactory.getLogger(EarlyTerminationPolicy::class.java)
+
+    }
+}
+
+/**
+ * Enforces the process's own [ProcessOptions.budget], read at each check, so options copied with
+ * another budget enforce that budget.
+ */
+internal data object ProcessBudgetEarlyTerminationPolicy : EarlyTerminationPolicy {
+    override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? =
+        agentProcess.processOptions.budget.earlyTerminationPolicy().shouldTerminate(agentProcess)
+}
+
+// Models already logged, per top-level run, so a child's call is logged once by the child and parent checks.
+private val warnedByRun = java.util.WeakHashMap<AgentProcess, MutableSet<String>>()
+
+/**
+ * Unpriced models already logged for [agentProcess]'s top-level run. Includes what the run's root and
+ * [agentProcess]'s own subtree logged before a restore, read from processes the budget check already visits.
+ */
+private fun unpricedModelsWarnedFor(agentProcess: AgentProcess, warnedInTree: Set<String>): MutableSet<String> {
+    val run = (agentProcess as? AbstractAgentProcess)?.topLevelProcess() ?: agentProcess
+    val warned = synchronized(warnedByRun) {
+        warnedByRun.getOrPut(run) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
+    }
+    (run as? AbstractAgentProcess)?.let { warned.addAll(it.warnedUnpricedModels) }
+    warned.addAll(warnedInTree)
+    return warned
 }
 
 private data class FirstOfEarlyTerminationPolicy(

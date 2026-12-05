@@ -16,6 +16,7 @@
 package com.embabel.agent.core.support
 
 import com.embabel.agent.api.common.PlatformServices
+import com.embabel.agent.core.EarlyTerminationPolicy
 import com.embabel.agent.core.EmbeddingInvocation
 import com.embabel.agent.core.LlmInvocation
 import com.embabel.agent.core.ProcessOptions
@@ -162,14 +163,14 @@ class EmbeddingTrackingInAgentProcessTest {
     }
 
     @Test
-    fun `embedding invocation with no pricing contributes zero to totalCost`() {
-        val freeMetadata = EmbeddingServiceMetadata(
-            name = "all-MiniLM-L6-v2",
-            provider = "ONNX",
+    fun `an unpriced embedding keeps the legacy report but stops a monetary budget`() {
+        val unpriced = EmbeddingServiceMetadata(
+            name = "custom-embedding",
+            provider = "custom",
         )
         process.recordEmbeddingInvocation(
             EmbeddingInvocation(
-                embeddingMetadata = freeMetadata,
+                embeddingMetadata = unpriced,
                 usage = Usage(promptTokens = 5_000_000, completionTokens = 0, nativeUsage = null),
                 agentName = null,
                 timestamp = Instant.now(),
@@ -177,6 +178,8 @@ class EmbeddingTrackingInAgentProcessTest {
             )
         )
         assertEquals(0.0, process.totalCost(), 1e-9)
+        assertEquals(setOf(unpriced.name), process.unpricedModels())
+        assertEquals(true, EarlyTerminationPolicy.hardBudgetLimit(1.0).shouldTerminate(process)?.error)
     }
 
     @Test

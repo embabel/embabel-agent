@@ -25,19 +25,40 @@ package com.embabel.common.ai.model
  * @param cacheReadInputTokens input tokens read from the prompt cache
  * @param cacheWriteInputTokens input tokens written to the prompt cache at the short TTL (Anthropic 5m, OpenAI 30m)
  * @param cacheWriteLongInputTokens input tokens written at the long TTL (Anthropic 1h, OpenAI 12h)
+ * @param cacheWriteUnknownTtlInputTokens writes with no TTL split; priced at the higher write rate
  * @param thinkingTokens reasoning tokens, already counted in [outputTokens]
  */
-data class NativeUsage @JvmOverloads constructor(
-    val inputTokens: Int = 0,
+data class NativeUsage(
+    val inputTokens: Int,
     val outputTokens: Int = 0,
     val cacheReadInputTokens: Int = 0,
     val cacheWriteInputTokens: Int = 0,
     val cacheWriteLongInputTokens: Int = 0,
     val thinkingTokens: Int = 0,
+    val cacheWriteUnknownTtlInputTokens: Int = 0,
 ) {
 
+    /** Keeps the original constructors, including Kotlin's default-argument bridge. */
+    @JvmOverloads
+    constructor(
+        inputTokens: Int = 0, outputTokens: Int = 0, cacheReadInputTokens: Int = 0,
+        cacheWriteInputTokens: Int = 0, cacheWriteLongInputTokens: Int = 0, thinkingTokens: Int = 0,
+    ) : this(inputTokens, outputTokens, cacheReadInputTokens, cacheWriteInputTokens, cacheWriteLongInputTokens, thinkingTokens, 0)
+
+    /** Keeps the original copy and copy$default descriptors for already compiled clients. */
+    @JvmName("copy")
+    internal fun copyLegacy(
+        inputTokens: Int = this.inputTokens, outputTokens: Int = this.outputTokens,
+        cacheReadInputTokens: Int = this.cacheReadInputTokens, cacheWriteInputTokens: Int = this.cacheWriteInputTokens,
+        cacheWriteLongInputTokens: Int = this.cacheWriteLongInputTokens, thinkingTokens: Int = this.thinkingTokens,
+    ): NativeUsage = copy(inputTokens, outputTokens, cacheReadInputTokens, cacheWriteInputTokens,
+        cacheWriteLongInputTokens, thinkingTokens, cacheWriteUnknownTtlInputTokens)
+
+    val totalCacheWriteInputTokens: Int
+        get() = cacheWriteInputTokens + cacheWriteLongInputTokens + cacheWriteUnknownTtlInputTokens
+
     val promptTokens: Int
-        get() = inputTokens + cacheReadInputTokens + cacheWriteInputTokens + cacheWriteLongInputTokens
+        get() = inputTokens + cacheReadInputTokens + totalCacheWriteInputTokens
 
     operator fun plus(other: NativeUsage): NativeUsage = NativeUsage(
         inputTokens = inputTokens + other.inputTokens,
@@ -46,5 +67,6 @@ data class NativeUsage @JvmOverloads constructor(
         cacheWriteInputTokens = cacheWriteInputTokens + other.cacheWriteInputTokens,
         cacheWriteLongInputTokens = cacheWriteLongInputTokens + other.cacheWriteLongInputTokens,
         thinkingTokens = thinkingTokens + other.thinkingTokens,
+        cacheWriteUnknownTtlInputTokens = cacheWriteUnknownTtlInputTokens + other.cacheWriteUnknownTtlInputTokens,
     )
 }
