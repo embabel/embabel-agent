@@ -15,10 +15,14 @@
  */
 package com.embabel.agent.anthropic
 
+import com.anthropic.backends.AnthropicBackend
 import com.anthropic.client.AnthropicClient
 import com.anthropic.client.AnthropicClientAsync
+import com.anthropic.client.AnthropicClientAsyncImpl
+import com.anthropic.client.AnthropicClientImpl
 import com.anthropic.client.okhttp.AnthropicOkHttpClient
 import com.anthropic.client.okhttp.AnthropicOkHttpClientAsync
+import com.anthropic.core.ClientOptions
 import com.anthropic.errors.AnthropicServiceException
 import com.embabel.agent.api.models.AnthropicModels
 import com.embabel.agent.spi.LlmService
@@ -45,6 +49,7 @@ import java.time.Duration
 import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.jvm.internal.DefaultConstructorMarker
 
 /**
  * Builds Anthropic [LlmService] instances from a raw API key.
@@ -77,21 +82,49 @@ import java.util.concurrent.atomic.AtomicBoolean
  * @param validationModel Model used for the key-validation probe. Defaults to [VALIDATION_MODEL].
  * @param observationRegistry Micrometer registry for Spring AI's chat model instrumentation.
  * @param restClientBuilder Unused since Spring AI 2.0; retained for source compatibility.
+ * @param workspaceId Sent as the `anthropic-workspace-id` header, which Anthropic requires for a key
+ * that is not scoped to a workspace. Both clients disable redirects when this header is sent.
  */
-open class AnthropicModelFactory(
+open class AnthropicModelFactory @JvmOverloads constructor(
     private val apiKey: String,
     private val baseUrl: String? = null,
     private val validationModel: String = VALIDATION_MODEL,
     protected val observationRegistry: ObservationRegistry = ObservationRegistry.NOOP,
     @Suppress("UNUSED_PARAMETER")
     restClientBuilder: ObjectProvider<RestClient.Builder> = ObjectProviders.empty(),
+    workspaceId: String? = null,
 ) : ByokFactory<LlmService<*>>, AutoCloseable {
+
+    /** Binary compatibility: the synthetic constructor Kotlin callers compiled before [workspaceId] link to. */
+    @Suppress("UNUSED_PARAMETER")
+    @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
+    constructor(
+        apiKey: String,
+        baseUrl: String?,
+        validationModel: String?,
+        observationRegistry: ObservationRegistry?,
+        restClientBuilder: ObjectProvider<RestClient.Builder>?,
+        mask: Int,
+        marker: DefaultConstructorMarker?,
+    ) : this(
+        // Bit n of mask is set when the old caller omitted the n-th argument (0-based).
+        apiKey = apiKey,
+        baseUrl = baseUrl,
+        validationModel = if (mask and 0b00100 != 0) VALIDATION_MODEL else validationModel!!,
+        observationRegistry = if (mask and 0b01000 != 0) ObservationRegistry.NOOP else observationRegistry!!,
+        restClientBuilder = if (mask and 0b10000 != 0) ObjectProviders.empty() else restClientBuilder!!,
+        workspaceId = null,
+    )
+
+    private val configuredWorkspaceId = workspaceId?.trim()?.takeIf { it.isNotEmpty() }
 
     protected val logger = LoggerFactory.getLogger(javaClass)
 
     companion object {
         /** Default model used for key validation probes — cheapest available. */
         const val VALIDATION_MODEL = AnthropicModels.CLAUDE_HAIKU_4_5
+
+        private const val WORKSPACE_ID_HEADER = "anthropic-workspace-id"
 
         private val READ_TIMEOUT: Duration = Duration.ofMillis(600_000)
         private val cleanupLogger = LoggerFactory.getLogger(AnthropicModelFactory::class.java)
@@ -107,22 +140,24 @@ open class AnthropicModelFactory(
      * Builds an [AnthropicClient] (from anthropic-java, the SDK Spring AI 2.0 delegates to)
      * from the configured credentials. Protected so [AnthropicModelsConfig] can reuse it.
      *
-     * Uses [AnthropicOkHttpClient.builder] directly rather than `AnthropicSetup` so we don't
-     * inherit Spring AI's `ANTHROPIC_BASE_URL` / `ANTHROPIC_API_KEY` environment-variable
-     * precedence — the factory's caller has already resolved env vs. properties at construction
-     * time.
+     * Uses credentials and the base URL resolved by the factory's caller at construction time.
+     * Workspace clients configure the SDK's OkHttp transport with redirects disabled.
      */
     protected open fun createAnthropicClient(): AnthropicClient {
+        if (!baseUrl.isNullOrBlank()) {
+            logger.info("Using custom Anthropic base URL: {}", baseUrl)
+        }
+        // Preserve Anthropic's required assistant content block order (issue #2121).
+        val interceptor = ThinkingBlockOrderingInterceptor.asInterceptor()
+        configuredWorkspaceId?.let { id ->
+            val options = workspaceClientOptions(id).addInterceptor(interceptor)
+            return AnthropicClientImpl(options.build())
+        }
         val builder = AnthropicOkHttpClient.builder()
             .apiKey(apiKey)
             .timeout(READ_TIMEOUT)
-            // Fix Spring AI content block ordering bug (issue #2121): rebuilds assistant
-            // message history as [thinking, text, tool_use] instead of [text, thinking, tool_use].
-            .addInterceptor(ThinkingBlockOrderingInterceptor.asInterceptor())
-        if (!baseUrl.isNullOrBlank()) {
-            logger.info("Using custom Anthropic base URL: {}", baseUrl)
-            builder.baseUrl(baseUrl)
-        }
+            .addInterceptor(interceptor)
+        if (!baseUrl.isNullOrBlank()) builder.baseUrl(baseUrl)
         return builder.build()
     }
 
@@ -136,11 +171,26 @@ open class AnthropicModelFactory(
      * application context never is: every closed context that had built one stayed in memory.
      */
     protected open fun createAnthropicClientAsync(): AnthropicClientAsync {
+        configuredWorkspaceId?.let { id ->
+            return AnthropicClientAsyncImpl(workspaceClientOptions(id).build())
+        }
         val builder = AnthropicOkHttpClientAsync.builder()
             .apiKey(apiKey)
             .timeout(READ_TIMEOUT)
         if (!baseUrl.isNullOrBlank()) builder.baseUrl(baseUrl)
         return builder.build()
+    }
+
+    private fun workspaceClientOptions(id: String): ClientOptions.Builder {
+        val backend = AnthropicBackend.builder().apiKey(apiKey)
+        if (!baseUrl.isNullOrBlank()) backend.baseUrl(baseUrl)
+        val configuredBackend = backend.build()
+        val options = ClientOptions.builder()
+            .timeout(READ_TIMEOUT)
+            .putHeader(WORKSPACE_ID_HEADER, id)
+        val transport = WorkspaceAnthropicTransport.create(configuredBackend, options.timeout())
+        configuredBackend.applyCredentials(transport, options)
+        return options.httpClient(transport)
     }
 
     // Spring closes a managed factory on context shutdown. Programmatic callers may close

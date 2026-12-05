@@ -41,6 +41,11 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.net.InetSocketAddress
+import com.sun.net.httpserver.HttpServer
+import com.embabel.common.ai.model.LlmOptions
+import com.embabel.chat.UserMessage
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.slf4j.LoggerFactory
@@ -154,6 +159,55 @@ class AnthropicModelsConfigTest {
             )
         ).llm
         assertEquals(0.0007, llm.pricingModel!!.costOf(100, 50, 18_000, 2_000), 1e-12)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "wrkspc_env, wrkspc_property, wrkspc_env",
+        "'', wrkspc_property, wrkspc_property",
+        "'   ', wrkspc_property, wrkspc_property",
+        ", wrkspc_property, wrkspc_property",
+    )
+    fun `workspace ID comes from the environment variable, else from the property`(
+        env: String?,
+        property: String,
+        expected: String,
+    ) {
+        var header: String? = null
+        val server = HttpServer.create(InetSocketAddress(0), 0)
+        server.createContext("/v1/messages") { exchange ->
+            header = exchange.requestHeaders.getFirst("anthropic-workspace-id")
+            // A 400 is not retried, and the request has been seen by then.
+            exchange.sendResponseHeaders(400, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val beanFactory = DefaultListableBeanFactory()
+            AnthropicModelsConfig(
+                envBaseUrl = "http://localhost:${server.address.port}",
+                envApiKey = "test-key",
+                properties = AnthropicProperties().apply { workspaceId = property },
+                observationRegistry = beanFactory.getBeanProvider(ObservationRegistry::class.java),
+                restClientBuilder = beanFactory.getBeanProvider(RestClient.Builder::class.java),
+                configurableBeanFactory = beanFactory,
+                modelLoader = object : LlmAutoConfigMetadataLoader<AnthropicModelDefinitions> {
+                    override fun loadAutoConfigMetadata() = AnthropicModelDefinitions(
+                        models = listOf(AnthropicModelDefinition(name = "haiku", modelId = "claude-haiku-4-5")),
+                    )
+                },
+                envWorkspaceId = env,
+            ).use {
+                it.anthropicModelsInitializer()
+                val llm = beanFactory.getBean("haiku") as SpringAiLlmService
+                assertThrows<Exception> {
+                    llm.createMessageSender(LlmOptions()).call(listOf(UserMessage("Hi")), emptyList())
+                }
+            }
+        } finally {
+            server.stop(0)
+        }
+        assertEquals(expected, header)
     }
 
     @Nested

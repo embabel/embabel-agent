@@ -67,6 +67,11 @@ class AnthropicProperties : RetryProperties {
     var apiKey: String? = null
 
     /**
+     * Workspace to use, for an API key that is not scoped to one.
+     */
+    var workspaceId: String? = null
+
+    /**
      *  Maximum number of attempts.
      */
     override var maxAttempts: Int = 10
@@ -99,6 +104,9 @@ class AnthropicProperties : RetryProperties {
  * with the BYOK path. This class adds the Spring autoconfigure wiring on top:
  * loading model definitions from YAML, registering them as beans, and applying
  * the retry policy from [AnthropicProperties].
+ *
+ * @param envWorkspaceId Workspace ID from `ANTHROPIC_WORKSPACE_ID`. A nonblank value
+ * takes precedence over `embabel.agent.platform.models.anthropic.workspace-id`.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AnthropicProperties::class)
@@ -116,12 +124,15 @@ class AnthropicModelsConfig(
     private val modelLoader: LlmAutoConfigMetadataLoader<AnthropicModelDefinitions> = AnthropicModelLoader(),
     private val nativeStructuredOutputConfigurer: SpringAiNativeStructuredOutputConfigurer =
         SpringAiNativeStructuredOutputConfigurer.NOOP,
+    @param:Value("\${ANTHROPIC_WORKSPACE_ID:#{null}}")
+    private val envWorkspaceId: String? = null,
 ) : AnthropicModelFactory(
     apiKey = envApiKey ?: properties.apiKey
         ?: error("Anthropic API key required: set ANTHROPIC_API_KEY env var or embabel.agent.platform.models.anthropic.api-key"),
     baseUrl = envBaseUrl ?: properties.baseUrl,
     observationRegistry = observationRegistry.getIfUnique { ObservationRegistry.NOOP },
     restClientBuilder = restClientBuilder,
+    workspaceId = envWorkspaceId?.takeIf { it.isNotBlank() } ?: properties.workspaceId,
 ) {
 
     init {
