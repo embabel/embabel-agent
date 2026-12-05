@@ -154,7 +154,8 @@ internal class DefaultStreamingToolLoop(
      * Content was already forwarded as [LlmInferenceStreamEvent.Content], so an assistant
      * response without tool calls contributes no additional item and completes with
      * [Flux.empty]. Tool calls append their results to the conversation before the next
-     * inference starts. A direct-return tool instead emits its result and ends the loop.
+     * inference starts. If a tool returns directly, the loop instead ends after all tool calls
+     * ran and emits the last direct result.
      */
     private fun continueFrom(
         event: LlmInferenceStreamEvent.Complete,
@@ -165,11 +166,13 @@ internal class DefaultStreamingToolLoop(
             ?: return Flux.empty()
         if (assistant.toolCalls.isEmpty()) return Flux.empty()
 
+        // Like DefaultToolLoop, run every tool call and return the last direct result
+        var directResult: String? = null
         for (toolCall in assistant.toolCalls) {
-            val directResult = executeToolCall(toolCall, state)
-            if (directResult != null) return Flux.just(directResult)
+            val result = executeToolCall(toolCall, state)
+            if (result != null) directResult = result
         }
-        return streamTurn(state)
+        return if (directResult != null) Flux.just(directResult) else streamTurn(state)
     }
 
     /**
