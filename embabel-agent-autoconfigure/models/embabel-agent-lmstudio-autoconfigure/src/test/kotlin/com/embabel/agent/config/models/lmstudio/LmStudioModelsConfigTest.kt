@@ -339,4 +339,47 @@ class LmStudioModelsConfigTest {
     fun `an operator who already wrote v1 is not given two`() {
         assertEquals("http://host.docker.internal:${LmStudioProperties.DEFAULT_PORT}/v1", LmStudioModelsConfig.chatBaseUrl("http://host.docker.internal:${LmStudioProperties.DEFAULT_PORT}/v1"))
     }
+
+    @Test
+    fun `chat base url strips api or api v1 suffix`() {
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api/v1"),
+        )
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api/v1/"),
+        )
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api"),
+        )
+    }
+
+    @Test
+    fun `discovery url does not duplicate v1 when base url already ends in v1`() {
+        every { mockLmStudioProperties.baseUrl } returns "http://127.0.0.1:1234/v1"
+        every { mockResponseSpec.body(String::class.java) } returns """{"models": []}"""
+
+        createConfig().lmStudioModelsInitializer()
+
+        verify { mockRequestHeadersUriSpec.uri("http://127.0.0.1:1234/api/v1/models") }
+    }
+
+    @Test
+    fun `discovery url normalizes trailing slash and api suffixes`() {
+        every { mockResponseSpec.body(String::class.java) } returns """{"models": []}"""
+
+        listOf(
+            "http://127.0.0.1:1234/v1/",
+            "http://127.0.0.1:1234/api",
+            "http://127.0.0.1:1234/api/v1",
+            "http://127.0.0.1:1234/api/v1/",
+        ).forEach { configured ->
+            every { mockLmStudioProperties.baseUrl } returns configured
+            createConfig().lmStudioModelsInitializer()
+        }
+
+        verify(exactly = 4) { mockRequestHeadersUriSpec.uri("http://127.0.0.1:1234/api/v1/models") }
+    }
 }
