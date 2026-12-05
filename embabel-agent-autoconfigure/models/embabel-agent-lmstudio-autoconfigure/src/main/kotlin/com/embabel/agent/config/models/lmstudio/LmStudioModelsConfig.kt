@@ -137,15 +137,31 @@ class LmStudioModelsConfig(
     private val discoveryFailures = DiscoveryFailureReporter(log)
 
     companion object {
+        private fun serverRootUrl(baseUrl: String): String {
+            val clean = baseUrl.trimEnd('/')
+            return when {
+                clean.endsWith("/api/v1") -> clean.removeSuffix("/api/v1")
+                clean.endsWith("/api") -> clean.removeSuffix("/api")
+                clean.endsWith("/v1") -> clean.removeSuffix("/v1")
+                else -> clean
+            }
+        }
+
         /**
          * The URL the OpenAI SDK should treat as its API root: LM Studio serves
          * the OpenAI surface under `/v1`, so append it unless the operator has
          * already done so.
          */
-        internal fun chatBaseUrl(baseUrl: String): String {
-            val clean = baseUrl.trimEnd('/')
-            return if (clean.endsWith("/v1")) clean else "$clean/v1"
-        }
+        internal fun chatBaseUrl(baseUrl: String): String =
+            "${serverRootUrl(baseUrl)}/v1"
+
+        /**
+         * The URL for LM Studio's native model discovery endpoint (`/api/v1/models`),
+         * derived from the server root so configuring `/v1`, `/api`, or `/api/v1`
+         * never produces `/v1/api/v1/models`.
+         */
+        internal fun modelsDiscoveryUrl(baseUrl: String): String =
+            "${serverRootUrl(baseUrl)}/api/v1/models"
     }
 
     // OpenAI-compatible models response
@@ -235,18 +251,7 @@ class LmStudioModelsConfig(
             // which is normalised to end in /v1 for the SDK. Reading that here
             // built `…/v1/api/v1/models`, discovered nothing, and left the
             // appliance unable to start with a local default model.
-            val cleanBaseUrl = lmStudioProperties.baseUrl.trimEnd('/')
-            val apiUrl = if (cleanBaseUrl.contains("/api")) {
-                cleanBaseUrl
-            } else {
-                "$cleanBaseUrl/api"
-            }
-            // Ensure we hit /v1/models
-            val url = if (apiUrl.endsWith("/v1")) {
-                "$apiUrl/models"
-            } else {
-                "$apiUrl/v1/models"
-            }
+            val url = modelsDiscoveryUrl(lmStudioProperties.baseUrl)
 
             log.debug("Attempting to fetch models from: {}", url)
 
