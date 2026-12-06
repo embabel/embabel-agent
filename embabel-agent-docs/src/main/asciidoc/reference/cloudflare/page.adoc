@@ -169,6 +169,8 @@ See <<reference.systemone>>.
 
 ==== Experimental status
 
+Decision calls are not recorded as LLM or embedding invocations, so they appear in no cost report and no cost budget counts or stops them.
+
 The Workers AI mapping is tested against Cloudflare's published schemas with a mock server.
 `CloudflareClefSmokeTest` in `embabel-agent-cloudflare` runs when `CLOUDFLARE_SMOKE_TEST=true`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set.
 The smoke test covers the CLEF models.

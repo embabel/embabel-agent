@@ -650,6 +650,7 @@ embabel.models.default-embedding-model=cohere.embed-v4.0
 ----
 
 Override those values in application configuration if you want another OCI model.
+Bundled OCI models have no price unless their metadata sets a pricing model, so the default budget logs a warning for each one, at most once per process in a live run, and reports the cost as incomplete, while a cost limit you set stops the run after their first call. See <<reference.agent-process__unpriced-models>>.
 Use OCI model ids for Embabel model selection.
 The starter's Spring bean names are Java-friendly aliases, for example `cohere_command_a` for `cohere.command-a-03-2025`
 and `llama_33_70b` for `meta.llama-3.3-70b-instruct`.
