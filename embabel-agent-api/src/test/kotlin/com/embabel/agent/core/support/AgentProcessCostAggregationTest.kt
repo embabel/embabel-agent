@@ -132,10 +132,22 @@ class AgentProcessCostAggregationTest {
         }
 
         @Test
-        fun `leaf stub child reports its fixed cost`() {
-            // Baseline: a stub child returns its fixed value regardless of the bug.
-            assertEquals(0.20, child1.cost(), 1e-9)
-            assertEquals(0.30, child2.cost(), 1e-9)
+        fun `a real leaf process reports the cost of its own priced calls`() {
+            val isolatedPs = dummyPlatformServices()
+            val leaf = SimpleAgentProcess(
+                id = "real-leaf", parentId = null,
+                agent = SimpleTestAgent, processOptions = ProcessOptions(),
+                blackboard = InMemoryBlackboard(), platformServices = isolatedPs,
+                plannerFactory = DefaultPlannerFactory,
+            )
+            isolatedPs.agentProcessRepository.save(leaf)
+            val model = LlmMetadata("priced", "provider", pricingModel = PricingModel.usdPer1MTokens(2.0, 10.0))
+            leaf.recordLlmInvocation(
+                LlmInvocation(model, Usage(1_000, 500, null), timestamp = Instant.now(), runningTime = Duration.ZERO)
+            )
+
+            // 1,000 input tokens at $2 per million plus 500 output tokens at $10 per million.
+            assertEquals(0.007, leaf.cost(), 1e-12)
         }
 
         @Test
