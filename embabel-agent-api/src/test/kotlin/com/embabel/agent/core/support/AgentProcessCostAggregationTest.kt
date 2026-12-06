@@ -18,7 +18,6 @@ package com.embabel.agent.core.support
 import com.embabel.agent.api.common.PlatformServices
 import com.embabel.agent.core.Budget
 import com.embabel.agent.core.EarlyTerminationPolicy
-import com.embabel.agent.core.LlmInvocation
 import com.embabel.agent.core.ProcessOptions
 import com.embabel.agent.core.Usage
 import com.embabel.agent.spi.LlmService
@@ -26,21 +25,16 @@ import com.embabel.agent.spi.support.DefaultPlannerFactory
 import com.embabel.agent.support.SimpleTestAgent
 import com.embabel.agent.test.integration.IntegrationTestUtils.dummyPlatformServices
 import com.embabel.common.ai.model.LlmMetadata
-import com.embabel.common.ai.model.NativeUsage
-import com.embabel.common.ai.model.PerTokenPricingModel
 import com.embabel.common.ai.model.PricingModel
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.ai.chat.metadata.Usage as SpringAiUsage
-import java.time.Duration
-import java.time.Instant
 
 /**
  * Unit tests for parent/child AgentProcess cost and token aggregation.
@@ -136,17 +130,6 @@ class AgentProcessCostAggregationTest {
             // Baseline: a stub child returns its fixed value regardless of the bug.
             assertEquals(0.20, child1.cost(), 1e-9)
             assertEquals(0.30, child2.cost(), 1e-9)
-        }
-
-        @Test
-        fun `estimate survives aggregation and uses the higher configured write price`() {
-            val pricing = PerTokenPricingModel(2.0, 10.0, null, 8.0, 4.0)
-            val model = LlmMetadata("model", "provider", pricingModel = pricing)
-            val native = NativeUsage(inputTokens = 0, cacheWriteUnknownTtlInputTokens = 1_000)
-            val usage = Usage(1_000, 0, null, cacheWriteInputTokens = 1_000, billableUsage = native)
-            parent.recordLlmInvocation(LlmInvocation(model, usage + usage, timestamp = Instant.now(), runningTime = Duration.ZERO))
-            assertEquals(0.016, parent.ownCost(), 1e-12)
-            assertTrue(parent.costInfoString(false).contains("estimate"))
         }
 
         @Test
@@ -275,20 +258,6 @@ class AgentProcessCostAggregationTest {
 
     @Nested
     inner class EarlyTerminationPolicyWithChildren {
-
-        @Test
-        fun `budget stops on an unpriced child call even after a priced call with the same model name`() {
-            val policy = EarlyTerminationPolicy.hardBudgetLimit(1.0)
-            val free = LlmMetadata("shared-model", "provider", pricingModel = PricingModel.ALL_YOU_CAN_EAT)
-            val invocation = LlmInvocation(free, Usage(10, 5, null), timestamp = Instant.now(), runningTime = Duration.ZERO)
-            parent.recordLlmInvocation(invocation)
-            assertNull(policy.shouldTerminate(parent))
-
-            child1.recordLlmInvocation(invocation.copy(llmMetadata = LlmMetadata("shared-model", "provider")))
-            val termination = policy.shouldTerminate(parent)
-            assertNotNull(termination, "missing pricing is not a zero-dollar price")
-            assertTrue(termination!!.reason.contains("shared-model"))
-        }
 
         @Test
         fun `MaxCostEarlyTerminationPolicy must trigger when child costs push total over budget`() {

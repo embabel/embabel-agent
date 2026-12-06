@@ -33,7 +33,6 @@ import com.embabel.agent.domain.io.UserInput
 import com.embabel.agent.spi.support.DefaultPlannerFactory
 import com.embabel.agent.test.integration.IntegrationTestUtils.dummyPlatformServices
 import com.embabel.common.ai.model.LlmMetadata
-import com.embabel.common.ai.model.PricingModel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
@@ -90,7 +89,7 @@ class ActionParamRecordingAgent {
         // The framework supplies the correct per-invocation instance here.
         context.processContext.agentProcess.recordLlmInvocation(
             LlmInvocation(
-                llmMetadata = LlmMetadata(name = "test-model", provider = "test", pricingModel = PricingModel.ALL_YOU_CAN_EAT),
+                llmMetadata = LlmMetadata(name = "test-model", provider = "test", pricingModel = null),
                 usage = Usage(promptTokens = 10, completionTokens = 5, nativeUsage = null),
                 timestamp = Instant.now(),
                 runningTime = Duration.ofMillis(50),
