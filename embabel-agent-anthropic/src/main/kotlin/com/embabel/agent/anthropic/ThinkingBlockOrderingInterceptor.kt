@@ -21,6 +21,8 @@ import com.anthropic.core.http.Interceptor
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
+import java.lang.reflect.Method
+import java.util.Optional
 
 /**
  * Anthropic SDK interceptor that fixes content block ordering in assistant messages
@@ -79,11 +81,6 @@ internal object ThinkingBlockOrderingInterceptor {
      */
     fun asInterceptor(): Interceptor = Interceptor.syncOnly { httpClient, request, options ->
 
-        // All Anthropic API calls with a body are JSON POST requests.
-        // No body means a GET or streaming request — nothing to fix, pass through immediately.
-        // The null check is the guard; buffered() in buildFixedRequest reads body separately.
-        if (request.body == null) return@syncOnly httpClient.execute(request, options)
-
         // Wrap ALL our fix logic in a single try/catch.
         // If anything we do throws — buffering failure, JSON parse error, re-serialization
         // error, anything — fall back to forwarding the original request unchanged.
@@ -91,13 +88,24 @@ internal object ThinkingBlockOrderingInterceptor {
         // Anthropic API errors must propagate to Spring AI's retry and error handling, not
         // be swallowed here.
         val requestToSend: HttpRequest = try {
-            buildFixedRequest(request)
+            if (bodyOf(request) == null) request else buildFixedRequest(request)
         } catch (_: Exception) {
             // Our fix logic failed — forward the original request rather than dropping it
+            request
+        } catch (_: LinkageError) {
             request
         }
 
         httpClient.execute(requestToSend, options)
+    }
+
+    private val bodyMethod: Method by lazy { HttpRequest::class.java.getMethod("body") }
+
+    internal fun bodyOf(request: HttpRequest): HttpRequestBody? = unwrapBody(bodyMethod.invoke(request))
+
+    internal fun unwrapBody(value: Any?): HttpRequestBody? = when (value) {
+        is Optional<*> -> value.orElse(null) as HttpRequestBody?
+        else -> value as HttpRequestBody?
     }
 
     /**
@@ -116,8 +124,7 @@ internal object ThinkingBlockOrderingInterceptor {
 
         // Parse the JSON body into a mutable Jackson tree so we can edit it in place.
         // Returns null if the body is empty — forward buffered as-is in that case.
-        // body is a Kotlin property on HttpRequest — access without parentheses
-        val root: ObjectNode = buffered.body?.json(ObjectNode::class.java)
+        val root: ObjectNode = bodyOf(buffered)?.json(ObjectNode::class.java)
             ?: return buffered
 
         // Fast exit for non-thinking requests.
