@@ -183,7 +183,7 @@ internal data class MaxCostEarlyTerminationPolicy(
             if (stopOnUnpricedModel) {
                 return EarlyTermination(
                     agentProcess, true,
-                    "Cannot enforce monetary budget: no price for ${unpriced.joinToString()}", this,
+                    "Cannot enforce monetary budget: no price for ${unpriced.sorted().joinToString()}", this,
                 )
             }
             val warned = unpricedModelsWarnedBy(agentProcess)

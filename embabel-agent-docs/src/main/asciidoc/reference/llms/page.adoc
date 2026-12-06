@@ -1491,7 +1491,10 @@ This holds for configured models and for models built with `AnthropicModelFactor
 When an Anthropic stream does not report the lifetime of its cache writes, they are priced at the higher of the two write rates and the cost is marked as an estimate.
 Bundled DeepSeek models carry cache-hit rates.
 Any other model without cache rates prices cache reads and 5-minute cache writes at its input rate.
-Anthropic and Bedrock models can override either rate in their `pricing_model` with `usd_per1m_cache_read_input_tokens` or `usd_per1m_cache_write_input_tokens`, for example for a Bedrock model that uses the 1-hour cache TTL.
+Anthropic and Bedrock models can override these rates in their `pricing_model`.
+`usd_per1m_cache_read_input_tokens` sets the cache-read rate and `usd_per1m_cache_write_input_tokens` the 5-minute write rate.
+Through the Anthropic API, `usd_per1m_cache_write_long_input_tokens` sets the 1-hour write rate.
+For a Bedrock model that uses the 1-hour cache TTL, set `usd_per1m_cache_write_input_tokens`, because all its writes are priced at that rate.
 
 Streaming cache counts depend on the provider's Spring AI adapter.
 Spring AI's Anthropic streaming adapter takes cache counts only from the final `message_delta` event, whose usage Anthropic's API schema defines as cumulative.

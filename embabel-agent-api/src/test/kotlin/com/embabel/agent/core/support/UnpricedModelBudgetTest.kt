@@ -131,6 +131,16 @@ class UnpricedModelBudgetTest {
         }
     }
 
+    // Review request on PR #2313: the stop reason reads the same whatever order the calls came in.
+    @Test
+    fun `the stop reason names unpriced models in alphabetical order`() {
+        val process = process(ProcessOptions(budget = Budget(cost = 2.0)))
+        process.recordLlmInvocation(call("zeta", null))
+        process.recordLlmInvocation(call("alpha", null))
+
+        assertEquals("Cannot enforce monetary budget: no price for alpha, zeta", check(process)?.reason)
+    }
+
     @Test
     fun `an infinite limit disables the monetary check`() {
         val process = process(ProcessOptions(budget = Budget(cost = Double.POSITIVE_INFINITY)))

@@ -15,6 +15,8 @@
  */
 package com.embabel.common.ai.model
 
+import kotlin.jvm.internal.DefaultConstructorMarker
+
 /**
  * Billable token counts of one or more LLM calls, as the provider reported them.
  * Provider adapters fill it per call, before Spring AI merges usage, so no token kind is lost.
@@ -28,8 +30,8 @@ package com.embabel.common.ai.model
  * @param cacheWriteUnknownTtlInputTokens writes with no TTL split; priced at the higher write rate
  * @param thinkingTokens reasoning tokens, already counted in [outputTokens]
  */
-data class NativeUsage(
-    val inputTokens: Int,
+data class NativeUsage @JvmOverloads constructor(
+    val inputTokens: Int = 0,
     val outputTokens: Int = 0,
     val cacheReadInputTokens: Int = 0,
     val cacheWriteInputTokens: Int = 0,
@@ -38,11 +40,12 @@ data class NativeUsage(
     val cacheWriteUnknownTtlInputTokens: Int = 0,
 ) {
 
-    /** Keeps the original constructors, including Kotlin's default-argument bridge. */
-    @JvmOverloads
+    /** Keeps Kotlin's default-argument bridge of the six-count constructor; omitted counts already arrive as 0. */
+    @Suppress("UNUSED_PARAMETER")
+    @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
     constructor(
-        inputTokens: Int = 0, outputTokens: Int = 0, cacheReadInputTokens: Int = 0,
-        cacheWriteInputTokens: Int = 0, cacheWriteLongInputTokens: Int = 0, thinkingTokens: Int = 0,
+        inputTokens: Int, outputTokens: Int, cacheReadInputTokens: Int, cacheWriteInputTokens: Int,
+        cacheWriteLongInputTokens: Int, thinkingTokens: Int, mask: Int, marker: DefaultConstructorMarker?,
     ) : this(inputTokens, outputTokens, cacheReadInputTokens, cacheWriteInputTokens, cacheWriteLongInputTokens, thinkingTokens, 0)
 
     /** Keeps the original copy and copy$default descriptors for already compiled clients. */
