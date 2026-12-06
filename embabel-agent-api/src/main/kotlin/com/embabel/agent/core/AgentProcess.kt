@@ -236,7 +236,7 @@ interface AgentProcess : Blackboard, Timestamped, Timed, OperationStatus<AgentPr
     fun totalCostInfoString(verbose: Boolean): String {
         val llmInfo = costInfoString(verbose)
         val embeddingInfo = embeddingCostInfoString(verbose)
-        val totalLine = "Total cost: $${"%.4f".format(totalCost())}"
+        val totalLine = "Total cost: $${totalInvocationCost().format()}"
         return if (verbose)
             "$llmInfo$embeddingInfo$totalLine\n"
         else

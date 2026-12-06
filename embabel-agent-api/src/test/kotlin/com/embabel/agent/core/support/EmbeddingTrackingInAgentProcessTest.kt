@@ -382,4 +382,23 @@ class EmbeddingTrackingInAgentProcessTest {
         assert(info.contains("Embeddings: [text-embedding-3-small] across 1 calls")) { "Missing Embedding line: $info" }
         assert(info.contains("Total cost: \$10.0200")) { "Missing total cost: $info" }
     }
+
+    // The total line must carry the same caveat as the section it sums, not read as an exact amount.
+    @Test
+    fun `totalCostInfoString total line names an unpriced model`() {
+        process.recordLlmInvocation(
+            LlmInvocation(
+                llmMetadata = LlmMetadata.create("local-llm", "provider", null, null),
+                usage = Usage(1_000, 100, null),
+                timestamp = Instant.now(),
+                runningTime = Duration.ZERO,
+            )
+        )
+        process.recordEmbeddingInvocation(anEmbeddingInvocation(1_000_000))
+
+        val info = process.totalCostInfoString(verbose = false)
+
+        // Only the priced embedding counts: 1M tokens at $0.02 per million.
+        assert(info.contains("Total cost: \$0.0200 (incomplete: no price for local-llm)")) { "Unqualified total: $info" }
+    }
 }

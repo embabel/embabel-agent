@@ -21,10 +21,17 @@ internal data class InvocationCost(
     val estimated: Boolean = false,
     val unpricedModels: List<String> = emptyList(),
 ) {
-    fun format(): String = "%.4f".format(amount) +
+    fun format(): String = "%.4f".format(amount) + qualifiers()
+
+    /** The caveats [format] appends, for reports that print [amount] at their own precision. */
+    fun qualifiers(): String =
         (if (estimated) " (estimate: cache write TTL unknown)" else "") +
-        (if (unpricedModels.isNotEmpty()) " (incomplete: no price for ${unpricedModels.joinToString()})" else "")
+            (if (unpricedModels.isNotEmpty()) " (incomplete: no price for ${unpricedModels.joinToString()})" else "")
 }
+
+/** [AgentProcess.totalCost] with its caveats, covering the same processes. */
+internal fun AgentProcess.totalInvocationCost(): InvocationCost =
+    InvocationCost(totalCost(), anyCostEstimated(), unpricedModels().sorted())
 
 /**
  * Shared formatter for invocation summaries (LLM, embeddings, etc.).

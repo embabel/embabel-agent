@@ -4340,10 +4340,10 @@ When to use `AgentProcessTools`:
 |Current process ID, status, running time, and goal information
 
 |`process_budget`
-|Budget limits (cost, tokens, actions) and remaining capacity
+|Budget limits (cost, tokens, actions) and remaining capacity; the cost used is marked incomplete and the cost remaining unknown when a model had no price
 
 |`process_cost`
-|Total cost (LLM and embedding invocations), invocation counts, and detailed token usage
+|Total cost (LLM and embedding invocations), invocation counts, and detailed token usage; the total is marked incomplete when a model had no price, and an estimate when a cache write's lifetime was unknown
 
 |`process_history`
 |List of actions taken so far with execution times

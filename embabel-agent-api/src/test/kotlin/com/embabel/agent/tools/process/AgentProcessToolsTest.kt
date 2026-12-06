@@ -18,15 +18,22 @@ package com.embabel.agent.tools.process
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.progressive.UnfoldingTool
 import com.embabel.agent.core.AgentProcess.Companion.withCurrent
+import com.embabel.agent.core.LlmInvocation
 import com.embabel.agent.core.ProcessOptions
+import com.embabel.agent.core.Usage
 import com.embabel.agent.core.support.InMemoryBlackboard
 import com.embabel.agent.core.support.SimpleAgentProcess
 import com.embabel.agent.spi.support.DefaultPlannerFactory
 import com.embabel.agent.support.SimpleTestAgent
 import com.embabel.agent.test.integration.IntegrationTestUtils.dummyPlatformServices
+import com.embabel.common.ai.model.LlmMetadata
+import com.embabel.common.ai.model.NativeUsage
+import com.embabel.common.ai.model.PerTokenPricingModel
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import java.time.Duration
+import java.time.Instant
 
 class AgentProcessToolsTest {
 
@@ -39,6 +46,16 @@ class AgentProcessToolsTest {
         plannerFactory = DefaultPlannerFactory,
         parentId = null,
     )
+
+    private fun SimpleAgentProcess.recordCall(model: LlmMetadata, usage: Usage) =
+        recordLlmInvocation(LlmInvocation(model, usage, timestamp = Instant.now(), runningTime = Duration.ZERO))
+
+    private fun reportOf(agentProcess: SimpleAgentProcess, toolName: String): String = agentProcess.withCurrent {
+        val tool = (AgentProcessTools().create() as UnfoldingTool).innerTools.single { it.definition.name == toolName }
+        (tool.call("{}") as Tool.Result.Text).content
+    }
+
+    private val unpricedModel = LlmMetadata("local-llm", "provider")
 
     @Nested
     inner class UnfoldingStructure {
@@ -105,6 +122,18 @@ class AgentProcessToolsTest {
                 assertThat(text).contains("Action limit:")
             }
         }
+
+        // The cost of an unpriced call is unknown, so its $0 must not read as exact spend or headroom.
+        @Test
+        fun `qualifies used and remaining cost when a model has no price`() {
+            val agentProcess = createAgentProcess()
+            agentProcess.recordCall(unpricedModel, Usage(1_000, 100, null))
+
+            val text = reportOf(agentProcess, "process_budget")
+
+            assertThat(text).contains("Used: \$0.0000 (incomplete: no price for local-llm)")
+            assertThat(text).contains("Remaining: \$2.0000 (unknown: no price for local-llm)")
+        }
     }
 
     @Nested
@@ -126,6 +155,23 @@ class AgentProcessToolsTest {
                 assertThat(text).contains("Total cost:")
                 assertThat(text).contains("Tokens used:")
             }
+        }
+
+        // Anthropic streams report cache writes without their lifetime; such a total is an upper bound.
+        @Test
+        fun `marks an estimated total and keeps six decimals`() {
+            val agentProcess = createAgentProcess()
+            val pricing = PerTokenPricingModel(2.0, 10.0, null, 8.0, 4.0)
+            val writes = NativeUsage(cacheWriteUnknownTtlInputTokens = 1_000)
+            agentProcess.recordCall(
+                LlmMetadata("model", "provider", pricingModel = pricing),
+                Usage(1_000, 0, null, cacheWriteInputTokens = 1_000, billableUsage = writes),
+            )
+
+            val text = reportOf(agentProcess, "process_cost")
+
+            // 1,000 writes at the higher of the two write rates, $8 per million.
+            assertThat(text).contains("Total cost: \$0.008000 (estimate: cache write TTL unknown)")
         }
     }
 
