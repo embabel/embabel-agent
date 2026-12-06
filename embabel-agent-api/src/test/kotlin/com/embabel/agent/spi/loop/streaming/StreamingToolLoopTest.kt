@@ -176,6 +176,62 @@ class StreamingToolLoopTest {
     }
 
     @Test
+    fun `returnDirect tool does not skip the remaining tool calls`() {
+        val executed = mutableListOf<String>()
+        val startTask = Tool.of("start_task", "Start a task", Tool.Metadata(returnDirect = true)) {
+            executed += "start_task"
+            Tool.Result.text("Task started")
+        }
+        val getStatus = Tool.of("get_status", "Get status") {
+            executed += "get_status"
+            Tool.Result.text("Ready")
+        }
+        var turns = 0
+        val streamer = inferenceStreamer { _, _ ->
+            turns++
+            twoToolCalls("start_task", "get_status")
+        }
+
+        StepVerifier.create(
+            DefaultStreamingToolLoop(streamer, jacksonObjectMapper())
+                .execute(listOf(UserMessage("question")), listOf(startTask, getStatus))
+        )
+            .expectNext("Task started")
+            .verifyComplete()
+
+        assertEquals(listOf("start_task", "get_status"), executed)
+        assertEquals(1, turns)
+    }
+
+    @Test
+    fun `last returnDirect tool wins when several return directly`() {
+        val executed = mutableListOf<String>()
+        val startTask = Tool.of("start_task", "Start a task", Tool.Metadata(returnDirect = true)) {
+            executed += "start_task"
+            Tool.Result.text("Task started")
+        }
+        val getStatus = Tool.of("get_status", "Get status", Tool.Metadata(returnDirect = true)) {
+            executed += "get_status"
+            Tool.Result.text("Ready")
+        }
+        var turns = 0
+        val streamer = inferenceStreamer { _, _ ->
+            turns++
+            twoToolCalls("start_task", "get_status")
+        }
+
+        StepVerifier.create(
+            DefaultStreamingToolLoop(streamer, jacksonObjectMapper())
+                .execute(listOf(UserMessage("question")), listOf(startTask, getStatus))
+        )
+            .expectNext("Ready")
+            .verifyComplete()
+
+        assertEquals(listOf("start_task", "get_status"), executed)
+        assertEquals(1, turns)
+    }
+
+    @Test
     fun `does not duplicate terminal assistant content`() {
         val streamer = inferenceStreamer { _, _ ->
             Flux.just(
@@ -197,6 +253,15 @@ class StreamingToolLoopTest {
             AssistantMessageWithToolCalls(
                 content = "",
                 toolCalls = listOf(ToolCall(id, name, "{}")),
+            )
+        )
+    )
+
+    private fun twoToolCalls(first: String, second: String): Flux<LlmInferenceStreamEvent> = Flux.just(
+        LlmInferenceStreamEvent.Complete(
+            AssistantMessageWithToolCalls(
+                content = "",
+                toolCalls = listOf(ToolCall("call-1", first, "{}"), ToolCall("call-2", second, "{}")),
             )
         )
     )
