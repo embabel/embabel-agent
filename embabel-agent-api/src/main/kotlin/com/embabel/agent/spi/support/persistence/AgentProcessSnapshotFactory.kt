@@ -16,6 +16,7 @@
 package com.embabel.agent.spi.support.persistence
 
 import com.embabel.agent.core.AgentProcess
+import com.embabel.agent.core.support.AbstractAgentProcess
 import com.embabel.agent.core.AgentProcessStatusCode
 import com.embabel.agent.core.hitl.Awaitable
 import com.embabel.agent.core.persistence.AgentProcessPersistenceException
@@ -33,9 +34,13 @@ internal class AgentProcessSnapshotFactory(
     private val blackboardSnapshotter: InMemoryBlackboardSnapshotter,
 ) {
 
+    /**
+     * @param liveChildren children of a process that are already in memory; never loads from storage.
+     */
     fun snapshot(
         agentProcess: AgentProcess,
         version: Long,
+        liveChildren: (String) -> List<AgentProcess> = { emptyList() },
     ): AgentProcessSnapshot {
         require(agentProcess.status == AgentProcessStatusCode.WAITING || agentProcess.finished) {
             "Only WAITING or finished agent processes can be snapshotted by the persistence factory: " +
@@ -81,6 +86,32 @@ internal class AgentProcessSnapshotFactory(
             ),
             pendingAwaitableId = pendingAwaitableId,
             history = agentProcess.history,
+            // Only processes already in memory: saving must not load or restore other processes.
+            unpricedLlmModels = inMemory(agentProcess, liveChildren, MAX_DEPTH) { process ->
+                (process as? AbstractAgentProcess)?.unpricedModelTracker?.ownLlmModels()
+                    ?: process.llmInvocations.filter { !it.costKnown }.map { it.llmMetadata.name }.toSet()
+            },
+            unpricedEmbeddingModels = inMemory(agentProcess, liveChildren, MAX_DEPTH) { process ->
+                (process as? AbstractAgentProcess)?.unpricedModelTracker?.ownEmbeddingModels()
+                    ?: process.embeddingInvocations.filter { !it.costKnown }.map { it.embeddingMetadata.name }.toSet()
+            },
+            warnedUnpricedModels = (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels?.toSet() ?: emptySet(),
         )
+    }
+
+    /** [own] of [process] and of its children already in memory. */
+    private fun inMemory(
+        process: AgentProcess,
+        liveChildren: (String) -> List<AgentProcess>,
+        depth: Int,
+        own: (AgentProcess) -> Set<String>,
+    ): Set<String> {
+        if (depth == 0) return own(process)
+        return own(process) + liveChildren(process.id).flatMap { inMemory(it, liveChildren, depth - 1, own) }
+    }
+
+    private companion object {
+        // Guards against a parent cycle in a corrupt repository.
+        const val MAX_DEPTH = 1000
     }
 }

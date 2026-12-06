@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.core
 
+import com.embabel.common.ai.model.NativeUsage
 import com.embabel.common.ai.model.PerTokenPricingModel
 import kotlin.jvm.internal.DefaultConstructorMarker
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -68,6 +69,24 @@ class BinaryCompatibilityTest {
         val usage = default.invoke(null, DefaultUsage(100, 20), false, 1, null) as Usage
         assertEquals(100, usage.promptTokens)
         assertEquals(20, usage.completionTokens)
+    }
+
+    @Test
+    fun `NativeUsage keeps its original constructors and copy bridges`() {
+        val type = NativeUsage::class.java
+        val fields = Array(6) { Int::class.java }
+        for (n in 0..6) type.getConstructor(*fields.take(n).toTypedArray())
+        val constructor = type.getConstructor(*fields, Int::class.java, marker)
+        assertEquals(NativeUsage(1), constructor.newInstance(1, 0, 0, 0, 0, 0, 0b111110, null))
+        val original = NativeUsage(inputTokens = 1, cacheWriteUnknownTtlInputTokens = 50)
+        type.getMethod("copy", *fields)
+        val copy = type.getMethod("copy\$default", type, *fields, Int::class.java, obj)
+        assertEquals(original.copy(inputTokens = 2), copy.invoke(null, original, 2, 0, 0, 0, 0, 0, 0b111110, null))
+    }
+
+    @Test
+    fun `NativeUsage can be built from unknown-TTL writes alone`() {
+        assertEquals(50, NativeUsage(cacheWriteUnknownTtlInputTokens = 50).promptTokens)
     }
 
     @Test
