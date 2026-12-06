@@ -71,6 +71,8 @@ class LlmDataBindingProperties(
                     if (hasNonRetryableDatabindException(throwable)) throw throwable
                     // An interrupted thread is being asked to stop, so another attempt is not wanted
                     if (Thread.currentThread().isInterrupted) throw throwable
+                    // A NonRetryable marker anywhere in the cause chain is honoured, as in LlmRetryDecision
+                    if (LlmRetryDecision.isMarkedNonRetryable(throwable)) throw throwable
                     if (isRateLimitError(throwable)) {
                         logger.info(
                             "LLM invocation {} RATE LIMITED: Retry attempt {} of {}",

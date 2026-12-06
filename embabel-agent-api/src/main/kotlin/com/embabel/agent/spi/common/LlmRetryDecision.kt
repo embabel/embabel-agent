@@ -103,6 +103,12 @@ internal object LlmRetryDecision {
     private fun isRejectedRequestParameter(t: Throwable): Boolean =
         UnsupportedRequestParameterRetry.extractUnsupportedParameters(t).isNotEmpty()
 
+    /**
+     * True when the first marker in the cause chain is [NonRetryable]. Lets retries that do not
+     * use [isRetryable] (such as the data-binding retry) still honour the marker.
+     */
+    fun isMarkedNonRetryable(t: Throwable): Boolean = marker(t) == false
+
     /** A [Retryable] or [NonRetryable] marker anywhere in the cause chain overrides every other rule. */
     private fun marker(t: Throwable): Boolean? {
         for (cause in TransportFailureDiagnostics.causes(t)) {
