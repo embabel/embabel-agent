@@ -117,7 +117,7 @@ Budget checks run between steps, so the first call to an unpriced model, and any
 To keep a run going under a limit you set, give the model a real price (for example `PricingModel.usdPer1MTokens(input, output)` or a provider's `pricing-model` metadata), or set `PricingModel.ALL_YOU_CAN_EAT` for a model that costs you nothing.
 +
 `copy(budget = ...)` and `withBudget` apply the new budget's limits; a process control you set yourself is kept.
-A saved process snapshot records the budget as configured, whether its cost limit was set, which models were called without a price (including by child processes still in memory when it was saved), and which of them were already logged, so a resumed run with a cap you set still stops. A process restored from a snapshot may warn once more about a model another process in the run already warned about.
+A saved process snapshot records the budget as configured, whether its cost limit was set, which models were called without a price (including by child processes still in memory when it was saved), and which of them were already logged, so a resumed run with a cap you set still stops.
 Snapshots do not save early-termination policies, so a `hardBudgetLimit` added through the process control does not survive a restore; set the cost on the `Budget` instead.
 Snapshots also do not save the cost of earlier calls, so a process rebuilt from a snapshot counts only spend made after the restore; a process still in memory, such as a live child, keeps its spend. This predates the unpriced-model handling.
 A snapshot saved by Embabel 1.5 or earlier has no such record and restores with the default behaviour, so a run whose $1 limit you set before upgrading only warns about unpriced models until you set the limit again.
