@@ -692,6 +692,85 @@ class ParallelToolLoopTest {
                 )
             }
         }
+
+        @Test
+        fun `immediate throw policy throws on unknown tool in a parallel batch`() {
+            val knownTool = MockTool(
+                name = "known_tool",
+                description = "Known tool",
+                onCall = { Tool.Result.text("""{"status": "ok"}""") }
+            )
+
+            val mockCaller = multiToolCallSender(
+                listOf(
+                    ToolCall("1", "known_tool", "{}"),
+                    ToolCall("2", "nonexistent_tool", "{}"),
+                )
+            )
+
+            val toolLoop = ParallelToolLoop(
+                llmMessageSender = mockCaller,
+                objectMapper = objectMapper,
+                injectionStrategy = ToolInjectionStrategy.NONE,
+                maxIterations = 20,
+                toolDecorator = null,
+                asyncer = asyncer,
+                parallelConfig = parallelConfig,
+                toolNotFoundPolicy = ImmediateThrowPolicy,
+            )
+
+            val exception = assertThrows(ToolNotFoundException::class.java) {
+                toolLoop.execute(
+                    initialMessages = listOf(UserMessage("Run both")),
+                    initialTools = listOf(knownTool),
+                    outputParser = { it }
+                )
+            }
+            assertEquals("nonexistent_tool", exception.requestedTool)
+        }
+
+        @Test
+        fun `auto correction policy throws after max retries in a parallel batch`() {
+            val knownTool = MockTool(
+                name = "known_tool",
+                description = "Known tool",
+                onCall = { Tool.Result.text("""{"status": "ok"}""") }
+            )
+
+            // The model keeps asking for tools that don't exist
+            val mockCaller = object : LlmMessageSender {
+                override fun call(messages: List<Message>, tools: List<Tool>): LlmMessageResponse =
+                    LlmMessageResponse(
+                        message = AssistantMessageWithToolCalls(
+                            content = " ",
+                            toolCalls = listOf(
+                                ToolCall("1", "unknown_a", "{}"),
+                                ToolCall("2", "unknown_b", "{}"),
+                            ),
+                        ),
+                        textContent = "",
+                    )
+            }
+
+            val toolLoop = ParallelToolLoop(
+                llmMessageSender = mockCaller,
+                objectMapper = objectMapper,
+                injectionStrategy = ToolInjectionStrategy.NONE,
+                maxIterations = 5,
+                toolDecorator = null,
+                asyncer = asyncer,
+                parallelConfig = parallelConfig,
+                toolNotFoundPolicy = AutoCorrectionPolicy(maxRetries = 1),
+            )
+
+            assertThrows(ToolNotFoundException::class.java) {
+                toolLoop.execute(
+                    initialMessages = listOf(UserMessage("Run")),
+                    initialTools = listOf(knownTool),
+                    outputParser = { it }
+                )
+            }
+        }
     }
 
     @Nested
