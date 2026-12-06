@@ -209,9 +209,6 @@ interface AgentProcess : Blackboard, Timestamped, Timed, OperationStatus<AgentPr
      */
     fun totalCost(): Double = cost() + embeddingCost()
 
-    /** Names of invoked models without a price, whose calls [totalCost] counts as $0. */
-    fun unpricedModels(): Set<String> = unpricedLlmModels() + unpricedEmbeddingModels()
-
     /**
      * Total token usage combining LLM and embedding invocations, including any
      * child processes when the implementation supports subtree aggregation.

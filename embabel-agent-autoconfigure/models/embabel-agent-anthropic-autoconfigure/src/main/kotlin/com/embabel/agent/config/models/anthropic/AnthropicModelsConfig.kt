@@ -203,6 +203,7 @@ class AnthropicModelsConfig(
                 ?: AnthropicOptionsConverter,
             thinkingSupported = true,
             knowledgeCutoffDate = modelDef.knowledgeCutoffDate,
+            // Unconfigured writes use the 5-minute TTL rate; configure a cache-write rate for 1-hour TTLs.
             pricingModel = modelDef.pricingModel?.withAnthropicCacheRateDefaults(),
             nativeStructuredOutputConfigurer = nativeStructuredOutputConfigurer,
             nativeThinkingExtractor = AnthropicNativeThinkingExtractor,

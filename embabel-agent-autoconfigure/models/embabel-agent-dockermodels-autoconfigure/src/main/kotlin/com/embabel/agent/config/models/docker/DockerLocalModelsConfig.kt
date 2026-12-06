@@ -300,7 +300,6 @@ class DockerLocalModelsConfig(
             name = modelId,
             model = springEmbeddingModel,
             provider = PROVIDER,
-            pricingModel = PricingModel.ALL_YOU_CAN_EAT,
         )
     }
 

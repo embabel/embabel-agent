@@ -15,17 +15,6 @@
  */
 package com.embabel.agent.core
 
-/** A summed cost with what qualifies it, so a summary never shows the amount without its caveats. */
-internal data class InvocationCost(
-    val amount: Double,
-    val estimated: Boolean = false,
-    val unpricedModels: List<String> = emptyList(),
-) {
-    fun format(): String = "%.4f".format(amount) +
-        (if (estimated) " (estimate: cache write TTL unknown)" else "") +
-        (if (unpricedModels.isNotEmpty()) " (incomplete: no price for ${unpricedModels.joinToString()})" else "")
-}
-
 /**
  * Shared formatter for invocation summaries (LLM, embeddings, etc.).
  * Single source of truth so subtypes don't drift in formatting.
@@ -36,10 +25,10 @@ internal fun formatInvocationSummary(
     callCount: Int,
     promptTokens: Int,
     completionTokens: Int?,
-    cost: InvocationCost,
+    cost: Double,
     verbose: Boolean,
 ): String {
-    val costStr = cost.format()
+    val costStr = "%.4f".format(cost)
     val promptStr = "%,d".format(promptTokens)
     return if (verbose) {
         val lines = mutableListOf(

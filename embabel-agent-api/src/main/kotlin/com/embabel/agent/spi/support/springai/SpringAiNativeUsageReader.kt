@@ -27,9 +27,6 @@ fun interface SpringAiNativeUsageReader {
 
     fun read(usage: SpringAiUsage): NativeUsage?
 
-    /** Fallback when no stream chunk supplied a native record. */
-    fun readStreamAggregate(usage: SpringAiUsage, promptTokensExcludeCache: Boolean): NativeUsage? = read(usage)
-
     companion object {
         @JvmField
         val NONE = SpringAiNativeUsageReader { null }
