@@ -52,13 +52,15 @@ class GlobalGuardRailsRegistryIntegrationTest {
     @Autowired
     private lateinit var registry: GlobalGuardRailsRegistry
 
+    /**
+     * The registry's static state belongs to whichever registry initialized last, such as
+     * another Spring context's or [GlobalGuardRailsRegistryFailOnErrorTest]'s, while Spring
+     * reuses this test's cached context without running [GlobalGuardRailsRegistry.init] again.
+     * Re-initializing also gives each test fresh guardrails with zero invocation counts.
+     */
     @BeforeEach
-    fun resetInvocationCounts() {
-        // Reset singleton guardrail invocation counts before each test
-        val globalUserGuard = GlobalGuardRailsRegistry.getUserInputGuardRails().firstOrNull() as? GlobalUserGuardRail
-        globalUserGuard?.invocationCount = 0
-        val globalAssistantGuard = GlobalGuardRailsRegistry.getAssistantMessageGuardRails().firstOrNull() as? GlobalAssistantGuardRail
-        globalAssistantGuard?.invocationCount = 0
+    fun restoreThisContextsRegistry() {
+        registry.init()
     }
 
     @Nested
