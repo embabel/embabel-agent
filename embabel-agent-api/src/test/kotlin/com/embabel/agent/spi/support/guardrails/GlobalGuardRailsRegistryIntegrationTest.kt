@@ -32,14 +32,21 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.test.annotation.DirtiesContext
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.TestPropertySource
 
 /**
  * Spring Boot integration test for GlobalGuardRailsRegistry.
  * Verifies Spring integration and guardrail merging with properties.
+ *
+ * The registry's static state belongs to whichever registry initialized last, such as another
+ * Spring context's or [GlobalGuardRailsRegistryFailOnErrorTest]'s. Surefire also runs the nested
+ * classes on their own, so a cached context would leave them reading that other state; a fresh
+ * context per class lets Spring's own initialization restore it.
  */
 @SpringBootTest(classes = [GlobalGuardRailsRegistryIntegrationTest.TestConfiguration::class])
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_CLASS)
 @ActiveProfiles("guardrails")
 @TestPropertySource(
     properties = [
@@ -52,15 +59,13 @@ class GlobalGuardRailsRegistryIntegrationTest {
     @Autowired
     private lateinit var registry: GlobalGuardRailsRegistry
 
-    /**
-     * The registry's static state belongs to whichever registry initialized last, such as
-     * another Spring context's or [GlobalGuardRailsRegistryFailOnErrorTest]'s, while Spring
-     * reuses this test's cached context without running [GlobalGuardRailsRegistry.init] again.
-     * Re-initializing also gives each test fresh guardrails with zero invocation counts.
-     */
     @BeforeEach
-    fun restoreThisContextsRegistry() {
-        registry.init()
+    fun resetInvocationCounts() {
+        // Reset singleton guardrail invocation counts before each test
+        val globalUserGuard = GlobalGuardRailsRegistry.getUserInputGuardRails().firstOrNull() as? GlobalUserGuardRail
+        globalUserGuard?.invocationCount = 0
+        val globalAssistantGuard = GlobalGuardRailsRegistry.getAssistantMessageGuardRails().firstOrNull() as? GlobalAssistantGuardRail
+        globalAssistantGuard?.invocationCount = 0
     }
 
     @Nested
