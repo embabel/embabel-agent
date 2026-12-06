@@ -205,13 +205,20 @@ class StreamingToolLoopTest {
 
     @Test
     fun `last returnDirect tool wins when several return directly`() {
+        val executed = mutableListOf<String>()
         val startTask = Tool.of("start_task", "Start a task", Tool.Metadata(returnDirect = true)) {
+            executed += "start_task"
             Tool.Result.text("Task started")
         }
         val getStatus = Tool.of("get_status", "Get status", Tool.Metadata(returnDirect = true)) {
+            executed += "get_status"
             Tool.Result.text("Ready")
         }
-        val streamer = inferenceStreamer { _, _ -> twoToolCalls("start_task", "get_status") }
+        var turns = 0
+        val streamer = inferenceStreamer { _, _ ->
+            turns++
+            twoToolCalls("start_task", "get_status")
+        }
 
         StepVerifier.create(
             DefaultStreamingToolLoop(streamer, jacksonObjectMapper())
@@ -219,6 +226,9 @@ class StreamingToolLoopTest {
         )
             .expectNext("Ready")
             .verifyComplete()
+
+        assertEquals(listOf("start_task", "get_status"), executed)
+        assertEquals(1, turns)
     }
 
     @Test

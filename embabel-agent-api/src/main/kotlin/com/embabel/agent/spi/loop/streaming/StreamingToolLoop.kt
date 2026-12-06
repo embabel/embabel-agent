@@ -168,11 +168,18 @@ internal class DefaultStreamingToolLoop(
 
         // Like DefaultToolLoop, run every tool call and return the last direct result
         var directResult: String? = null
+        var directTool: String? = null
         for (toolCall in assistant.toolCalls) {
             val result = executeToolCall(toolCall, state)
-            if (result != null) directResult = result
+            if (result != null) {
+                directResult = result
+                directTool = toolCall.name
+            }
         }
-        return if (directResult != null) Flux.just(directResult) else streamTurn(state)
+        if (directResult == null) return streamTurn(state)
+        // Logged once every tool call has run, as a later direct tool can still replace the result
+        logger.info("Tool '{}' has returnDirect=true — completing streaming loop", directTool)
+        return Flux.just(directResult)
     }
 
     /**
@@ -205,7 +212,7 @@ internal class DefaultStreamingToolLoop(
         applyInjection(toolCall, executed.content, state)
         state.conversationHistory.add(ToolResultMessage(toolCall.id, toolCall.name, executed.content))
         if (tool.metadata.returnDirect) {
-            logger.info("Tool '{}' has returnDirect=true — completing streaming loop", toolCall.name)
+            logger.debug("Tool '{}' has returnDirect=true", toolCall.name)
             return executed.content
         }
         return null
