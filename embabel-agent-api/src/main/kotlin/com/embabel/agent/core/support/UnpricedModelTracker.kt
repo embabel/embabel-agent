@@ -28,7 +28,7 @@ internal class UnpricedModelTracker(private val process: AgentProcess) {
     @Volatile
     private var restoredEmbeddingModels: Set<String> = emptySet()
 
-    /** Unpriced models already logged for this process's run, as this process knows them; saved in snapshots. */
+    /** Unpriced models this process already logged; saved in snapshots. */
     val warnedModels: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /** Unpriced LLM models this process called, plus, after a restore, those its subtree had at the save. */

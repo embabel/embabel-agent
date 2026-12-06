@@ -116,7 +116,7 @@ class PersistentBudgetSnapshotTest {
         process.processOptions.processControl.earlyTerminationPolicy.shouldTerminate(process)
 
     @Test
-    fun `a restored parent does not warn again about a model its child already warned about`() {
+    fun `a restored parent warns once for itself about a model its child already warned about`() {
         val first = Runtime(listOf(DslWaitingAgent, childAgent))
         first.waiting("parent", null, DslWaitingAgent)
         val child = first.waiting("child", "parent", childAgent)
@@ -127,8 +127,13 @@ class PersistentBudgetSnapshotTest {
         val second = Runtime(listOf(DslWaitingAgent, childAgent))
         val parent = second.repository.findById("parent")!!
         check(parent)
+        check(parent)
 
-        assertEquals(1, warnings.list.count { it.level == Level.WARN && it.formattedMessage.contains("'unpriced'") })
+        assertEquals(
+            listOf("child", "parent"),
+            warnings.list.filter { it.level == Level.WARN && it.formattedMessage.contains("'unpriced'") }
+                .map { it.formattedMessage.substringAfter("Process ").substringBefore(":") },
+        )
     }
 
     @Test
@@ -164,7 +169,7 @@ class PersistentBudgetSnapshotTest {
     }
 
     @Test
-    fun `a default-budget check walks the process tree once for unpriced models and warnings`() {
+    fun `a default-budget check walks the process tree once for unpriced models`() {
         val counting = CountingRepository()
         val base = dummyPlatformServices()
         val services = object : PlatformServices by base {
@@ -181,7 +186,7 @@ class PersistentBudgetSnapshotTest {
         check(parent)
 
         // Per process, the token limit reads children twice (LLM and embedding usage), the cost limit
-        // twice, and one read finds unpriced models and earlier warnings together: 10 for two processes.
+        // twice, and one read finds unpriced models: 10 for two processes.
         assertTrue(counting.findByParentIdCalls <= 10, "findByParentId calls: ${counting.findByParentIdCalls}")
     }
 

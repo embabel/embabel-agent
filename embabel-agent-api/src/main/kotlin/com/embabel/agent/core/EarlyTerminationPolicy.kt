@@ -173,13 +173,12 @@ internal data class MaxCostEarlyTerminationPolicy(
      * Applies these checks to the process and its children, in order:
      * 1. An infinite [budget] never terminates.
      * 2. A model without a price terminates with an error if [stopOnUnpricedModel].
-     * 3. Otherwise that model is logged once per top-level run, and checking continues.
+     * 3. Otherwise each process logs that model once, and checking continues.
      * 4. A known cost at or above [budget] terminates with an error.
      */
     override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? {
         if (budget == Double.POSITIVE_INFINITY) return null
-        val (unpriced, warnedInTree) = (agentProcess as? AbstractAgentProcess)?.unpricedAndWarnedInTree()
-            ?: (agentProcess.unpricedModels() to emptySet())
+        val unpriced = agentProcess.unpricedModels()
         if (unpriced.isNotEmpty()) {
             if (stopOnUnpricedModel) {
                 return EarlyTermination(
@@ -187,15 +186,13 @@ internal data class MaxCostEarlyTerminationPolicy(
                     "Cannot enforce monetary budget: no price for ${unpriced.joinToString()}", this,
                 )
             }
-            val warned = unpricedModelsWarnedFor(agentProcess, warnedInTree)
+            val warned = unpricedModelsWarnedBy(agentProcess)
             unpriced.filter { warned.add(it) }.forEach {
                 logger.warn(
                     "Process {}: no price for model '{}', so its calls count as \$0 against the default budget; " +
                         "set a pricing model, or an explicit budget cost to stop such runs", agentProcess.id, it,
                 )
             }
-            // Kept on the process itself, so a checkpoint saves it without looking up other processes.
-            (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels?.addAll(warned)
         }
         val cost = agentProcess.totalCost()
         return if (cost >= budget) {
@@ -223,22 +220,14 @@ internal data object ProcessBudgetEarlyTerminationPolicy : EarlyTerminationPolic
         agentProcess.processOptions.budget.earlyTerminationPolicy().shouldTerminate(agentProcess)
 }
 
-// Models already logged, per top-level run, so a child's call is logged once by the child and parent checks.
-private val warnedByRun = java.util.WeakHashMap<AgentProcess, MutableSet<String>>()
+// For AgentProcess implementations without a tracker of their own.
+private val warnedByForeignProcess = java.util.WeakHashMap<AgentProcess, MutableSet<String>>()
 
-/**
- * Unpriced models already logged for [agentProcess]'s top-level run. Includes what the run's root and
- * [agentProcess]'s own subtree logged before a restore, read from processes the budget check already visits.
- */
-private fun unpricedModelsWarnedFor(agentProcess: AgentProcess, warnedInTree: Set<String>): MutableSet<String> {
-    val run = (agentProcess as? AbstractAgentProcess)?.topLevelProcess() ?: agentProcess
-    val warned = synchronized(warnedByRun) {
-        warnedByRun.getOrPut(run) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
-    }
-    (run as? AbstractAgentProcess)?.let { warned.addAll(it.unpricedModelTracker.warnedModels) }
-    warned.addAll(warnedInTree)
-    return warned
-}
+private fun unpricedModelsWarnedBy(agentProcess: AgentProcess): MutableSet<String> =
+    (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels
+        ?: synchronized(warnedByForeignProcess) {
+            warnedByForeignProcess.getOrPut(agentProcess) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
+        }
 
 private data class FirstOfEarlyTerminationPolicy(
     private val earlyTerminationPolicies: List<EarlyTerminationPolicy>,

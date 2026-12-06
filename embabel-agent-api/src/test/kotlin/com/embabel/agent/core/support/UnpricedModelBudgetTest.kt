@@ -54,7 +54,7 @@ import kotlin.jvm.internal.DefaultConstructorMarker
 
 /**
  * A model without a price stops a run only under a cost limit the caller set; under the default
- * limit it is logged once per model and the cost is reported as incomplete.
+ * limit each process logs it once per model and the cost is reported as incomplete.
  */
 class UnpricedModelBudgetTest {
 
@@ -96,6 +96,9 @@ class UnpricedModelBudgetTest {
 
     private fun warningsAbout(model: String) =
         warnings.list.count { it.level == Level.WARN && it.formattedMessage.contains("'$model'") }
+
+    private fun warningsFrom(processId: String) =
+        warnings.list.count { it.level == Level.WARN && it.formattedMessage.startsWith("Process $processId:") }
 
     @Test
     fun `default budget warns once per unpriced model and keeps going`() {
@@ -266,13 +269,16 @@ class UnpricedModelBudgetTest {
     }
 
     @Test
-    fun `one unpriced call in a child warns once across child and parent checks`() {
+    fun `a child and its parent each warn once about the child's unpriced model`() {
         val parent = process(id = "warn-parent")
         val child = process(id = "warn-child", parentId = "warn-parent")
         child.recordLlmInvocation(call("unpriced-child", null))
-        assertNull(check(child))
-        assertNull(check(parent))
-        assertEquals(1, warningsAbout("unpriced-child"))
+        repeat(2) {
+            assertNull(check(child))
+            assertNull(check(parent))
+        }
+        assertEquals(1, warningsFrom("warn-child"))
+        assertEquals(1, warningsFrom("warn-parent"))
     }
 
     @Test

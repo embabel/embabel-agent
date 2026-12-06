@@ -196,26 +196,9 @@ abstract class AbstractAgentProcess(
 
     internal val unpricedModelTracker = UnpricedModelTracker(this)
 
-    /**
-     * Unpriced models in this process's tree, and the models its processes already warned about, from one walk
-     * that reads each process's children once.
-     */
-    internal fun unpricedAndWarnedInTree(): Pair<Set<String>, Set<String>> {
-        val unpriced = unpricedModelTracker.ownModels().toMutableSet()
-        val warned = unpricedModelTracker.warnedModels.toMutableSet()
-        childProcesses().forEach { child ->
-            if (child is AbstractAgentProcess) {
-                val (childUnpriced, childWarned) = child.unpricedAndWarnedInTree()
-                unpriced += childUnpriced
-                warned += childWarned
-            } else {
-                unpriced += child.unpricedModels()
-            }
-        }
-        return unpriced to warned
-    }
-
-    override fun unpricedModels(): Set<String> = unpricedAndWarnedInTree().first
+    // Not the interface default, which would read the children twice on every budget check.
+    override fun unpricedModels(): Set<String> =
+        unpricedModelTracker.ownModels() + childProcesses().flatMap { it.unpricedModels() }
 
     override fun anyCostEstimated(): Boolean =
         super.anyCostEstimated() || childProcesses().any { it.anyCostEstimated() }
@@ -225,16 +208,6 @@ abstract class AbstractAgentProcess(
 
     override fun unpricedEmbeddingModels(): Set<String> =
         unpricedModelTracker.ownEmbeddingModels() + childProcesses().flatMap { it.unpricedEmbeddingModels() }
-
-    /** The root of this process's tree: the run whose budget checks share warnings. */
-    internal fun topLevelProcess(): AgentProcess {
-        var process: AgentProcess = this
-        repeat(MAX_PROCESS_DEPTH) {
-            val parentId = process.parentId ?: return process
-            process = platformServices.agentProcessRepository.findById(parentId) ?: return process
-        }
-        return process
-    }
 
     /** LLM cost = own LLM cost + sum of each child's LLM cost (recursive). */
     override fun cost(): Double =
@@ -753,10 +726,5 @@ abstract class AbstractAgentProcess(
                 AgentProcessStatusCode.TERMINATED
             }
         }
-    }
-
-    private companion object {
-        // Guards against a parent cycle in a corrupt repository.
-        const val MAX_PROCESS_DEPTH = 1000
     }
 }
