@@ -131,7 +131,6 @@ class UnpricedModelBudgetTest {
         }
     }
 
-    // Review request on PR #2313: the stop reason reads the same whatever order the calls came in.
     @Test
     fun `the stop reason names unpriced models in alphabetical order`() {
         val process = process(ProcessOptions(budget = Budget(cost = 2.0)))

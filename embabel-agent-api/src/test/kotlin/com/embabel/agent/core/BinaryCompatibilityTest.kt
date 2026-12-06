@@ -84,7 +84,6 @@ class BinaryCompatibilityTest {
         assertEquals(original.copy(inputTokens = 2), copy.invoke(null, original, 2, 0, 0, 0, 0, 0, 0b111110, null))
     }
 
-    // Review request on PR #2313: Kotlin callers naming only the new count need not also pass inputTokens.
     @Test
     fun `NativeUsage can be built from unknown-TTL writes alone`() {
         assertEquals(50, NativeUsage(cacheWriteUnknownTtlInputTokens = 50).promptTokens)
