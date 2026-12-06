@@ -16,6 +16,7 @@
 package com.embabel.agent.spi.support
 
 import com.embabel.agent.core.Blackboard
+import com.embabel.agent.core.NonRetryable
 import com.embabel.agent.core.ReplanRequestedException
 import io.mockk.mockk
 import io.mockk.verify
@@ -136,6 +137,23 @@ class LlmDataBindingPropertiesTest {
                 }
             }
             assertEquals(1, attemptCount, "Wrapped DatabindException must be detected via cause-chain walk and not retried")
+        }
+
+        private inner class Refused : RuntimeException("refused"), NonRetryable
+
+        @Test
+        fun `retryTemplate aborts immediately on NonRetryable wrapped in RuntimeException`() {
+            val properties = LlmDataBindingProperties(maxAttempts = 5)
+            val retryTemplate = properties.retryTemplate("test")
+            var attemptCount = 0
+            val thrown = assertThrows<RuntimeException> {
+                retryTemplate.execute<Unit, Exception> {
+                    attemptCount++
+                    throw RuntimeException("wrapped", Refused())
+                }
+            }
+            assertTrue(thrown.cause is Refused)
+            assertEquals(1, attemptCount, "NonRetryable anywhere in the cause chain must not be retried")
         }
 
         @Test
