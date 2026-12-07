@@ -174,6 +174,11 @@ fun luna(): LlmService<*> =
 ----
 ====
 
+NOTE: Each LLM name must be registered once. The OpenAI starter already registers every catalog model, `gpt-6-luna` included, with its pricing.
+If two `LlmService` beans share a name, lookups by name use only the first, and startup logs a warning naming both.
+When the first has no pricing model, cost and budgets count its calls as free.
+Register your own service only under a name no starter registers, or without the OpenAI starter, and give it a pricing model.
+
 `llm` builds a model the way the shipped OpenAI catalog (`models/openai-models.yml`) declares it, so you need not choose between `openAiResponsesLlm` and `openAiCompatibleLlm` yourself.
 For a model the catalog lists by its exact id, on OpenAI's own endpoint, it picks the catalog's transport, options and native structured output; GPT-6 gets the Responses API, GPT-4.1 gets Chat Completions.
 Any other model, provider or base URL gets `openAiCompatibleLlm`, so a gateway that only implements Chat Completions keeps working.
