@@ -51,6 +51,9 @@ import org.slf4j.LoggerFactory
  * Reduces latency for I/O-bound tool operations by running independent tools concurrently.
  *
  * Key behaviors:
+ * - Tool names are resolved on the calling thread, in call order, before any tool runs.
+ *   The [ToolNotFoundPolicy] is called there once per unknown call, and [ToolNotFoundPolicy.onToolFound]
+ *   once per known call, as in [DefaultToolLoop]. If the policy throws, no tool in the batch runs
  * - Parallel execution with collect-then-add pattern for thread-safe history
  * - First-wins strategy for [ReplanRequestedException] - stops loop on first replan request
  * - Injection strategy applied once after all tools complete, using the last successful
@@ -119,12 +122,36 @@ internal class ParallelToolLoop(
         logger.debug("Executing {} tools in parallel", toolCalls.size)
         val startTime = System.currentTimeMillis()
 
-        // 1. Submit all tools with per-tool timeout
+        // 1. Resolve every tool call on the calling thread, in order, before submitting any.
+        // A policy that throws fails the batch before anything runs, and stateful policies
+        // see the same sequence of calls as in the sequential loop.
         val availableToolsSnapshot = state.availableTools.toList()
+        val resolved: List<ResolvedToolCall> = toolCalls.map { toolCall ->
+            val tool = findTool(availableToolsSnapshot, toolCall.name)
+            if (tool == null) {
+                when (val action = toolNotFoundPolicy.handle(toolCall.name, availableToolsSnapshot)) {
+                    is ToolNotFoundAction.Throw -> throw action.exception
+                    is ToolNotFoundAction.FeedbackToModel -> {
+                        logger.warn(action.message)
+                        ResolvedToolCall.NotFound(toolCall, action.message)
+                    }
+                }
+            } else {
+                toolNotFoundPolicy.onToolFound()
+                ResolvedToolCall.Found(toolCall, tool)
+            }
+        }
+
+        // 2. Submit the known tools with per-tool timeout, keeping the original call order
         val perToolTimeoutMs = parallelConfig.perToolTimeout.toMillis()
 
-        val futures: List<CompletableFuture<ParallelToolResult>> = toolCalls.map { toolCall ->
-            asyncer.async { executeSingleToolCall(toolCall, availableToolsSnapshot) }
+        val futures: List<CompletableFuture<ParallelToolResult>> = resolved.map { resolvedCall ->
+            val toolCall = resolvedCall.toolCall
+            if (resolvedCall is ResolvedToolCall.NotFound) {
+                return@map CompletableFuture.completedFuture(ParallelToolResult.Error(toolCall, resolvedCall.message))
+            }
+            val tool = (resolvedCall as ResolvedToolCall.Found).tool
+            asyncer.async { executeSingleToolCall(toolCall, tool) }
                 .orTimeout(perToolTimeoutMs, TimeUnit.MILLISECONDS)
                 .exceptionally { e ->
                     when (val cause = e.cause ?: e) {
@@ -145,7 +172,8 @@ internal class ParallelToolLoop(
                             logger.info("Tool '{}' raised control flow signal: {}", toolCall.name, cause::class.simpleName)
                             ParallelToolResult.ControlFlowSignal(toolCall, cause)
                         }
-                        // The ToolNotFoundPolicy chose to throw, as the sequential loop does
+                        // A tool threw ToolNotFoundException, e.g. while delegating to another tool:
+                        // propagate it as the sequential loop does
                         is ToolNotFoundException -> ParallelToolResult.ControlFlowSignal(toolCall, cause)
                         else -> {
                             logger.error("Unexpected error for tool '{}'", toolCall.name, e)
@@ -155,7 +183,7 @@ internal class ParallelToolLoop(
                 }
         }
 
-        // 2. Wait for all with batch timeout and collect results
+        // 3. Wait for all with batch timeout and collect results
         val results = try {
             CompletableFuture.allOf(*futures.toTypedArray())
                 .orTimeout(parallelConfig.batchTimeout.toMillis(), TimeUnit.MILLISECONDS)
@@ -169,7 +197,7 @@ internal class ParallelToolLoop(
         val duration = System.currentTimeMillis() - startTime
         logger.debug("All {} tools completed in {}ms", toolCalls.size, "%,d".format(duration))
 
-        // 3. Check for control flow signals (priority: agent > action > unhandled > replan)
+        // 4. Check for control flow signals (priority: agent > action > unhandled > replan)
         propagateControlFlowSignals(results)
 
         val replanRequest = results.filterIsInstance<ParallelToolResult.ReplanRequest>().firstOrNull()
@@ -181,7 +209,7 @@ internal class ParallelToolLoop(
             return false
         }
 
-        // 4. Add results to history IN ORDER (preserves deterministic conversation)
+        // 5. Add results to history IN ORDER (preserves deterministic conversation)
         for (result in results) {
             when (result) {
                 is ParallelToolResult.Success ->
@@ -201,10 +229,10 @@ internal class ParallelToolLoop(
             }
         }
 
-        // 5. Check for signal set by tools or transformers
+        // 6. Check for signal set by tools or transformers
         checkForActionTerminationSignal()
 
-        // 6. Apply injection strategy once (using last successful result's context)
+        // 7. Apply injection strategy once (using last successful result's context)
         val lastSuccess = results.filterIsInstance<ParallelToolResult.Success>().lastOrNull()
         if (lastSuccess != null) {
             applyInjectionStrategy(lastSuccess.toolCall, lastSuccess.resultContent, state)
@@ -215,25 +243,17 @@ internal class ParallelToolLoop(
 
     private fun executeSingleToolCall(
         toolCall: ToolCall,
-        availableTools: List<Tool>,
+        tool: Tool,
     ): ParallelToolResult {
-        val tool = findTool(availableTools, toolCall.name)
-        if (tool == null) {
-            return when (val action = toolNotFoundPolicy.handle(toolCall.name, availableTools)) {
-                is ToolNotFoundAction.Throw -> throw action.exception
-                is ToolNotFoundAction.FeedbackToModel -> ParallelToolResult.Error(toolCall, action.message)
-            }
-        }
-        toolNotFoundPolicy.onToolFound()
-
         return try {
             val (result, resultContent) = executeToolCall(tool, toolCall)
             ParallelToolResult.Success(toolCall, result, resultContent)
         } catch (e: ReplanRequestedException) {
             ParallelToolResult.ReplanRequest(toolCall, e.reason, e.blackboardUpdater)
         } catch (e: Exception) {
-            if (e is ToolControlFlowSignal) {
-                // Other control flow signals (e.g., UserInputRequiredException) must propagate
+            if (e is ToolControlFlowSignal || e is ToolNotFoundException) {
+                // Other control flow signals (e.g., UserInputRequiredException) must propagate,
+                // and so must a ToolNotFoundException, as in the sequential loop
                 throw e
             }
             logger.error("Tool '{}' execution failed", toolCall.name, e)
@@ -261,6 +281,23 @@ internal class ParallelToolLoop(
         results.filterIsInstance<ParallelToolResult.ControlFlowSignal>().firstOrNull()?.let {
             throw it.exception
         }
+    }
+
+    /**
+     * A tool call resolved on the calling thread before the batch is submitted.
+     */
+    private sealed class ResolvedToolCall {
+        abstract val toolCall: ToolCall
+
+        data class Found(
+            override val toolCall: ToolCall,
+            val tool: Tool,
+        ) : ResolvedToolCall()
+
+        data class NotFound(
+            override val toolCall: ToolCall,
+            val message: String,
+        ) : ResolvedToolCall()
     }
 
     /**
@@ -302,7 +339,7 @@ internal class ParallelToolLoop(
 
         /**
          * Catch-all for unhandled [ToolControlFlowSignal] (e.g., AwaitableResponseException)
-         * and [ToolNotFoundException] thrown by the [ToolNotFoundPolicy]
+         * and [ToolNotFoundException] thrown by a tool
          */
         data class ControlFlowSignal(
             override val toolCall: ToolCall,
