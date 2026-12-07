@@ -224,6 +224,8 @@ data class FakePromptRunner(
 
         override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptExecutionDelegate = this
 
+        override fun withMaxToolIterations(maxToolIterations: Int): PromptExecutionDelegate = this
+
         override val domainToolSources: List<DomainToolSource<*>>
             get() = emptyList()
 
@@ -455,6 +457,8 @@ data class FakePromptRunner(
         copy(toolCallContext = this.toolCallContext.merge(context))
 
     override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptRunner = this
+
+    override fun withMaxToolIterations(maxToolIterations: Int): PromptRunner = this
 
     override fun <T : Any> withToolChainingFrom(
         type: Class<T>,

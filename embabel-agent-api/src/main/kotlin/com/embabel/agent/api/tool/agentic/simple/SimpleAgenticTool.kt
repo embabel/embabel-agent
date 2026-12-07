@@ -159,6 +159,7 @@ data class SimpleAgenticTool(
             .withId("simple-agentic-tool-${definition.name}")
             .withTools(allTools)
             .withSystemPrompt(systemPrompt)
+            .withMaxToolIterations(maxIterations)
 
         val runner = if (strategies.isNotEmpty() && ai is DelegatingStreamingPromptRunner) {
             ai.withInjectionStrategies(strategies)

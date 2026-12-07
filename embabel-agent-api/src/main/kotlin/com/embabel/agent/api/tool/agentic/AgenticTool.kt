@@ -70,7 +70,8 @@ interface AgenticTool<THIS : AgenticTool<THIS>> : Tool, ToolChaining<THIS> {
     val llm: LlmOptions
 
     /**
-     * Maximum number of tool loop iterations.
+     * Maximum number of iterations of this tool's own tool loop.
+     * It takes precedence over `embabel.agent.platform.toolloop.max-iterations`.
      */
     val maxIterations: Int
 

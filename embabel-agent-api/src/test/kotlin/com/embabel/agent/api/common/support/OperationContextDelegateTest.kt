@@ -356,6 +356,94 @@ class OperationContextDelegateTest {
         }
     }
 
+    /**
+     * A per-call cap must reach the tool loop, so an agentic tool's `withMaxIterations` and
+     * `PromptRunner.withMaxToolIterations` change where the loop stops.
+     */
+    @Nested
+    inner class MaxToolIterationsTest {
+
+        private fun createMockedContext(): Pair<ActionContext, ProcessContext> {
+            val mockProcessContext = mockk<ProcessContext>(relaxed = true)
+            val mockAgentProcess = mockk<AgentProcess>(relaxed = true)
+            val mockAgentPlatform = mockk<AgentPlatform>(relaxed = true)
+            every { mockProcessContext.agentProcess } returns mockAgentProcess
+
+            val mockContext = mockk<ActionContext>(relaxed = true)
+            every { mockContext.processContext } returns mockProcessContext
+            every { mockContext.agentProcess } returns mockAgentProcess
+            every { mockContext.agentPlatform() } returns mockAgentPlatform
+            every { mockContext.action } returns mockk(relaxed = true)
+            return mockContext to mockProcessContext
+        }
+
+        private fun delegate(context: OperationContext) = OperationContextDelegate(
+            context = context,
+            llm = LlmOptions(),
+            toolGroups = emptySet(),
+            toolObjects = emptyList(),
+            promptContributors = emptyList(),
+        )
+
+        @Test
+        fun `createObject carries the cap to the LlmInteraction`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObject<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns TestResult("result")
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .createObject(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `createObjectIfPossible carries the cap to the LlmInteraction`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObjectIfPossible<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns Result.success(TestResult("result"))
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .createObjectIfPossible(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `createObjectWithThinking carries the cap to the LlmInteraction`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObjectWithThinking<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns ThinkingResponse(result = TestResult("result"), thinkingBlocks = emptyList())
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .createObjectWithThinking(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `without a cap the LlmInteraction leaves it to the max-iterations setting`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObject<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns TestResult("result")
+
+            delegate(mockContext).createObject(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertNull(captured.captured.maxToolIterations)
+        }
+    }
+
     @Nested
     inner class ThinkingMethodsTest {
 

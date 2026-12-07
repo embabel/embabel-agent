@@ -28,7 +28,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
  *     platform:
  *       toolloop:
  *         type: default              # default | parallel
- *         max-iterations: 20
+ *         max-iterations: 20       # cap for calls that set none of their own
  *         tool-not-found:
  *           max-retries: 3
  *           min-token-length: 3
@@ -52,11 +52,20 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 @ConfigurationProperties("embabel.agent.platform.toolloop")
 data class ToolLoopConfiguration(
     val type: ToolLoopType = ToolLoopType.DEFAULT,
-    val maxIterations: Int = 20,
+    /**
+     * Iteration cap for every tool loop whose call sets no cap of its own.
+     * A per-call cap, such as [com.embabel.agent.api.common.PromptRunner.withMaxToolIterations]
+     * or an agentic tool's `maxIterations`, takes precedence.
+     */
+    val maxIterations: Int = DEFAULT_MAX_ITERATIONS,
     val parallel: ParallelModeProperties = ParallelModeProperties(),
     val toolNotFound: ToolNotFoundProperties = ToolNotFoundProperties(),
     val emptyResponse: EmptyResponseProperties = EmptyResponseProperties(),
 ) {
+
+    companion object {
+        const val DEFAULT_MAX_ITERATIONS = 20
+    }
 
     /**
      * Type of tool loop to use.

@@ -113,7 +113,8 @@ private data class LlmCallImpl(
  * @param llm LLM options to use, specifying model and hyperparameters
  * @param tools Tools to use for this interaction
  * @param promptContributors Prompt contributors to use for this interaction
- * @param maxToolIterations Maximum number of tool loop iterations (default 20)
+ * @param maxToolIterations Maximum number of tool loop iterations for this interaction.
+ * Null uses the platform's `embabel.agent.platform.toolloop.max-iterations` (20 unless set).
  */
 data class LlmInteraction(
     val id: InteractionId,
@@ -125,7 +126,7 @@ data class LlmInteraction(
     override val generateExamples: Boolean? = null,
     override val fieldFilter: Predicate<Field> = Predicate { true },
     override val validation: Boolean = true,
-    val maxToolIterations: Int = 20,
+    val maxToolIterations: Int? = null,
     val guardRails: List<com.embabel.agent.api.validation.guardrails.GuardRail> = emptyList(),
     val additionalInjectionStrategies: List<ToolInjectionStrategy> = emptyList(),
     val toolLoopInspectors: List<ToolLoopInspector> = emptyList(),
