@@ -463,7 +463,6 @@ class OperationContextDelegateTest {
             assertEquals(7, captured.captured.maxToolIterations)
         }
 
-        // Review finding: a cap of zero or less used to fail only at execution, after no LLM call.
         @Test
         fun `a cap that is not positive is rejected when set`() {
             val (mockContext, _) = createMockedContext()
