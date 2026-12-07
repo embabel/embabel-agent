@@ -193,7 +193,6 @@ class UnpricedModelBudgetTest {
         assertNotNull(Budget(actions = 2).earlyTerminationPolicy().shouldTerminate(busy))
     }
 
-    // A stop for exceeding the budget reports its cost with the same caveats as the cost summary (PR #2324 review).
     @Test
     fun `a budget stop marks an incomplete or estimated cost`() {
         val incomplete = process(id = "incomplete")

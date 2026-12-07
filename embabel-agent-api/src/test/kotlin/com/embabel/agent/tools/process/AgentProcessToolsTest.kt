@@ -136,7 +136,7 @@ class AgentProcessToolsTest {
             assertThat(text).contains("Remaining: \$2.0000 (unknown: no price for local-llm)")
         }
 
-        // An infinite cost limit stays unlimited whatever was spent, so its headroom needs no caveat (PR #2324 review).
+        // An infinite cost limit stays unlimited whatever was spent, so its headroom needs no caveat.
         @Test
         fun `leaves an unlimited remaining cost unqualified when a model has no price`() {
             val agentProcess = createAgentProcess(ProcessOptions(budget = Budget(cost = Double.POSITIVE_INFINITY)))
