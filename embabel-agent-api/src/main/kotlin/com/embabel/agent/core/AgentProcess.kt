@@ -170,6 +170,13 @@ interface AgentProcess : Blackboard, Timestamped, Timed, OperationStatus<AgentPr
      */
     val agent: Agent
 
+    /**
+     * Billing collector owned by this process, holding invocations, roll-up totals,
+     * unpriced and estimated flags, warned models, and snapshot state.
+     */
+    val billing: ProcessBilling
+        get() = AgentProcessBillingView(this)
+
     fun recordLlmInvocation(llmInvocation: LlmInvocation)
 
     /**
