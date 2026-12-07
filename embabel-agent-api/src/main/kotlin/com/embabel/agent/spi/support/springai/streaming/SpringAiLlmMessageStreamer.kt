@@ -132,7 +132,9 @@ internal class SpringAiLlmMessageStreamer(
                                 usage.nativeUsage,
                                 cacheRead,
                                 cacheWrite,
-                            ).toEmbabelUsage(promptTokensExcludeCache, SpringAiNativeUsageReader { nativeUsage ?: nativeUsageReader.read(it) })
+                            ).toEmbabelUsage(promptTokensExcludeCache, SpringAiNativeUsageReader {
+                                nativeUsage ?: nativeUsageReader.readStreamAggregate(it, promptTokensExcludeCache)
+                            })
                         },
                     )
                 }

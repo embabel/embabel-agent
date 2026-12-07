@@ -295,6 +295,7 @@ class LmStudioModelsConfig(
     private fun lmStudioEmbeddingServiceOf(model: String) = openAiCompatibleEmbeddingService(
         model = model,
         provider = LmStudioModels.PROVIDER,
+        pricingModel = PricingModel.ALL_YOU_CAN_EAT,
     )
 
     /**

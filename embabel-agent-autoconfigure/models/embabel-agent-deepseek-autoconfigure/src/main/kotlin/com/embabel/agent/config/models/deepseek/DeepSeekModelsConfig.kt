@@ -180,12 +180,11 @@ class DeepSeekModelsConfig @Autowired constructor(
             knowledgeCutoffDate = LocalDate.of(2025, 8, 21),
         )
             // https://api-docs.deepseek.com/quick_start/pricing
-            // 1M Input tokens Cache hit $0.0028
-            // 1M Input tokens Cache miss $0.14
             .copy(
                 pricingModel = PerTokenPricingModel(
                     usdPer1mInputTokens = 0.14,
                     usdPer1mOutputTokens = 0.28,
+                    usdPer1mCacheReadInputTokens = 0.0028, // legacy Flash rate
                 )
             )
     }
@@ -196,12 +195,11 @@ class DeepSeekModelsConfig @Autowired constructor(
         knowledgeCutoffDate = LocalDate.of(2025, 5, 28),
     )
         // https://api-docs.deepseek.com/quick_start/pricing
-        // 1M Input tokens Cache hit $0.0028
-        // 1M Input tokens Cache miss $0.14
         .copy(
             pricingModel = PerTokenPricingModel(
                 usdPer1mInputTokens = 0.14,
                 usdPer1mOutputTokens = 0.28,
+                usdPer1mCacheReadInputTokens = 0.0028, // legacy Flash rate
             )
         )
 
@@ -211,12 +209,11 @@ class DeepSeekModelsConfig @Autowired constructor(
         knowledgeCutoffDate = null,
     )
         // https://api-docs.deepseek.com/quick_start/pricing
-        // 1M Input tokens Cache hit $0.0028
-        // 1M Input tokens Cache miss $0.14
         .copy(
             pricingModel = PerTokenPricingModel(
                 usdPer1mInputTokens = 0.14,
                 usdPer1mOutputTokens = 0.28,
+                usdPer1mCacheReadInputTokens = 0.006, // peak Flash rate; no time-of-day pricing
             )
         )
 
@@ -226,12 +223,11 @@ class DeepSeekModelsConfig @Autowired constructor(
         knowledgeCutoffDate = null,
     )
         // https://api-docs.deepseek.com/quick_start/pricing
-        // 1M Input tokens Cache hit $0.003625
-        // 1M Input tokens Cache miss $0.435
         .copy(
             pricingModel = PerTokenPricingModel(
                 usdPer1mInputTokens = 0.435,
                 usdPer1mOutputTokens = 0.87,
+                usdPer1mCacheReadInputTokens = 0.044, // peak Pro rate; no time-of-day pricing
             )
         )
 
