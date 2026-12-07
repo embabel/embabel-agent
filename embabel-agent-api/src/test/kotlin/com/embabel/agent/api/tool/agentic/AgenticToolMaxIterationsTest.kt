@@ -60,10 +60,6 @@ class AgenticToolMaxIterationsTest {
 
     private val sender = EndlessToolCallSender("poll")
 
-    // Inside an agent process the data-binding retry reruns a loop that hit its cap,
-    // so the model sees the cap once per attempt.
-    private val attempts = LlmDataBindingProperties().maxAttempts
-
     private val pollTool = Tool.create("poll", "Poll for completion") { Tool.Result.text("not done yet") }
 
     private fun runInAgentProcess(tool: Tool): MaxIterationsExceededException {
@@ -81,6 +77,8 @@ class AgenticToolMaxIterationsTest {
                 ExecutorAsyncer(Executors.newCachedThreadPool()),
                 AutoCorrectionPolicy(),
             ),
+            // One attempt: the data-binding retry would rerun a loop that hit its cap.
+            dataBindingProperties = LlmDataBindingProperties(maxAttempts = 1),
         )
         val platform = IntegrationTestUtils.dummyAgentPlatform(llmOperations = llmOperations)
         AgentProcess.set(platform.createAgentProcess(SimpleTestAgent, ProcessOptions(), emptyMap()))
@@ -101,7 +99,7 @@ class AgenticToolMaxIterationsTest {
         val exception = runInAgentProcess(tool)
 
         assertEquals(4, exception.maxIterations)
-        assertEquals(4 * attempts, sender.calls)
+        assertEquals(4, sender.calls)
     }
 
     @Test
@@ -113,7 +111,7 @@ class AgenticToolMaxIterationsTest {
         val exception = runInAgentProcess(tool)
 
         assertEquals(4, exception.maxIterations)
-        assertEquals(4 * attempts, sender.calls)
+        assertEquals(4, sender.calls)
     }
 
     @Test
@@ -126,6 +124,6 @@ class AgenticToolMaxIterationsTest {
         val exception = runInAgentProcess(tool)
 
         assertEquals(4, exception.maxIterations)
-        assertEquals(4 * attempts, sender.calls)
+        assertEquals(4, sender.calls)
     }
 }

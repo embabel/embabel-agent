@@ -157,8 +157,10 @@ internal data class OperationContextDelegate(
     override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptExecutionDelegate =
         copy(toolNotFoundPolicy = policy)
 
-    override fun withMaxToolIterations(maxToolIterations: Int): PromptExecutionDelegate =
-        copy(maxToolIterations = maxToolIterations)
+    override fun withMaxToolIterations(maxToolIterations: Int): PromptExecutionDelegate {
+        require(maxToolIterations > 0) { "maxToolIterations must be positive, was $maxToolIterations" }
+        return copy(maxToolIterations = maxToolIterations)
+    }
 
     override fun <T : Any> withToolChainingFrom(
         type: Class<T>,

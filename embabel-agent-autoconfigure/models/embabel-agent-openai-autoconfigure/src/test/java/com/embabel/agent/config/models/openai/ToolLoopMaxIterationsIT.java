@@ -17,6 +17,7 @@ package com.embabel.agent.config.models.openai;
 
 import com.embabel.agent.api.annotation.LlmTool;
 import com.embabel.agent.api.common.Ai;
+import com.embabel.agent.api.tool.Tool;
 import com.embabel.agent.api.tool.agentic.simple.SimpleAgenticTool;
 import com.embabel.agent.autoconfigure.models.openai.AgentOpenAiAutoConfiguration;
 import com.embabel.agent.spi.loop.MaxIterationsExceededException;
@@ -30,9 +31,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -117,13 +120,13 @@ class ToolLoopMaxIterationsIT {
         var tool = new ExportStatusTool();
 
         var thrown = assertThrows(RuntimeException.class,
-                () -> ai.withDefaultLlm().withToolObject(tool).withMaxToolIterations(5).generateText(PROMPT));
+                () -> ai.withDefaultLlm().withToolObject(tool).withMaxToolIterations(2).generateText(PROMPT));
 
         var cap = capException(thrown);
         assertNotNull(cap, "expected MaxIterationsExceededException, got " + thrown);
         logger.info("per-call: cap {} after {} tool calls", cap.getMaxIterations(), tool.calls.get());
-        assertEquals(5, cap.getMaxIterations());
-        assertEquals(5, tool.calls.get());
+        assertEquals(2, cap.getMaxIterations());
+        assertEquals(2, tool.calls.get());
     }
 
     @Test
@@ -132,16 +135,34 @@ class ToolLoopMaxIterationsIT {
         var watcher = new SimpleAgenticTool("exportWatcher", "Waits for the export job to finish")
                 .withToolObject(tool)
                 .withSystemPrompt(PROMPT)
-                .withMaxIterations(5);
+                .withMaxIterations(2);
+        // The platform hands a tool's exception to the outer model as a warning,
+        // so record the nested loop's cap where the agentic tool throws it.
+        var caps = new CopyOnWriteArrayList<MaxIterationsExceededException>();
+        var callsAtFirstCap = new AtomicInteger(-1);
+        var definition = watcher.getDefinition();
+        var recordingWatcher = Tool.create(definition.getName(), definition.getDescription(), definition.getInputSchema(),
+                input -> {
+                    try {
+                        return watcher.call(input);
+                    } catch (MaxIterationsExceededException e) {
+                        callsAtFirstCap.compareAndSet(-1, tool.calls.get());
+                        caps.add(e);
+                        throw e;
+                    }
+                });
 
-        var thrown = assertThrows(RuntimeException.class,
-                () -> ai.withDefaultLlm().withTool(watcher)
-                        .generateText("Call exportWatcher once to wait for the export job, then report what it said."));
+        try {
+            var answer = ai.withDefaultLlm().withTool(recordingWatcher)
+                    .generateText("Call exportWatcher once to wait for the export job, then report what it said.");
+            logger.info("agentic: outer call answered: {}", answer);
+        } catch (RuntimeException e) {
+            logger.info("agentic: outer call ended with {}", e.toString());
+        }
 
-        var cap = capException(thrown);
-        assertNotNull(cap, "expected MaxIterationsExceededException, got " + thrown);
-        logger.info("agentic: cap {} after {} status calls", cap.getMaxIterations(), tool.calls.get());
-        assertEquals(5, cap.getMaxIterations());
-        assertEquals(5, tool.calls.get());
+        assertFalse(caps.isEmpty(), "expected the agentic tool's loop to hit its cap");
+        logger.info("agentic: cap {} after {} status calls", caps.get(0).getMaxIterations(), callsAtFirstCap.get());
+        assertEquals(2, caps.get(0).getMaxIterations());
+        assertEquals(2, callsAtFirstCap.get());
     }
 }
