@@ -15,36 +15,20 @@
  */
 package com.embabel.agent.core.support
 
-import com.embabel.agent.core.AgentProcess
-import java.util.concurrent.ConcurrentHashMap
-
-/** Unpriced-model state of one process. Visits no other process. */
-internal class UnpricedModelTracker(private val process: AgentProcess) {
-
-    // Invocations are not saved in snapshots; these carry what the budget check and summaries need across a restore.
-    @Volatile
-    private var restoredLlmModels: Set<String> = emptySet()
-
-    @Volatile
-    private var restoredEmbeddingModels: Set<String> = emptySet()
+/** Internal bridge exposing unpriced-model state from one process's [InvocationCostCollector]. */
+internal class UnpricedModelTracker(private val collector: InvocationCostCollector) {
 
     /** Unpriced models this process already logged; saved in snapshots. */
-    val warnedModels: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    val warnedModels: MutableSet<String>
+        get() = collector.warnedModelSet()
 
-    /** Unpriced LLM models this process called, plus, after a restore, those its subtree had at the save. */
-    fun ownLlmModels(): Set<String> =
-        process.llmInvocations.filter { !it.costKnown }.map { it.llmMetadata.name }.toSet() + restoredLlmModels
+    fun ownLlmModels(): Set<String> = collector.ownUnpricedLlmModels()
 
-    /** Unpriced embedding models, covering the same processes as [ownLlmModels]. */
-    fun ownEmbeddingModels(): Set<String> =
-        process.embeddingInvocations.filter { !it.costKnown }.map { it.embeddingMetadata.name }.toSet() +
-            restoredEmbeddingModels
+    fun ownEmbeddingModels(): Set<String> = collector.ownUnpricedEmbeddingModels()
 
-    fun ownModels(): Set<String> = ownLlmModels() + ownEmbeddingModels()
+    fun ownModels(): Set<String> = collector.ownUnpricedModels()
 
     fun restore(llmModels: Set<String>, embeddingModels: Set<String>, warned: Set<String>) {
-        restoredLlmModels = llmModels
-        restoredEmbeddingModels = embeddingModels
-        warnedModels.addAll(warned)
+        collector.restoreUnpriced(llmModels, embeddingModels, warned)
     }
 }

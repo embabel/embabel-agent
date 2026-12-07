@@ -160,32 +160,32 @@ abstract class AbstractAgentProcess(
      */
     protected abstract val worldStateDeterminer: WorldStateDeterminer
 
-    private val _llmInvocations: MutableList<LlmInvocation> = CopyOnWriteArrayList()
+    private val costCollector: InvocationCostCollector = InvocationCostCollector(
+        children = { childProcesses().map(::childBillingOf) },
+    )
+
+    override val billing: ProcessBilling
+        get() = costCollector
 
     override val llmInvocations: List<LlmInvocation>
-        get() = _llmInvocations.toList()
+        get() = billing.llmInvocations
 
     override fun recordLlmInvocation(llmInvocation: LlmInvocation) {
-        _llmInvocations.add(llmInvocation)
+        billing.recordLlmInvocation(llmInvocation)
     }
 
-    private val _embeddingInvocations: MutableList<EmbeddingInvocation> = CopyOnWriteArrayList()
-
     override val embeddingInvocations: List<EmbeddingInvocation>
-        get() = _embeddingInvocations.toList()
+        get() = billing.embeddingInvocations
 
     override fun recordEmbeddingInvocation(invocation: EmbeddingInvocation) {
-        _embeddingInvocations.add(invocation)
+        billing.recordEmbeddingInvocation(invocation)
     }
 
     // --- Subtree aggregation (fix #368) ----------------------------------------
     //
-    // When an AgentProcess spawns child processes, cost/usage/models reporting
-    // must reflect the *entire* subtree, not just this process's own LLM calls.
-    // Each override below follows the same pattern:
-    //     result = <own contribution> + Σ child.<same method>()
-    // The recursion walks the tree via `childProcesses()`, which resolves
-    // direct children at call time through the AgentProcess repository.
+    // Billing state and subtree roll-ups live in `billing` (InvocationCostCollector).
+    // Existing AgentProcess / LlmInvocationHistory / EmbeddingInvocationHistory methods
+    // delegate here so callers keep identical behaviour.
 
     /**
      * Direct children of this process (non-recursive).
@@ -194,69 +194,49 @@ abstract class AbstractAgentProcess(
     private fun childProcesses(): List<AgentProcess> =
         platformServices.agentProcessRepository.findByParentId(id)
 
-    internal val unpricedModelTracker = UnpricedModelTracker(this)
+    // Standard concrete processes delegate directly through their collector (single-pass);
+    // custom subclasses or foreign implementations may override cost()/usage()/modelsUsed().
+    private fun childBillingOf(child: AgentProcess): ProcessBilling =
+        if (child.javaClass == SimpleAgentProcess::class.java ||
+            child.javaClass == ConcurrentAgentProcess::class.java
+        ) {
+            child.billing
+        } else {
+            AgentProcessBillingView(child)
+        }
+
+    internal val unpricedModelTracker = UnpricedModelTracker(costCollector)
+
+    override fun ownCost(): Double = billing.ownCost()
+
+    override fun ownUsage(): Usage = billing.ownUsage()
+
+    override fun ownModelsUsed(): List<LlmMetadata> = billing.ownModelsUsed()
 
     // Not the interface default, which would read the children twice on every budget check.
-    override fun unpricedModels(): Set<String> =
-        unpricedModelTracker.ownModels() + childProcesses().flatMap { it.unpricedModels() }
+    override fun unpricedModels(): Set<String> = billing.unpricedModels()
 
-    override fun anyCostEstimated(): Boolean =
-        super.anyCostEstimated() || childProcesses().any { it.anyCostEstimated() }
+    override fun anyCostEstimated(): Boolean = billing.anyCostEstimated()
 
-    override fun unpricedLlmModels(): Set<String> =
-        unpricedModelTracker.ownLlmModels() + childProcesses().flatMap { it.unpricedLlmModels() }
+    override fun unpricedLlmModels(): Set<String> = billing.unpricedLlmModels()
 
-    override fun unpricedEmbeddingModels(): Set<String> =
-        unpricedModelTracker.ownEmbeddingModels() + childProcesses().flatMap { it.unpricedEmbeddingModels() }
+    override fun unpricedEmbeddingModels(): Set<String> = billing.unpricedEmbeddingModels()
 
-    /** LLM cost = own LLM cost + sum of each child's LLM cost (recursive). */
-    override fun cost(): Double =
-        ownCost() + childProcesses().sumOf { it.cost() }
+    override fun cost(): Double = billing.cost()
 
-    /**
-     * LLM token usage aggregated across the whole subtree.
-     * Nulls from children with no invocations are coerced to 0.
-     */
-    override fun usage(): Usage =
-        childProcesses().fold(ownUsage()) { total, child -> total + child.usage() }
+    override fun usage(): Usage = billing.usage()
 
-    /**
-     * Distinct LLMs used anywhere in the subtree, sorted by name.
-     * `distinctBy { it.name }` removes duplicates when the same model is used
-     * at multiple levels.
-     */
-    override fun modelsUsed(): List<LlmMetadata> =
-        (ownModelsUsed() + childProcesses().flatMap { it.modelsUsed() })
-            .distinctBy { it.name }.sortedBy { it.name }
+    override fun modelsUsed(): List<LlmMetadata> = billing.modelsUsed()
 
-    /** Embedding cost = own + sum of each child's embedding cost (recursive). */
-    override fun embeddingCost(): Double =
-        embeddingInvocations.sumOf { it.cost() } + childProcesses().sumOf { it.embeddingCost() }
+    override fun embeddingCost(): Double = billing.embeddingCost()
 
-    /** Embedding usage aggregated across the whole subtree. */
-    override fun embeddingUsage(): Usage {
-        val ownPrompt = embeddingInvocations.sumOf { it.usage.promptTokens ?: 0 }
-        val children = childProcesses()
-        return Usage(
-            ownPrompt + children.sumOf { it.embeddingUsage().promptTokens ?: 0 },
-            null,
-            null,
-        )
-    }
+    override fun embeddingUsage(): Usage = billing.embeddingUsage()
 
-    /** Distinct embedding services used anywhere in the subtree, sorted by name. */
-    override fun embeddingModelsUsed(): List<EmbeddingServiceMetadata> =
-        (embeddingInvocations.map { it.embeddingMetadata } +
-                childProcesses().flatMap { it.embeddingModelsUsed() })
-            .distinctBy { it.name }.sortedBy { it.name }
+    override fun embeddingModelsUsed(): List<EmbeddingServiceMetadata> = billing.embeddingModelsUsed()
 
-    /** Total LLM call count across the whole subtree. */
-    override fun llmInvocationCount(): Int =
-        llmInvocations.size + childProcesses().sumOf { it.llmInvocationCount() }
+    override fun llmInvocationCount(): Int = billing.llmInvocationCount()
 
-    /** Total embedding call count across the whole subtree. */
-    override fun embeddingInvocationCount(): Int =
-        embeddingInvocations.size + childProcesses().sumOf { it.embeddingInvocationCount() }
+    override fun embeddingInvocationCount(): Int = billing.embeddingInvocationCount()
 
     override val status: AgentProcessStatusCode
         get() = _status.get()
