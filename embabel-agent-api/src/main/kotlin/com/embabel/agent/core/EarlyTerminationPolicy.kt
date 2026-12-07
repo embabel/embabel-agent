@@ -221,14 +221,9 @@ internal data object ProcessBudgetEarlyTerminationPolicy : EarlyTerminationPolic
         agentProcess.processOptions.budget.earlyTerminationPolicy().shouldTerminate(agentProcess)
 }
 
-// For AgentProcess implementations without a tracker of their own.
-private val warnedByForeignProcess = java.util.WeakHashMap<AgentProcess, MutableSet<String>>()
-
 private fun unpricedModelsWarnedBy(agentProcess: AgentProcess): MutableSet<String> =
     (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels
-        ?: synchronized(warnedByForeignProcess) {
-            warnedByForeignProcess.getOrPut(agentProcess) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
-        }
+        ?: AgentProcessBillingView.warnedByProcess(agentProcess)
 
 private data class FirstOfEarlyTerminationPolicy(
     private val earlyTerminationPolicies: List<EarlyTerminationPolicy>,

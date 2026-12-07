@@ -551,6 +551,24 @@ class ProcessBillingTest {
         }
 
         @Test
+        fun `restore fails fast when invocations have already been recorded`() {
+            val withLlm = newProcess("non-fresh-llm")
+            withLlm.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 500))
+            assertThrows(IllegalStateException::class.java) {
+                withLlm.billing.restore(withLlm.billing.state())
+            }
+            // Failed restore must not double-count or mutate existing spend.
+            assertEquals(0.007, withLlm.cost(), 1e-12)
+
+            val withEmbedding = newProcess("non-fresh-embedding")
+            withEmbedding.recordEmbeddingInvocation(embeddingCall(pricedEmbedding, promptTokens = 1_000_000))
+            assertThrows(IllegalStateException::class.java) {
+                withEmbedding.billing.restore(withEmbedding.billing.state())
+            }
+            assertEquals(0.02, withEmbedding.embeddingCost(), 1e-12)
+        }
+
+        @Test
         fun `BillingState rejects invalid versions and negative or non-finite costs`() {
             assertThrows(IllegalArgumentException::class.java) { BillingState(version = 0) }
             assertThrows(IllegalArgumentException::class.java) { BillingState(version = BillingState.CURRENT_VERSION + 1) }
@@ -584,6 +602,10 @@ class ProcessBillingTest {
             assertEquals(0.027, billing.totals().totalCost, 1e-12)
             assertEquals(setOf("local-llm"), billing.unpricedModels())
             assertTrue(billing.hasUnpricedModels())
+            assertTrue(custom.billing.markModelWarned("local-llm"))
+            assertFalse(custom.billing.markModelWarned("local-llm"))
+            assertEquals(setOf("local-llm"), custom.billing.warnedModels)
+            assertEquals(setOf("local-llm"), custom.billing.state().warnedModels)
             assertEquals(0.007, billing.state().llmCost, 1e-12)
             assertEquals(0.02, billing.state().embeddingCost, 1e-12)
             assertThrows(UnsupportedOperationException::class.java) {

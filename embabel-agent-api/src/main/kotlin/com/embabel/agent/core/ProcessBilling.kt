@@ -15,6 +15,8 @@
  */
 package com.embabel.agent.core
 
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import com.embabel.common.ai.model.EmbeddingServiceMetadata
 import com.embabel.common.ai.model.LlmMetadata
 import com.embabel.common.ai.model.ModelMetadata
@@ -192,7 +194,12 @@ interface ProcessBilling {
     /** Capture this process's own serializable billing state without loading child processes. */
     fun state(): BillingState
 
-    /** Restore previously captured billing state onto this process. */
+    /**
+     * Restore previously captured billing state onto a fresh process that has not yet
+     * recorded any invocations.
+     *
+     * @throws IllegalStateException if this collector has already recorded invocations
+     */
     fun restore(state: BillingState)
 }
 
@@ -284,9 +291,10 @@ internal class AgentProcessBillingView(
     override fun unpricedModels(): Set<String> = process.unpricedModels()
 
     override val warnedModels: Set<String>
-        get() = emptySet()
+        get() = warnedByProcess(process).toSet()
 
-    override fun markModelWarned(modelName: String): Boolean = true
+    override fun markModelWarned(modelName: String): Boolean =
+        warnedByProcess(process).add(modelName)
 
     override fun state(): BillingState {
         val own = ownTotals()
@@ -313,4 +321,14 @@ internal class AgentProcessBillingView(
         other is AgentProcessBillingView && process === other.process
 
     override fun hashCode(): Int = System.identityHashCode(process)
+
+    companion object {
+        private val warnedLock = Any()
+        private val warnedByForeignProcess = WeakHashMap<AgentProcess, MutableSet<String>>()
+
+        internal fun warnedByProcess(process: AgentProcess): MutableSet<String> =
+            synchronized(warnedLock) {
+                warnedByForeignProcess.getOrPut(process) { ConcurrentHashMap.newKeySet() }
+            }
+    }
 }

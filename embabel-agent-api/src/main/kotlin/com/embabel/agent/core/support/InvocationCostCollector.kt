@@ -70,19 +70,8 @@ class InvocationCostCollector(
 
     override fun ownTotals(): BillingTotals = ownState.get().toBillingTotals()
 
-    override fun totals(): BillingTotals = totals(HashSet())
-
-    internal fun totals(visited: MutableSet<ProcessBilling>): BillingTotals {
-        if (!visited.add(this)) return BillingTotals.ZERO
-        var acc = ownState.get().toBillingTotals()
-        for (child in children()) {
-            acc += when (child) {
-                is InvocationCostCollector -> child.totals(visited)
-                else -> if (visited.add(child)) child.totals() else BillingTotals.ZERO
-            }
-        }
-        return acc
-    }
+    override fun totals(): BillingTotals =
+        walkSubtree(HashSet(), BillingTotals.ZERO, BillingTotals::plus, { it.toBillingTotals() }, ProcessBilling::totals)
 
     override fun ownCost(): Double = ownState.get().llmCost
 
@@ -91,201 +80,82 @@ class InvocationCostCollector(
     override fun ownModelsUsed(): List<LlmMetadata> =
         ownState.get().llmModelsByName.values.sortedBy { it.name }
 
-    override fun cost(): Double = cost(HashSet())
+    override fun cost(): Double =
+        walkSubtree(HashSet(), 0.0, Double::plus, { it.llmCost }, ProcessBilling::cost)
 
-    internal fun cost(visited: MutableSet<ProcessBilling>): Double {
-        if (!visited.add(this)) return 0.0
-        var total = ownState.get().llmCost
-        for (child in children()) {
-            total += when (child) {
-                is InvocationCostCollector -> child.cost(visited)
-                else -> if (visited.add(child)) child.cost() else 0.0
-            }
-        }
-        return total
-    }
-
-    override fun usage(): Usage = usage(HashSet())
-
-    internal fun usage(visited: MutableSet<ProcessBilling>): Usage {
-        if (!visited.add(this)) return Usage(0, 0, null)
-        var total = ownState.get().llmUsage
-        for (child in children()) {
-            total += when (child) {
-                is InvocationCostCollector -> child.usage(visited)
-                else -> if (visited.add(child)) child.usage() else Usage(0, 0, null)
-            }
-        }
-        return total
-    }
+    override fun usage(): Usage =
+        walkSubtree(HashSet(), Usage(0, 0, null), Usage::plus, { it.llmUsage }, ProcessBilling::usage)
 
     override fun modelsUsed(): List<LlmMetadata> =
-        collectLlmModels(HashSet(), LinkedHashMap()).values.sortedBy { it.name }
+        walkSubtree(
+            HashSet(),
+            emptyMap(),
+            ::mergeFirst,
+            { it.llmModelsByName },
+            { firstByName(it.modelsUsed(), LlmMetadata::name) },
+        ).values.sortedBy { it.name }
 
-    internal fun collectLlmModels(
-        visited: MutableSet<ProcessBilling>,
-        out: MutableMap<String, LlmMetadata>,
-    ): MutableMap<String, LlmMetadata> {
-        if (!visited.add(this)) return out
-        ownState.get().llmModelsByName.forEach { (name, meta) -> out.putIfAbsent(name, meta) }
-        for (child in children()) {
-            when (child) {
-                is InvocationCostCollector -> child.collectLlmModels(visited, out)
-                else -> if (visited.add(child)) {
-                    child.modelsUsed().forEach { out.putIfAbsent(it.name, it) }
-                }
-            }
-        }
-        return out
-    }
-
-    override fun embeddingCost(): Double = embeddingCost(HashSet())
-
-    internal fun embeddingCost(visited: MutableSet<ProcessBilling>): Double {
-        if (!visited.add(this)) return 0.0
-        var total = ownState.get().embeddingCost
-        for (child in children()) {
-            total += when (child) {
-                is InvocationCostCollector -> child.embeddingCost(visited)
-                else -> if (visited.add(child)) child.embeddingCost() else 0.0
-            }
-        }
-        return total
-    }
+    override fun embeddingCost(): Double =
+        walkSubtree(HashSet(), 0.0, Double::plus, { it.embeddingCost }, ProcessBilling::embeddingCost)
 
     override fun embeddingUsage(): Usage =
-        Usage(embeddingPromptTokens(HashSet()), null, null)
-
-    internal fun embeddingPromptTokens(visited: MutableSet<ProcessBilling>): Int {
-        if (!visited.add(this)) return 0
-        var total = ownState.get().embeddingPromptTokens
-        for (child in children()) {
-            total += when (child) {
-                is InvocationCostCollector -> child.embeddingPromptTokens(visited)
-                else -> if (visited.add(child)) child.embeddingUsage().promptTokens ?: 0 else 0
-            }
-        }
-        return total
-    }
+        Usage(
+            walkSubtree(
+                HashSet(),
+                0,
+                Int::plus,
+                { it.embeddingPromptTokens },
+                { it.embeddingUsage().promptTokens ?: 0 },
+            ),
+            null,
+            null,
+        )
 
     override fun embeddingModelsUsed(): List<EmbeddingServiceMetadata> =
-        collectEmbeddingModels(HashSet(), LinkedHashMap()).values.sortedBy { it.name }
+        walkSubtree(
+            HashSet(),
+            emptyMap(),
+            ::mergeFirst,
+            { it.embeddingModelsByName },
+            { firstByName(it.embeddingModelsUsed(), EmbeddingServiceMetadata::name) },
+        ).values.sortedBy { it.name }
 
-    internal fun collectEmbeddingModels(
-        visited: MutableSet<ProcessBilling>,
-        out: MutableMap<String, EmbeddingServiceMetadata>,
-    ): MutableMap<String, EmbeddingServiceMetadata> {
-        if (!visited.add(this)) return out
-        ownState.get().embeddingModelsByName.forEach { (name, meta) -> out.putIfAbsent(name, meta) }
-        for (child in children()) {
-            when (child) {
-                is InvocationCostCollector -> child.collectEmbeddingModels(visited, out)
-                else -> if (visited.add(child)) {
-                    child.embeddingModelsUsed().forEach { out.putIfAbsent(it.name, it) }
-                }
-            }
-        }
-        return out
-    }
+    override fun llmInvocationCount(): Int =
+        walkSubtree(HashSet(), 0, Int::plus, { it.llmInvocationCount }, ProcessBilling::llmInvocationCount)
 
-    override fun llmInvocationCount(): Int = llmInvocationCount(HashSet())
+    override fun embeddingInvocationCount(): Int =
+        walkSubtree(HashSet(), 0, Int::plus, { it.embeddingInvocationCount }, ProcessBilling::embeddingInvocationCount)
 
-    internal fun llmInvocationCount(visited: MutableSet<ProcessBilling>): Int {
-        if (!visited.add(this)) return 0
-        var total = ownState.get().llmInvocationCount
-        for (child in children()) {
-            total += when (child) {
-                is InvocationCostCollector -> child.llmInvocationCount(visited)
-                else -> if (visited.add(child)) child.llmInvocationCount() else 0
-            }
-        }
-        return total
-    }
-
-    override fun embeddingInvocationCount(): Int = embeddingInvocationCount(HashSet())
-
-    internal fun embeddingInvocationCount(visited: MutableSet<ProcessBilling>): Int {
-        if (!visited.add(this)) return 0
-        var total = ownState.get().embeddingInvocationCount
-        for (child in children()) {
-            total += when (child) {
-                is InvocationCostCollector -> child.embeddingInvocationCount(visited)
-                else -> if (visited.add(child)) child.embeddingInvocationCount() else 0
-            }
-        }
-        return total
-    }
-
-    override fun anyCostEstimated(): Boolean = anyCostEstimated(HashSet())
-
-    internal fun anyCostEstimated(visited: MutableSet<ProcessBilling>): Boolean {
-        if (!visited.add(this)) return false
-        if (ownState.get().costEstimated) return true
-        for (child in children()) {
-            val estimated = when (child) {
-                is InvocationCostCollector -> child.anyCostEstimated(visited)
-                else -> if (visited.add(child)) child.anyCostEstimated() else false
-            }
-            if (estimated) return true
-        }
-        return false
-    }
+    override fun anyCostEstimated(): Boolean =
+        walkSubtree(
+            HashSet(),
+            false,
+            Boolean::or,
+            { it.costEstimated },
+            ProcessBilling::anyCostEstimated,
+            shortCircuit = { it },
+        )
 
     override fun unpricedLlmModels(): Set<String> =
-        collectUnpricedLlmModels(HashSet(), LinkedHashSet())
-
-    internal fun collectUnpricedLlmModels(
-        visited: MutableSet<ProcessBilling>,
-        out: MutableSet<String>,
-    ): Set<String> {
-        if (!visited.add(this)) return out
-        out.addAll(ownState.get().unpricedLlmModels)
-        for (child in children()) {
-            when (child) {
-                is InvocationCostCollector -> child.collectUnpricedLlmModels(visited, out)
-                else -> if (visited.add(child)) out.addAll(child.unpricedLlmModels())
-            }
-        }
-        return out
-    }
+        walkSubtree(HashSet(), emptySet(), Set<String>::plus, { it.unpricedLlmModels }, ProcessBilling::unpricedLlmModels)
 
     override fun unpricedEmbeddingModels(): Set<String> =
-        collectUnpricedEmbeddingModels(HashSet(), LinkedHashSet())
-
-    internal fun collectUnpricedEmbeddingModels(
-        visited: MutableSet<ProcessBilling>,
-        out: MutableSet<String>,
-    ): Set<String> {
-        if (!visited.add(this)) return out
-        out.addAll(ownState.get().unpricedEmbeddingModels)
-        for (child in children()) {
-            when (child) {
-                is InvocationCostCollector -> child.collectUnpricedEmbeddingModels(visited, out)
-                else -> if (visited.add(child)) out.addAll(child.unpricedEmbeddingModels())
-            }
-        }
-        return out
-    }
+        walkSubtree(
+            HashSet(),
+            emptySet(),
+            Set<String>::plus,
+            { it.unpricedEmbeddingModels },
+            ProcessBilling::unpricedEmbeddingModels,
+        )
 
     override fun unpricedModels(): Set<String> =
-        collectUnpricedModels(HashSet(), LinkedHashSet())
-
-    internal fun collectUnpricedModels(
-        visited: MutableSet<ProcessBilling>,
-        out: MutableSet<String>,
-    ): Set<String> {
-        if (!visited.add(this)) return out
-        val current = ownState.get()
-        out.addAll(current.unpricedLlmModels)
-        out.addAll(current.unpricedEmbeddingModels)
-        for (child in children()) {
-            when (child) {
-                is InvocationCostCollector -> child.collectUnpricedModels(visited, out)
-                else -> if (visited.add(child)) out.addAll(child.unpricedModels())
-            }
-        }
-        return out
-    }
+        walkSubtree(
+            HashSet(),
+            emptySet(),
+            Set<String>::plus,
+            { it.unpricedLlmModels + it.unpricedEmbeddingModels },
+            ProcessBilling::unpricedModels,
+        )
 
     override val warnedModels: Set<String>
         get() = _warnedModels.toSet()
@@ -306,7 +176,13 @@ class InvocationCostCollector(
     }
 
     override fun restore(state: BillingState) {
-        ownState.updateAndGet { it.copy(restored = state) }
+        ownState.updateAndGet { current ->
+            check(current.llmInvocationCount == 0 && current.embeddingInvocationCount == 0) {
+                "Cannot restore billing state after invocations have been recorded " +
+                    "(llm=${current.llmInvocationCount}, embedding=${current.embeddingInvocationCount})"
+            }
+            current.copy(restored = state)
+        }
         // Retain before adding so models already in state.warnedModels are never transiently absent.
         _warnedModels.retainAll(state.warnedModels)
         _warnedModels.addAll(state.warnedModels)
@@ -337,6 +213,51 @@ class InvocationCostCollector(
             )
         }
         _warnedModels.addAll(warned)
+    }
+
+    private fun <T> walkSubtree(
+        visited: MutableSet<ProcessBilling>,
+        identity: T,
+        combine: (T, T) -> T,
+        own: (OwnState) -> T,
+        foreign: (ProcessBilling) -> T,
+        shortCircuit: (T) -> Boolean = { false },
+    ): T {
+        if (!visited.add(this)) return identity
+        var acc = own(ownState.get())
+        if (shortCircuit(acc)) return acc
+        for (child in children()) {
+            val childValue = when (child) {
+                is InvocationCostCollector ->
+                    child.walkSubtree(visited, identity, combine, own, foreign, shortCircuit)
+                else -> if (visited.add(child)) foreign(child) else identity
+            }
+            acc = combine(acc, childValue)
+            if (shortCircuit(acc)) return acc
+        }
+        return acc
+    }
+
+    private fun <V> mergeFirst(
+        first: Map<String, V>,
+        second: Map<String, V>,
+    ): Map<String, V> {
+        if (second.isEmpty()) return first
+        if (first.isEmpty()) return second
+        return LinkedHashMap<String, V>(first.size + second.size).apply {
+            putAll(first)
+            second.forEach { (key, value) -> putIfAbsent(key, value) }
+        }
+    }
+
+    private fun <V> firstByName(
+        items: List<V>,
+        nameOf: (V) -> String,
+    ): Map<String, V> {
+        if (items.isEmpty()) return emptyMap()
+        return LinkedHashMap<String, V>(items.size).apply {
+            items.forEach { item -> putIfAbsent(nameOf(item), item) }
+        }
     }
 
     private data class OwnState(
