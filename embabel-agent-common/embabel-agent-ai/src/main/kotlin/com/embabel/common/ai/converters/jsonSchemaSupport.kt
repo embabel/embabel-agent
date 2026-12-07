@@ -100,6 +100,10 @@ fun JsonNode.itemsNode(): JsonNode? = get("items")
  * This is deliberately conservative. It uses only signals Embabel already trusts:
  * Kotlin nullability, explicit `@JsonProperty(required = true)`, bean validation
  * `@NotNull`, and Java primitives.
+ *
+ * A Kotlin `T?` property is required too when its schema admits `null`, as the schema
+ * generator renders it for a [JacksonOutputConverter]: native structured output needs every
+ * property required, and the model then answers `null` instead of omitting the property.
  */
 fun JsonNode.normalizeRequiredFields(type: java.lang.reflect.Type, objectMapper: ObjectMapper): JsonNode =
     apply {
@@ -158,7 +162,7 @@ private fun normalizeObjectSchema(
         val propertySchema = propertiesNode.get(propertyName) as? ObjectNode ?: return@forEach
         val property = propertiesByName[propertyName] ?: return@forEach
 
-        if (property.required) {
+        if (property.required || (property.kotlinNullable && propertySchema.admitsNull())) {
             required.add(propertyName)
         }
 
@@ -267,6 +271,7 @@ private fun BeanPropertyDefinition.toSchemaPropertyMetadata(
         childType = primaryMember?.type?.let { type ->
             if (type.isReferenceType) type.referencedType ?: type.containedType(0) else type
         },
+        kotlinNullable = isKotlinNullable(ownerType, internalName),
     )
 }
 
@@ -289,18 +294,43 @@ private fun hasTrustedRequiredAnnotation(member: tools.jackson.databind.introspe
         )
 }
 
-private fun isKotlinNonNull(ownerType: Class<*>, propertyName: String): Boolean {
+private fun isKotlinNonNull(ownerType: Class<*>, propertyName: String): Boolean =
+    kotlinPropertyNullability(ownerType, propertyName) == false
+
+/**
+ * True when [propertyName] is a Kotlin property of [ownerType] declared as `T?`.
+ * False for Java classes and for names that are not Kotlin properties.
+ */
+internal fun isKotlinNullable(ownerType: Class<*>, propertyName: String): Boolean =
+    kotlinPropertyNullability(ownerType, propertyName) == true
+
+private fun kotlinPropertyNullability(ownerType: Class<*>, propertyName: String): Boolean? {
     if (!ownerType.isAnnotationPresent(Metadata::class.java)) {
-        return false
+        return null
     }
 
-    val kotlinProperty = ownerType.kotlin.memberProperties.firstOrNull { it.name == propertyName }
-    return kotlinProperty != null && !kotlinProperty.returnType.isMarkedNullable
+    return ownerType.kotlin.memberProperties
+        .firstOrNull { it.name == propertyName }
+        ?.returnType
+        ?.isMarkedNullable
+}
+
+/**
+ * True when the schema accepts JSON `null`: a `["T", "null"]` type union, or an `anyOf`
+ * with a `{"type": "null"}` branch, which the schema generator uses for nullable `$ref`s and enums.
+ */
+private fun JsonNode.admitsNull(): Boolean {
+    val type = get("type")
+    if (type != null && type.isArray && type.any { it.isString && it.asString() == "null" }) {
+        return true
+    }
+    return get("anyOf")?.takeIf { it.isArray }?.any { it.schemaType() == "null" } == true
 }
 
 private data class SchemaPropertyMetadata(
     val required: Boolean,
     val childType: JavaType?,
+    val kotlinNullable: Boolean = false,
 )
 
 /**

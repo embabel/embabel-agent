@@ -21,10 +21,12 @@ import com.embabel.agent.spi.loop.StructuredOutputRequest
 import com.embabel.chat.UserMessage
 import com.embabel.common.ai.autoconfig.NativeStructuredOutputCapability
 import com.embabel.common.ai.autoconfig.NativeSupport
+import com.embabel.common.ai.converters.JacksonOutputConverter
 import com.embabel.common.ai.model.NativeStructuredOutputMode
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class NativeStructuredOutputSupportTest {
 
@@ -204,6 +206,13 @@ class NativeStructuredOutputSupportTest {
             )
 
             assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(request)).isFalse()
+        }
+
+        @Test
+        fun `DEFAULT mode uses native output for a Kotlin data class with a nullable property`() {
+            val schema = JacksonOutputConverter(Person::class.java, jacksonObjectMapper()).getJsonSchema()
+
+            assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(schema))).isTrue()
         }
 
         @Test
@@ -544,6 +553,8 @@ class NativeStructuredOutputSupportTest {
             ))).isFalse()
         }
     }
+
+    data class Person(val name: String, val nickname: String?)
 
     private fun nativeSupport(supported: Boolean): NativeSupport =
         NativeSupport(

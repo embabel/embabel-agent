@@ -90,7 +90,13 @@ class JacksonOutputConverterTest {
         val optional: String?,
     )
 
-    // Kotlin T? emits scalar "type":"object" — NOT a union type
+    enum class TicketPriority { HIGH, LOW }
+
+    data class KotlinTicket(
+        val title: String,
+        val priority: TicketPriority?,
+    )
+
     data class KotlinNullableChildParent(
         val requiredName: String,
         val optionalChild: KotlinRequiredChild?,
@@ -100,13 +106,13 @@ class JacksonOutputConverterTest {
     inner class SchemaNormalizationTests {
 
         @Test
-        fun `marks Kotlin non-null properties as required`() {
+        fun `marks Kotlin non-null and nullable properties as required`() {
             val converter = JacksonOutputConverter(KotlinRequiredParent::class.java, objectMapper)
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
-            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("child", "title")
-            assertThat(schema.path("properties").path("optional").requiredFieldNames()).isEmpty()
-            assertThat(schema.path("properties").path("child").requiredFieldNames()).containsExactlyInAnyOrder("name")
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("child", "title", "optional")
+            assertThat(schema.path("properties").path("child").requiredFieldNames())
+                .containsExactlyInAnyOrder("name", "note")
         }
 
         @Test
@@ -137,12 +143,24 @@ class JacksonOutputConverterTest {
         }
 
         @Test
-        fun `normalizes required fields inside Kotlin nullable child without crashing`() {
+        fun `renders a Kotlin nullable child as a required nullable object`() {
             val converter = JacksonOutputConverter(KotlinNullableChildParent::class.java, objectMapper)
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
-            // requiredName is non-null → required; optionalChild is Kotlin T? → not required
-            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("requiredName")
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("requiredName", "optionalChild")
+            val optionalChild = schema.path("properties").path("optionalChild")
+            assertThat(optionalChild.path("type").stringItems()).containsExactlyInAnyOrder("object", "null")
+            assertThat(optionalChild.requiredFieldNames()).containsExactlyInAnyOrder("name", "note")
+        }
+
+        @Test
+        fun `marks a Kotlin nullable enum as required with a null branch`() {
+            val converter = JacksonOutputConverter(KotlinTicket::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("title", "priority")
+            assertThat(schema.path("properties").path("priority").path("anyOf").values().map { it.path("type").asString() })
+                .containsExactlyInAnyOrder("null", "string")
         }
 
         @Test

@@ -16,12 +16,16 @@
 package com.embabel.common.ai.converters
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.kotlinModule
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import java.util.Optional
+
+/** The text values of an array node, such as a `type` union. */
+internal fun JsonNode.stringItems(): List<String> = values().map { it.asString() }
 
 class JsonSchemaSupportTest {
 
@@ -88,27 +92,30 @@ class JsonSchemaSupportTest {
     @Nested
     inner class KotlinNullableSchemaType {
 
-        // victools JacksonSchemaModule reflects Kotlin nullability via required[] only,
-        // not as union types — nullable fields still produce plain scalar type nodes
+        // A Kotlin T? renders as a required nullable union, as a required Java Optional<T> does,
+        // so native structured output accepts it in DEFAULT mode.
+
+        private fun typeNames(field: String) =
+            schemaPropertyNode(WithKotlinNullable::class.java, field).path("type").stringItems()
 
         @Test
-        fun `nullable String produces scalar type node - nullability via required array only`() {
-            assertThat(schemaPropertyNode(WithKotlinNullable::class.java, "optionalString").schemaType()).isEqualTo("string")
+        fun `nullable String produces string-or-null union type`() {
+            assertThat(typeNames("optionalString")).containsExactlyInAnyOrder("string", "null")
         }
 
         @Test
-        fun `nullable Int produces scalar type node`() {
-            assertThat(schemaPropertyNode(WithKotlinNullable::class.java, "optionalInt").schemaType()).isEqualTo("integer")
+        fun `nullable Int produces integer-or-null union type`() {
+            assertThat(typeNames("optionalInt")).containsExactlyInAnyOrder("integer", "null")
         }
 
         @Test
-        fun `nullable Double produces scalar type node`() {
-            assertThat(schemaPropertyNode(WithKotlinNullable::class.java, "optionalDouble").schemaType()).isEqualTo("number")
+        fun `nullable Double produces number-or-null union type`() {
+            assertThat(typeNames("optionalDouble")).containsExactlyInAnyOrder("number", "null")
         }
 
         @Test
-        fun `nullable Boolean produces scalar type node`() {
-            assertThat(schemaPropertyNode(WithKotlinNullable::class.java, "optionalBoolean").schemaType()).isEqualTo("boolean")
+        fun `nullable Boolean produces boolean-or-null union type`() {
+            assertThat(typeNames("optionalBoolean")).containsExactlyInAnyOrder("boolean", "null")
         }
 
         @Test
