@@ -136,6 +136,12 @@ data class LlmInteraction(
     val toolNotFoundPolicy: ToolNotFoundPolicy? = null,
 ) : LlmCall {
 
+    init {
+        require(maxToolIterations == null || maxToolIterations > 0) {
+            "maxToolIterations must be positive, was $maxToolIterations"
+        }
+    }
+
     override val name: String = id.value
 
     /**

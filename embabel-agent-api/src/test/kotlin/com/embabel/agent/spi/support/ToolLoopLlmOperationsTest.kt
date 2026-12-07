@@ -2095,8 +2095,11 @@ class ToolLoopLlmOperationsTest {
             assertEquals(5, sender.calls)
         }
 
-        @Test
-        fun `streaming tool loop stops at the max-iterations setting when the call sets no cap`() {
+        /**
+         * Streams a tool call on every inference with the max-iterations setting at 3,
+         * returning the cap reached and how many inferences ran.
+         */
+        private fun streamUntilCapped(interaction: LlmInteraction): Pair<MaxIterationsExceededException, Int> {
             var inferences = 0
             val endlessToolCallStreamer = object : LlmMessageStreamer {
                 override fun stream(
@@ -2138,15 +2141,31 @@ class ToolLoopLlmOperationsTest {
 
             val stream = operations.createStreamingOperations(LlmOptions()).doTransformStream(
                 messages = listOf(UserMessage("Poll until done")),
-                interaction = createInteraction(tools = listOf(pollTool)),
+                interaction = interaction,
                 llmRequestEvent = null,
                 agentProcess = null,
                 action = null,
             )
             val exception = assertThrows<MaxIterationsExceededException> { stream.blockLast() }
+            return exception to inferences
+        }
+
+        @Test
+        fun `streaming tool loop stops at the max-iterations setting when the call sets no cap`() {
+            val (exception, inferences) = streamUntilCapped(createInteraction(tools = listOf(pollTool)))
 
             assertEquals(3, exception.maxIterations)
             assertEquals(3, inferences)
+        }
+
+        @Test
+        fun `cap set on a streaming interaction overrides the max-iterations setting`() {
+            val (exception, inferences) = streamUntilCapped(
+                createInteraction(tools = listOf(pollTool)).copy(maxToolIterations = 5)
+            )
+
+            assertEquals(5, exception.maxIterations)
+            assertEquals(5, inferences)
         }
     }
 
@@ -2201,12 +2220,13 @@ internal open class TestableToolLoopLlmOperations(
         AutoCorrectionPolicy(),
     ),
     instrumentation: AgentInstrumentation = NoOpAgentInstrumentation,
+    dataBindingProperties: LlmDataBindingProperties = LlmDataBindingProperties(),
 ) : ToolLoopLlmOperations(
     modelProvider = modelProvider,
     toolDecorator = toolDecorator,
     validator = Validation.buildDefaultValidatorFactory().validator,
     validationPromptGenerator = DefaultValidationPromptGenerator(),
-    dataBindingProperties = LlmDataBindingProperties(),
+    dataBindingProperties = dataBindingProperties,
     autoLlmSelectionCriteriaResolver = AutoLlmSelectionCriteriaResolver.DEFAULT,
     promptsProperties = LlmOperationsPromptsProperties(),
     objectMapper = objectMapper,

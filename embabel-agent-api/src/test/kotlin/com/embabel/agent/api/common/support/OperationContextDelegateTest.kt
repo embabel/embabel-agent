@@ -27,6 +27,7 @@ import com.embabel.agent.core.AgentPlatform
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.ProcessContext
 import com.embabel.agent.core.ToolGroupRequirement
+import com.embabel.agent.core.internal.streaming.StreamingLlmOperations
 import com.embabel.agent.core.support.LlmInteraction
 import com.embabel.agent.spi.support.springai.ChatClientLlmOperations
 import com.embabel.chat.UserMessage
@@ -41,6 +42,7 @@ import io.mockk.verify
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import reactor.core.publisher.Flux
 
 class OperationContextDelegateTest {
 
@@ -441,6 +443,34 @@ class OperationContextDelegateTest {
             delegate(mockContext).createObject(listOf(UserMessage("test")), TestResult::class.java)
 
             assertNull(captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `generateStream carries the cap to the LlmInteraction`() {
+            val (mockContext, _) = createMockedContext()
+            val llmOperations = mockk<ChatClientLlmOperations>()
+            val streamingOperations = mockk<StreamingLlmOperations>()
+            every { mockContext.agentPlatform().platformServices.llmOperations } returns llmOperations
+            every { llmOperations.createStreamingOperations(any()) } returns streamingOperations
+            val captured = slot<LlmInteraction>()
+            every { streamingOperations.generateStream(any(), capture(captured), any(), any()) } returns Flux.empty()
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .withMessages(listOf(UserMessage("test")))
+                .generateStream()
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        // Review finding: a cap of zero or less used to fail only at execution, after no LLM call.
+        @Test
+        fun `a cap that is not positive is rejected when set`() {
+            val (mockContext, _) = createMockedContext()
+
+            assertThrows(IllegalArgumentException::class.java) {
+                delegate(mockContext).withMaxToolIterations(0)
+            }
         }
     }
 
