@@ -18,6 +18,7 @@ package com.embabel.agent.tools.process
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.progressive.UnfoldingTool
 import com.embabel.agent.core.AgentProcess.Companion.withCurrent
+import com.embabel.agent.core.Budget
 import com.embabel.agent.core.LlmInvocation
 import com.embabel.agent.core.ProcessOptions
 import com.embabel.agent.core.Usage
@@ -37,10 +38,10 @@ import java.time.Instant
 
 class AgentProcessToolsTest {
 
-    private fun createAgentProcess() = SimpleAgentProcess(
+    private fun createAgentProcess(processOptions: ProcessOptions = ProcessOptions()) = SimpleAgentProcess(
         id = "test",
         agent = SimpleTestAgent,
-        processOptions = ProcessOptions(),
+        processOptions = processOptions,
         blackboard = InMemoryBlackboard(),
         platformServices = dummyPlatformServices(),
         plannerFactory = DefaultPlannerFactory,
@@ -133,6 +134,17 @@ class AgentProcessToolsTest {
 
             assertThat(text).contains("Used: \$0.0000 (incomplete: no price for local-llm)")
             assertThat(text).contains("Remaining: \$2.0000 (unknown: no price for local-llm)")
+        }
+
+        // An infinite cost limit stays unlimited whatever was spent, so its headroom needs no caveat (PR #2324 review).
+        @Test
+        fun `leaves an unlimited remaining cost unqualified when a model has no price`() {
+            val agentProcess = createAgentProcess(ProcessOptions(budget = Budget(cost = Double.POSITIVE_INFINITY)))
+            agentProcess.recordCall(unpricedModel, Usage(1_000, 100, null))
+
+            val text = reportOf(agentProcess, "process_budget")
+
+            assertThat(text.lines().map { it.trim() }).contains("Remaining: \$Infinity")
         }
     }
 

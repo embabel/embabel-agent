@@ -34,6 +34,7 @@ import com.embabel.agent.test.integration.IntegrationTestUtils.dummyPlatformServ
 import com.embabel.common.ai.model.EmbeddingServiceMetadata
 import com.embabel.common.ai.model.LlmMetadata
 import com.embabel.common.ai.model.NativeUsage
+import com.embabel.common.ai.model.PerTokenPricingModel
 import com.embabel.common.ai.model.PricingModel
 import com.embabel.common.util.EmbabelObjectMapperHolder
 import io.mockk.every
@@ -190,6 +191,31 @@ class UnpricedModelBudgetTest {
 
         val busy = mockk<AgentProcess> { every { history.size } returns 3 }
         assertNotNull(Budget(actions = 2).earlyTerminationPolicy().shouldTerminate(busy))
+    }
+
+    // A stop for exceeding the budget reports its cost with the same caveats as the cost summary (PR #2324 review).
+    @Test
+    fun `a budget stop marks an incomplete or estimated cost`() {
+        val incomplete = process(id = "incomplete")
+        incomplete.recordLlmInvocation(call("unpriced", null))
+        incomplete.recordLlmInvocation(call("priced", PricingModel.usdPer1MTokens(1_000_000.0, 0.0)))
+        assertEquals(
+            "Exceeded budget of \$2.0000: cost=\$10.0000 (incomplete: no price for unpriced)",
+            check(incomplete)?.reason,
+        )
+
+        val estimated = process(ProcessOptions(budget = Budget(cost = 0.001)), id = "estimated")
+        val writes = NativeUsage(cacheWriteUnknownTtlInputTokens = 1_000)
+        estimated.recordLlmInvocation(
+            call("anthropic", PerTokenPricingModel(2.0, 10.0, null, 8.0, 4.0)).copy(
+                usage = Usage(1_000, 0, null, cacheWriteInputTokens = 1_000, billableUsage = writes),
+            ),
+        )
+        // 1,000 writes at the higher of the two write rates, $8 per million.
+        assertEquals(
+            "Exceeded budget of \$0.0010: cost=\$0.0080 (estimate: cache write TTL unknown)",
+            check(estimated)?.reason,
+        )
     }
 
     @Test

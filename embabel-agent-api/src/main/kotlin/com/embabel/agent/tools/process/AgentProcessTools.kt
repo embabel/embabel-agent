@@ -130,9 +130,11 @@ class AgentProcessTools {
             val costRemaining = budget.cost - currentCost
             val tokensRemaining = budget.tokens - (usage.promptTokens ?: 0) - (usage.completionTokens ?: 0)
             val actionsRemaining = budget.actions - actionsUsed
-            val remainingCaveat =
-                if (cost.unpricedModels.isEmpty()) cost.qualifiers()
-                else " (unknown: no price for ${cost.unpricedModels.joinToString()})"
+            val remainingCaveat = when {
+                !budget.cost.isFinite() -> ""
+                cost.unpricedModels.isEmpty() -> cost.qualifiers()
+                else -> " (unknown: no price for ${cost.unpricedModels.joinToString()})"
+            }
 
             return Tool.Result.text(
                 """

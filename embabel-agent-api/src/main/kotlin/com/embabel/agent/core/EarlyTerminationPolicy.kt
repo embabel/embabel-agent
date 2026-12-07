@@ -199,7 +199,8 @@ internal data class MaxCostEarlyTerminationPolicy(
             EarlyTermination(
                 agentProcess = agentProcess,
                 error = true,
-                reason = "Exceeded budget of $${"%.4f".format(budget)}: cost=$${"%.4f".format(cost)}",
+                reason = "Exceeded budget of $${"%.4f".format(budget)}: " +
+                    "cost=$${InvocationCost(cost, agentProcess.anyCostEstimated(), unpriced.sorted()).format()}",
                 policy = this,
             )
         } else null
