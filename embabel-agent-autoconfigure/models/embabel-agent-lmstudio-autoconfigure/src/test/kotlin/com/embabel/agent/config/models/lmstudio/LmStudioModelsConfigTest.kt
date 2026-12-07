@@ -20,6 +20,7 @@ import com.embabel.agent.openai.OpenAiClientTimeouts
 import com.embabel.agent.openai.withOpenAiReasoningEffort
 import com.embabel.agent.spi.support.springai.SpringAiLlmService
 import com.embabel.common.ai.model.LlmOptions
+import com.embabel.common.ai.model.PricingModel
 import org.springframework.ai.openai.OpenAiChatOptions
 import com.embabel.common.ai.model.ConfigurableModelProviderProperties
 import com.embabel.common.ai.model.local.LocalModelDiscoveryProperties
@@ -183,6 +184,14 @@ class LmStudioModelsConfigTest {
             val embedding = catalog.embeddingNamed("nomic-embed-text")
             assertNotNull(embedding)
             assertEquals("nomic-embed-text", embedding.name)
+        }
+
+        /** Local embeddings cost nothing; without a price, a run under a set cost limit would stop. */
+        @Test
+        fun `an LM Studio embedding model is priced as free`() {
+            val embedding = servingBoth().lmStudioLocalModelCatalog().embeddingNamed("nomic-embed-text")
+
+            assertSame(PricingModel.ALL_YOU_CAN_EAT, embedding?.pricingModel)
         }
 
         /**

@@ -104,6 +104,25 @@ Allows starting from a particular state.
 * `verbosity`: The verbosity level of the agent.
 Allows fine grained control over logging prompts, LLM returns and detailed planning information
 * `control`: Control options, determining whether the agent should be terminated as a last resort. `EarlyTerminationPolicy` can based on an absolute number of actions or a maximum budget.
++
+[[reference.agent-process__unpriced-models]]
+The cost budget counts a call to a model without a pricing model as $0, so it cannot tell how much that call cost.
+What happens next depends on whether you set the cost limit:
++
+** *Default budget* (`Budget()`, $2): each unpriced LLM or embedding model is logged as a warning at most once per model per process in a live run (a process restored from a snapshot may warn once more), the cost summary and the `process_cost` and `process_budget` tools say the cost is incomplete, and the run continues. Known spend still counts against the $2, and a stop for exceeding it says the cost is incomplete.
+** *A cost limit you set* (`Budget(cost = ...)`, `withCost`, `copy(cost = ...)`, or `EarlyTerminationPolicy.hardBudgetLimit`): the process stops at the next budget check, including for calls made by child processes. This holds for any finite value, including an explicit $2.
+** `Budget(cost = Double.POSITIVE_INFINITY)` turns the cost check off, including the unpriced-model stop; the action and token limits still apply.
++
+Budget checks run between steps, so the first call to an unpriced model, and any further calls in the same step, can already incur charges before the process stops.
+To keep a run going under a limit you set, give the model a real price (for example `PricingModel.usdPer1MTokens(input, output)` or a provider's `pricing-model` metadata), or set `PricingModel.ALL_YOU_CAN_EAT` for a model that costs you nothing.
++
+`copy(budget = ...)` and `withBudget` apply the new budget's limits; a process control you set yourself is kept.
+A saved process snapshot records the budget as configured, whether its cost limit was set, which models were called without a price (including by child processes still in memory when it was saved), and which of them were already logged, so a resumed run with a cap you set still stops.
+Snapshots do not save early-termination policies, so a `hardBudgetLimit` added through the process control does not survive a restore; set the cost on the `Budget` instead.
+Snapshots also do not save the cost of earlier calls, so a process rebuilt from a snapshot counts only spend made after the restore; a process still in memory, such as a live child, keeps its spend. This predates the unpriced-model handling.
+A snapshot saved by Embabel 1.5 or earlier has no such record and restores with the default behaviour, so a run whose $1 limit you set before upgrading only warns about unpriced models until you set the limit again.
++
+When an Anthropic stream reports cache writes but not their lifetime and the model has a price, the cost is an estimate: the summary labels it, `LlmInvocation.costEstimated` is true, and the budget uses the higher of the two write prices. If the model has no price, the call is incomplete, not estimated.
 * Delays: Both operations (actions) and tools can have delays.
 This is useful to avoid rate limiting.
 * `ephemaral`: blocks Agent Process from persisting in Agent Process Repository and from spawning child processes (light-weighted agent process)
@@ -137,7 +156,6 @@ val processOptions = ProcessOptions()
 ====
 
 See <<reference.tools__tool-call-context>> for how tools receive this context.
-
 
 [graphviz, embabel_execution_context.dot, png]
 ----

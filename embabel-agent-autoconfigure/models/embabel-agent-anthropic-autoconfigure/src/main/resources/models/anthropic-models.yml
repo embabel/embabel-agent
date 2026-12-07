@@ -8,7 +8,7 @@
 # /model-deprecations.
 # Cache rates verified 2026-10-29 against /pricing: cache_read is "cache hits and
 # refreshes", cache_write is the 5-minute TTL write. 1-hour TTL writes cost 2x input;
-# override usd_per1m_cache_write_input_tokens when a deployment uses them.
+# override usd_per1m_cache_write_long_input_tokens when a model's 1-hour rate differs.
 
 native_support_defaults:
   structured_output:

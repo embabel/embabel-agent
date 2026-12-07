@@ -17,6 +17,8 @@ Each event exposes:
 - `invocation.llmMetadata` (or `embeddingMetadata`) — model name and provider
 - `invocation.usage` — token counts
 - `invocation.cost()` — computed cost for that call
+- `invocation.costKnown` — false when the model has no pricing model, so `cost()` counts the call as $0
+- `invocation.costEstimated` (LLM calls only) — true when `cost()` is an upper bound rather than exact, such as Anthropic stream cache writes whose lifetime was not reported. It is false for an unpriced call, whose $0 is not a bound.
 - `interactionId` — identifier of the originating interaction
 - `agentProcess` — the agent process that triggered the call (use `agentProcess.id` to group, `agentProcess.agent.name` to label)
 
@@ -102,3 +104,4 @@ Embabel wires both into the agent process for you.
 See <<reference.guardrails>> for how to register a `UserInputGuardRail` and how `CRITICAL` validation errors stop execution.
 
 NOTE: For a hard cap on the agent process itself (e.g. "stop this run after $1 of total spend"), see `EarlyTerminationPolicy` in <<reference.agent-process>>. Use it standalone, or alongside the Budget Guardrail as a safety net.
+A model without a price stops such a run only when you set the cost limit; under the default budget it is logged and the cost is reported as incomplete. See <<reference.agent-process__unpriced-models>>.

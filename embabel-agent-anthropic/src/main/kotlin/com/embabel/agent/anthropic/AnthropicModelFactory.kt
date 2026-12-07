@@ -296,7 +296,6 @@ open class AnthropicModelFactory @JvmOverloads constructor(
             provider = provider,
             optionsConverter = AnthropicOptionsConverter,
             knowledgeCutoffDate = knowledgeCutoffDate,
-            // Unconfigured writes use the 5-minute TTL rate, as in AnthropicModelsConfig.
             pricingModel = (pricingModel as? PerTokenPricingModel)?.withAnthropicCacheRateDefaults() ?: pricingModel,
             thinkingSupported = true,
             nativeThinkingExtractor = AnthropicNativeThinkingExtractor,

@@ -74,7 +74,7 @@ internal fun org.springframework.ai.chat.metadata.Usage.toEmbabelUsage(
         completionTokens = native.outputTokens,
         nativeUsage = nativeUsage,
         cacheReadInputTokens = native.cacheReadInputTokens.takeIf { it > 0 } ?: cacheRead,
-        cacheWriteInputTokens = (native.cacheWriteInputTokens + native.cacheWriteLongInputTokens).takeIf { it > 0 }
+        cacheWriteInputTokens = native.totalCacheWriteInputTokens.takeIf { it > 0 }
             ?: cacheWrite,
         billableUsage = native,
     )
