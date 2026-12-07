@@ -70,6 +70,7 @@ object AgenticToolSupport {
             .withId("agentic-tool-${config.toolName}")
             .withTools(config.tools)
             .withSystemPrompt(config.systemPrompt)
+            .withMaxToolIterations(config.maxIterations)
             .generateText("")
 
         // Artifacts are collected by the tool wrappers, not here

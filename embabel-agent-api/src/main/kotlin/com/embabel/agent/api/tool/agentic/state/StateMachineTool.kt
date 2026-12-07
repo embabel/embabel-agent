@@ -197,6 +197,7 @@ data class StateMachineTool<S : Enum<S>> internal constructor(
             .withId("state-machine-tool-${definition.name}")
             .withTools(allWrappedTools)
             .withSystemPrompt(systemPrompt)
+            .withMaxToolIterations(maxIterations)
             .generateText(input)
 
         return Tool.Result.text(output)

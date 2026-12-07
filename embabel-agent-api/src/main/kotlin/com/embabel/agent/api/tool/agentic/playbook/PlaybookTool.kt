@@ -209,6 +209,7 @@ data class PlaybookTool internal constructor(
             .withId("playbook-tool-${definition.name}")
             .withTools(allWrappedTools)
             .withSystemPrompt(systemPrompt)
+            .withMaxToolIterations(maxIterations)
             .generateText(input)
 
         return AgenticToolSupport.createResult(output, state.artifacts)

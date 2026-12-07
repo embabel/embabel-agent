@@ -41,6 +41,11 @@ import com.embabel.agent.spi.loop.AutoCorrectionPolicy
 import com.embabel.agent.spi.loop.LlmMessageRequest
 import com.embabel.agent.spi.loop.LlmMessageResponse
 import com.embabel.agent.spi.loop.LlmMessageSender
+import com.embabel.agent.spi.loop.MaxIterationsExceededException
+import com.embabel.agent.spi.loop.streaming.LlmInferenceStreamEvent
+import com.embabel.agent.spi.loop.streaming.LlmMessageStreamer
+import com.embabel.agent.api.tool.callback.ToolCallInspector
+import reactor.core.publisher.Flux
 import com.embabel.agent.spi.loop.NativeStructuredOutputRequest
 import com.embabel.agent.spi.loop.RequestAwareLlmMessageSender
 import com.embabel.agent.spi.loop.StructuredOutputRequest
@@ -2035,6 +2040,116 @@ class ToolLoopLlmOperationsTest {
 
     // Helper methods
 
+    /**
+     * The iteration cap comes from `embabel.agent.platform.toolloop.max-iterations` unless the
+     * interaction sets its own; the configuration docs tell users to raise the setting for retry headroom.
+     */
+    @Nested
+    inner class MaxToolIterations {
+
+        private fun operationsWithMaxIterationsSetting(
+            sender: LlmMessageSender,
+            maxIterations: Int,
+        ) = createTestableOperations(
+            messageSender = sender,
+            toolLoopFactory = ToolLoopFactory.create(
+                ToolLoopConfiguration(maxIterations = maxIterations),
+                ExecutorAsyncer(java.util.concurrent.Executors.newCachedThreadPool()),
+                AutoCorrectionPolicy(),
+            ),
+        )
+
+        private val pollTool = TestTool("poll", "Poll for completion") { Tool.Result.text("not done yet") }
+
+        @Test
+        fun `tool loop stops at the max-iterations setting when the call sets no cap`() {
+            val sender = EndlessToolCallSender("poll")
+            val operations = operationsWithMaxIterationsSetting(sender, maxIterations = 3)
+
+            val exception = assertThrows<MaxIterationsExceededException> {
+                operations.testDoTransform(
+                    messages = listOf(UserMessage("Poll until done")),
+                    interaction = createInteraction(tools = listOf(pollTool)),
+                    outputClass = String::class.java,
+                )
+            }
+
+            assertEquals(3, exception.maxIterations)
+            assertEquals(3, sender.calls)
+        }
+
+        @Test
+        fun `cap set on the interaction overrides the max-iterations setting`() {
+            val sender = EndlessToolCallSender("poll")
+            val operations = operationsWithMaxIterationsSetting(sender, maxIterations = 3)
+
+            val exception = assertThrows<MaxIterationsExceededException> {
+                operations.testDoTransform(
+                    messages = listOf(UserMessage("Poll until done")),
+                    interaction = createInteraction(tools = listOf(pollTool)).copy(maxToolIterations = 5),
+                    outputClass = String::class.java,
+                )
+            }
+
+            assertEquals(5, exception.maxIterations)
+            assertEquals(5, sender.calls)
+        }
+
+        @Test
+        fun `streaming tool loop stops at the max-iterations setting when the call sets no cap`() {
+            var inferences = 0
+            val endlessToolCallStreamer = object : LlmMessageStreamer {
+                override fun stream(
+                    messages: List<Message>,
+                    tools: List<Tool>,
+                    toolCallInspectors: List<ToolCallInspector>,
+                ): Flux<String> = Flux.empty()
+
+                override fun streamInference(
+                    messages: List<Message>,
+                    tools: List<Tool>,
+                ): Flux<LlmInferenceStreamEvent> {
+                    inferences++
+                    return Flux.just(
+                        LlmInferenceStreamEvent.Complete(
+                            AssistantMessageWithToolCalls(
+                                content = " ",
+                                toolCalls = listOf(ToolCall("call_$inferences", "poll", "{}")),
+                            )
+                        )
+                    )
+                }
+            }
+            val llmService = mockk<LlmService<*>>(relaxed = true)
+            every { llmService.createMessageStreamer(any()) } returns endlessToolCallStreamer
+            every { mockModelProvider.getLlm(any()) } returns llmService
+            val operations = TestableToolLoopLlmOperations(
+                modelProvider = mockModelProvider,
+                toolDecorator = DefaultToolDecorator(),
+                objectMapper = objectMapper,
+                messageSender = EndlessToolCallSender("poll"),
+                outputConverter = null,
+                toolLoopFactory = ToolLoopFactory.create(
+                    ToolLoopConfiguration(maxIterations = 3),
+                    ExecutorAsyncer(java.util.concurrent.Executors.newCachedThreadPool()),
+                    AutoCorrectionPolicy(),
+                ),
+            )
+
+            val stream = operations.createStreamingOperations(LlmOptions()).doTransformStream(
+                messages = listOf(UserMessage("Poll until done")),
+                interaction = createInteraction(tools = listOf(pollTool)),
+                llmRequestEvent = null,
+                agentProcess = null,
+                action = null,
+            )
+            val exception = assertThrows<MaxIterationsExceededException> { stream.blockLast() }
+
+            assertEquals(3, exception.maxIterations)
+            assertEquals(3, inferences)
+        }
+    }
+
     private fun createInteraction(
         tools: List<Tool> = emptyList(),
         llm: LlmOptions = LlmOptions(),
@@ -2254,6 +2369,28 @@ internal class TestTool(
     )
 
     override fun call(input: String): Tool.Result = onCall(input)
+}
+
+/**
+ * Answers every call with another call to [toolName], so only the iteration cap ends the loop.
+ */
+internal class EndlessToolCallSender(
+    private val toolName: String,
+) : LlmMessageSender {
+
+    var calls = 0
+        private set
+
+    override fun call(messages: List<Message>, tools: List<Tool>): LlmMessageResponse {
+        calls++
+        return LlmMessageResponse(
+            message = AssistantMessageWithToolCalls(
+                content = " ",
+                toolCalls = listOf(ToolCall("call_$calls", toolName, "{}")),
+            ),
+            textContent = "",
+        )
+    }
 }
 
 /**
