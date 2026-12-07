@@ -41,7 +41,7 @@ import java.time.Instant
  */
 class DeepSeekV4PricingTest {
 
-    @ParameterizedTest(name = "{0}")
+    @ParameterizedTest(name = "{0}: prompt={1}, completion={2}")
     @CsvSource(
         // model, prompt tokens, completion tokens, expected USD
         "${DeepSeekModels.DEEPSEEK_V4_FLASH}, 1000000, 0, 0.30",
@@ -93,8 +93,7 @@ class DeepSeekV4PricingTest {
         fun completion(model: String, promptTokens: Int, completionTokens: Int) = """
             {"id":"cmpl-test","object":"chat.completion","created":1700000000,"model":"$model",
             "usage":{"prompt_tokens":$promptTokens,"completion_tokens":$completionTokens,
-            "total_tokens":${promptTokens + completionTokens},"prompt_cache_hit_tokens":0,
-            "prompt_cache_miss_tokens":$promptTokens},
+            "total_tokens":${promptTokens + completionTokens},"prompt_tokens_details":{"cached_tokens":0}},
             "choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"OK"}}]}
         """.trimIndent()
     }
