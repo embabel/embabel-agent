@@ -15,6 +15,7 @@
  */
 package com.embabel.common.ai.converters
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.cfg.DateTimeFeature
 import tools.jackson.databind.json.JsonMapper
@@ -97,6 +98,25 @@ class JacksonOutputConverterTest {
         val priority: TicketPriority?,
     )
 
+    data class KotlinSharedNullableChildren(
+        val first: KotlinRequiredChild?,
+        val second: KotlinRequiredChild?,
+    )
+
+    data class KotlinCategory(
+        val name: String,
+        val parent: KotlinCategory?,
+    )
+
+    data class KotlinCatalog(
+        val root: KotlinCategory,
+    )
+
+    data class KotlinRenamedProperties(
+        @field:JsonProperty("full_name") val fullName: String,
+        @field:JsonProperty("nick_name") val nickName: String?,
+    )
+
     data class KotlinNullableChildParent(
         val requiredName: String,
         val optionalChild: KotlinRequiredChild?,
@@ -161,6 +181,33 @@ class JacksonOutputConverterTest {
             assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("title", "priority")
             assertThat(schema.path("properties").path("priority").path("anyOf").values().map { it.path("type").asString() })
                 .containsExactlyInAnyOrder("null", "string")
+        }
+
+        @Test
+        fun `marks properties that share a nullable Kotlin child type as required`() {
+            val converter = JacksonOutputConverter(KotlinSharedNullableChildren::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("first", "second")
+            assertThat(schema.path("properties").path("first").requiredFieldNamesOrRefResolved(schema))
+                .containsExactlyInAnyOrder("name", "note")
+        }
+
+        @Test
+        fun `normalizes a Kotlin type that refers to itself through a nullable property`() {
+            val converter = JacksonOutputConverter(KotlinCatalog::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.path("properties").path("root").requiredFieldNamesOrRefResolved(schema))
+                .containsExactlyInAnyOrder("name", "parent")
+        }
+
+        @Test
+        fun `marks renamed Kotlin non-null and nullable properties as required`() {
+            val converter = JacksonOutputConverter(KotlinRenamedProperties::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("full_name", "nick_name")
         }
 
         @Test

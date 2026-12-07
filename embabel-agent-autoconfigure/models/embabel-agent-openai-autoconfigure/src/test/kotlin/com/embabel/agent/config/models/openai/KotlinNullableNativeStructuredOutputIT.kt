@@ -42,7 +42,6 @@ import org.springframework.test.context.ActiveProfiles
 @ComponentScan(basePackages = ["com.embabel.agent"])
 class KotlinNullableNativeOutputTestConfig
 
-/** The Kotlin result class from the report that DEFAULT mode used to send down the prompt path. */
 data class NicknamedPerson(val name: String, val nickname: String?)
 
 /**
