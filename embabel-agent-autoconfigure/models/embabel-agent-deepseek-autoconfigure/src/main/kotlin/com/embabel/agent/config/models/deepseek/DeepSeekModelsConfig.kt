@@ -208,11 +208,12 @@ class DeepSeekModelsConfig @Autowired constructor(
         DeepSeekModels.DEEPSEEK_V4_FLASH,
         knowledgeCutoffDate = null,
     )
-        // https://api-docs.deepseek.com/quick_start/pricing
+        // https://api-docs.deepseek.com/quick_start/pricing bills deepseek-v4-flash at the deepseek-flash price.
+        // Peak rates; off-peak is half. A budget priced at peak never counts less than DeepSeek bills.
         .copy(
             pricingModel = PerTokenPricingModel(
-                usdPer1mInputTokens = 0.14,
-                usdPer1mOutputTokens = 0.28,
+                usdPer1mInputTokens = 0.30,
+                usdPer1mOutputTokens = 1.20,
                 usdPer1mCacheReadInputTokens = 0.006, // peak Flash rate; no time-of-day pricing
             )
         )
@@ -223,10 +224,11 @@ class DeepSeekModelsConfig @Autowired constructor(
         knowledgeCutoffDate = null,
     )
         // https://api-docs.deepseek.com/quick_start/pricing
+        // Peak rates; off-peak is half. A budget priced at peak never counts less than DeepSeek bills.
         .copy(
             pricingModel = PerTokenPricingModel(
-                usdPer1mInputTokens = 0.435,
-                usdPer1mOutputTokens = 0.87,
+                usdPer1mInputTokens = 1.32,
+                usdPer1mOutputTokens = 3.96,
                 usdPer1mCacheReadInputTokens = 0.044, // peak Pro rate; no time-of-day pricing
             )
         )
