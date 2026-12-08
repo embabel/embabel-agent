@@ -62,11 +62,12 @@ data class OpenAiClientTimeouts @JvmOverloads constructor(
             .build()
 
     /**
-     * [delegate], with the chat options it produces carrying [read], or Spring AI's per-call
-     * default when [read] is unset.
+     * [delegate], with the chat options it produces carrying [read] when it is set. When [read] is
+     * unset they keep the per-call timeout [delegate] set, or get Spring AI's per-call default when
+     * it set none.
      */
     fun optionsConverter(delegate: OptionsConverter): OptionsConverter =
-        OpenAiReadTimeoutOptionsConverter(delegate, read ?: DEFAULT_CALL_TIMEOUT)
+        OpenAiReadTimeoutOptionsConverter(delegate, read)
 
     /**
      * Chat options for [model], carrying [read] when it is set so that Spring AI's per-call
@@ -135,18 +136,20 @@ abstract class OpenAiCompatibleClientProperties : ClientTimeoutProperties() {
 }
 
 /**
- * Wraps a provider's converter so the chat options it produces carry the read timeout: the
- * configured one, or Spring AI's per-call default. Reached only through
+ * Wraps a provider's converter so the chat options it produces carry a per-call timeout: the
+ * configured [readTimeout], which replaces any the converter set; without one, the converter's
+ * own; and without either, Spring AI's per-call default. Reached only through
  * [OpenAiClientTimeouts.optionsConverter]. A data class so that two wrappers of equal converters
  * compare equal, as [OpenAiReasoningEffortOptionsConverter] does.
  *
  * Options that are not [OpenAiChatOptions] have nowhere to carry the timeout, so they pass through
- * unchanged and the client-level timeout alone applies. That is logged once per converter, since
- * the configured value then bounds each attempt only through the client.
+ * unchanged and the client-level timeout alone applies. With a configured [readTimeout] that is
+ * logged once per converter, since the configured value then bounds each attempt only through the
+ * client.
  */
 internal data class OpenAiReadTimeoutOptionsConverter(
     private val delegate: OptionsConverter,
-    private val readTimeout: Duration,
+    private val readTimeout: Duration?,
 ) : OptionsConverter {
 
     private val warnedUnsupportedOptions = AtomicBoolean()
@@ -154,9 +157,10 @@ internal data class OpenAiReadTimeoutOptionsConverter(
     override fun convertOptions(options: LlmOptions, model: String): ChatOptions {
         val converted = delegate.convertOptions(options, model)
         if (converted is OpenAiChatOptions) {
-            return converted.mutate().timeout(readTimeout).build()
+            val timeout = readTimeout ?: converted.timeout ?: OpenAiClientTimeouts.DEFAULT_CALL_TIMEOUT
+            return converted.mutate().timeout(timeout).build()
         }
-        if (warnedUnsupportedOptions.compareAndSet(false, true)) {
+        if (readTimeout != null && warnedUnsupportedOptions.compareAndSet(false, true)) {
             logger.warn(
                 "{} produced {} for model {}, which cannot carry a per-call timeout; only the client timeout of {} applies",
                 delegate::class.java.simpleName,
