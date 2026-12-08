@@ -812,7 +812,7 @@ class ConfigurableModelProvider @JvmOverloads constructor(
     private fun warnOnDuplicateLlmNames() {
         llms.groupBy { it.name }.filterValues { it.size > 1 }.forEach { (name, services) ->
             logger.warn(
-                "LLM '{}' is registered {} times: {}. Lookups by name use only the first listed.{} Remove the registration you do not mean to use, or give it another name.",
+                "LLM '{}' is registered {} times: {}. Lookups by name use only the first listed.{} Remove the registration you do not mean to use.",
                 name, services.size,
                 services.joinToString { "${it.provider} (${if (it.pricingModel == null) "unpriced" else "priced"})" },
                 if (services.first().pricingModel == null && services.any { it.pricingModel != null })

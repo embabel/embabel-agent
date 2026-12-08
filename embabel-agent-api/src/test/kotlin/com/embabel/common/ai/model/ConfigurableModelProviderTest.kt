@@ -528,6 +528,15 @@ class ConfigurableModelProviderTest {
         }
 
         @Test
+        fun `two unpriced registrations of one name are reported without a pricing remark`() {
+            boot(userLuna, SpringAiLlmService(OpenAiModels.GPT_6_LUNA, OpenAiModels.PROVIDER, mockk<ChatModel>()))
+
+            val warning = warnings().single()
+            assertContains(warning, "'gpt-6-luna' is registered 2 times")
+            assertFalse(warning.contains("reported cost is incomplete"), warning)
+        }
+
+        @Test
         fun `distinct names are not reported`() {
             boot(catalogLuna, SpringAiLlmService(DEFAULT_MODEL, OpenAiModels.PROVIDER, mockk<ChatModel>()))
 
