@@ -23,7 +23,6 @@ import com.embabel.agent.core.ProcessBilling
 import com.embabel.agent.core.Usage
 import com.embabel.common.ai.model.EmbeddingServiceMetadata
 import com.embabel.common.ai.model.LlmMetadata
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import javax.annotation.concurrent.ThreadSafe
@@ -43,9 +42,29 @@ class InvocationCostCollector(
 
     private val _embeddingInvocations: CopyOnWriteArrayList<EmbeddingInvocation> = CopyOnWriteArrayList()
 
-    private val _warnedModels: MutableSet<String> = ConcurrentHashMap.newKeySet()
-
     private val ownState: AtomicReference<OwnState> = AtomicReference(OwnState.EMPTY)
+
+    private val warnedBridge: MutableSet<String> = object : AbstractMutableSet<String>() {
+        override val size: Int
+            get() = ownState.get().warnedModels.size
+
+        override fun add(element: String): Boolean = markModelWarned(element)
+
+        override fun contains(element: String): Boolean = element in ownState.get().warnedModels
+
+        override fun iterator(): MutableIterator<String> {
+            val snapshot = ownState.get().warnedModels.iterator()
+            return object : MutableIterator<String> {
+                private var last: String? = null
+                override fun hasNext(): Boolean = snapshot.hasNext()
+                override fun next(): String = snapshot.next().also { last = it }
+                override fun remove() {
+                    val target = checkNotNull(last) { "next() has not been called" }
+                    ownState.updateAndGet { it.copy(warnedModels = it.warnedModels - target) }
+                }
+            }
+        }
+    }
 
     override val llmInvocations: List<LlmInvocation>
         get() = _llmInvocations.toList()
@@ -71,7 +90,7 @@ class InvocationCostCollector(
     override fun ownTotals(): BillingTotals = ownState.get().toBillingTotals()
 
     override fun totals(): BillingTotals =
-        walkSubtree(HashSet(), BillingTotals.ZERO, BillingTotals::plus, { it.toBillingTotals() }, ProcessBilling::totals)
+        walkSubtree(BillingTotals.ZERO, BillingTotals::plus, { it.toBillingTotals() }, ProcessBilling::totals)
 
     override fun ownCost(): Double = ownState.get().llmCost
 
@@ -81,14 +100,13 @@ class InvocationCostCollector(
         ownState.get().llmModelsByName.values.sortedBy { it.name }
 
     override fun cost(): Double =
-        walkSubtree(HashSet(), 0.0, Double::plus, { it.llmCost }, ProcessBilling::cost)
+        walkSubtree(0.0, Double::plus, { it.llmCost }, ProcessBilling::cost)
 
     override fun usage(): Usage =
-        walkSubtree(HashSet(), Usage(0, 0, null), Usage::plus, { it.llmUsage }, ProcessBilling::usage)
+        walkSubtree(Usage(0, 0, null), Usage::plus, { it.llmUsage }, ProcessBilling::usage)
 
     override fun modelsUsed(): List<LlmMetadata> =
         walkSubtree(
-            HashSet(),
             emptyMap(),
             ::mergeFirst,
             { it.llmModelsByName },
@@ -96,12 +114,11 @@ class InvocationCostCollector(
         ).values.sortedBy { it.name }
 
     override fun embeddingCost(): Double =
-        walkSubtree(HashSet(), 0.0, Double::plus, { it.embeddingCost }, ProcessBilling::embeddingCost)
+        walkSubtree(0.0, Double::plus, { it.embeddingCost }, ProcessBilling::embeddingCost)
 
     override fun embeddingUsage(): Usage =
         Usage(
             walkSubtree(
-                HashSet(),
                 0,
                 Int::plus,
                 { it.embeddingPromptTokens },
@@ -113,7 +130,6 @@ class InvocationCostCollector(
 
     override fun embeddingModelsUsed(): List<EmbeddingServiceMetadata> =
         walkSubtree(
-            HashSet(),
             emptyMap(),
             ::mergeFirst,
             { it.embeddingModelsByName },
@@ -121,14 +137,13 @@ class InvocationCostCollector(
         ).values.sortedBy { it.name }
 
     override fun llmInvocationCount(): Int =
-        walkSubtree(HashSet(), 0, Int::plus, { it.llmInvocationCount }, ProcessBilling::llmInvocationCount)
+        walkSubtree(0, Int::plus, { it.llmInvocationCount }, ProcessBilling::llmInvocationCount)
 
     override fun embeddingInvocationCount(): Int =
-        walkSubtree(HashSet(), 0, Int::plus, { it.embeddingInvocationCount }, ProcessBilling::embeddingInvocationCount)
+        walkSubtree(0, Int::plus, { it.embeddingInvocationCount }, ProcessBilling::embeddingInvocationCount)
 
     override fun anyCostEstimated(): Boolean =
         walkSubtree(
-            HashSet(),
             false,
             Boolean::or,
             { it.costEstimated },
@@ -137,11 +152,10 @@ class InvocationCostCollector(
         )
 
     override fun unpricedLlmModels(): Set<String> =
-        walkSubtree(HashSet(), emptySet(), Set<String>::plus, { it.unpricedLlmModels }, ProcessBilling::unpricedLlmModels)
+        walkSubtree(emptySet(), Set<String>::plus, { it.unpricedLlmModels }, ProcessBilling::unpricedLlmModels)
 
     override fun unpricedEmbeddingModels(): Set<String> =
         walkSubtree(
-            HashSet(),
             emptySet(),
             Set<String>::plus,
             { it.unpricedEmbeddingModels },
@@ -150,7 +164,6 @@ class InvocationCostCollector(
 
     override fun unpricedModels(): Set<String> =
         walkSubtree(
-            HashSet(),
             emptySet(),
             Set<String>::plus,
             { it.unpricedLlmModels + it.unpricedEmbeddingModels },
@@ -158,9 +171,17 @@ class InvocationCostCollector(
         )
 
     override val warnedModels: Set<String>
-        get() = _warnedModels.toSet()
+        get() = ownState.get().warnedModels
 
-    override fun markModelWarned(modelName: String): Boolean = _warnedModels.add(modelName)
+    override fun markModelWarned(modelName: String): Boolean {
+        while (true) {
+            val current = ownState.get()
+            if (modelName in current.warnedModels) return false
+            if (ownState.compareAndSet(current, current.copy(warnedModels = current.warnedModels + modelName))) {
+                return true
+            }
+        }
+    }
 
     override fun state(): BillingState {
         val current = ownState.get()
@@ -171,7 +192,7 @@ class InvocationCostCollector(
             costEstimated = current.costEstimated,
             unpricedLlmModels = current.unpricedLlmModels,
             unpricedEmbeddingModels = current.unpricedEmbeddingModels,
-            warnedModels = _warnedModels.toSet(),
+            warnedModels = current.warnedModels,
         )
     }
 
@@ -181,11 +202,8 @@ class InvocationCostCollector(
                 "Cannot restore billing state after invocations have been recorded " +
                     "(llm=${current.llmInvocationCount}, embedding=${current.embeddingInvocationCount})"
             }
-            current.copy(restored = state)
+            current.copy(restored = state, warnedModels = state.warnedModels)
         }
-        // Retain before adding so models already in state.warnedModels are never transiently absent.
-        _warnedModels.retainAll(state.warnedModels)
-        _warnedModels.addAll(state.warnedModels)
     }
 
     internal fun ownUnpricedLlmModels(): Set<String> = ownState.get().unpricedLlmModels
@@ -197,45 +215,76 @@ class InvocationCostCollector(
         return current.unpricedLlmModels + current.unpricedEmbeddingModels
     }
 
-    internal fun warnedModelSet(): MutableSet<String> = _warnedModels
+    internal fun warnedModelSet(): MutableSet<String> = warnedBridge
 
     internal fun restoreUnpriced(
         llmModels: Set<String>,
         embeddingModels: Set<String>,
         warned: Set<String>,
     ) {
-        ownState.updateAndGet {
-            it.copy(
-                restored = it.restored.copy(
+        ownState.updateAndGet { current ->
+            current.copy(
+                restored = current.restored.copy(
                     unpricedLlmModels = llmModels,
                     unpricedEmbeddingModels = embeddingModels,
                 ),
+                warnedModels = current.warnedModels + warned,
             )
         }
-        _warnedModels.addAll(warned)
     }
 
     private fun <T> walkSubtree(
-        visited: MutableSet<ProcessBilling>,
         identity: T,
         combine: (T, T) -> T,
         own: (OwnState) -> T,
         foreign: (ProcessBilling) -> T,
         shortCircuit: (T) -> Boolean = { false },
     ): T {
-        if (!visited.add(this)) return identity
-        var acc = own(ownState.get())
-        if (shortCircuit(acc)) return acc
-        for (child in children()) {
-            val childValue = when (child) {
-                is InvocationCostCollector ->
-                    child.walkSubtree(visited, identity, combine, own, foreign, shortCircuit)
-                else -> if (visited.add(child)) foreign(child) else identity
+        val existing = activePath.get()
+        val ownsPath = existing == null
+        val path = existing ?: HashSet<ProcessBilling>().also { activePath.set(it) }
+        return try {
+            walkSubtree(path, identity, combine, own, foreign, shortCircuit)
+        } finally {
+            if (ownsPath) {
+                activePath.remove()
             }
-            acc = combine(acc, childValue)
-            if (shortCircuit(acc)) return acc
         }
-        return acc
+    }
+
+    private fun <T> walkSubtree(
+        path: MutableSet<ProcessBilling>,
+        identity: T,
+        combine: (T, T) -> T,
+        own: (OwnState) -> T,
+        foreign: (ProcessBilling) -> T,
+        shortCircuit: (T) -> Boolean = { false },
+    ): T {
+        if (!path.add(this)) return identity
+        return try {
+            var acc = own(ownState.get())
+            if (shortCircuit(acc)) return acc
+            for (child in children()) {
+                val childValue = when (child) {
+                    is InvocationCostCollector ->
+                        child.walkSubtree(path, identity, combine, own, foreign, shortCircuit)
+                    else -> if (path.add(child)) {
+                        try {
+                            foreign(child)
+                        } finally {
+                            path.remove(child)
+                        }
+                    } else {
+                        identity
+                    }
+                }
+                acc = combine(acc, childValue)
+                if (shortCircuit(acc)) return acc
+            }
+            acc
+        } finally {
+            path.remove(this)
+        }
     }
 
     private fun <V> mergeFirst(
@@ -260,6 +309,12 @@ class InvocationCostCollector(
         }
     }
 
+    private companion object {
+        // Active recursion path on the current thread, shared across AgentProcessBillingView callbacks
+        // so cycles containing custom subclasses terminate without blocking sequential view calls.
+        val activePath: ThreadLocal<MutableSet<ProcessBilling>?> = ThreadLocal()
+    }
+
     private data class OwnState(
         val recordedLlmCost: Double = 0.0,
         val recordedEmbeddingCost: Double = 0.0,
@@ -273,6 +328,7 @@ class InvocationCostCollector(
         val llmModelsByName: Map<String, LlmMetadata> = emptyMap(),
         val embeddingModelsByName: Map<String, EmbeddingServiceMetadata> = emptyMap(),
         val restored: BillingState = BillingState.EMPTY,
+        val warnedModels: Set<String> = emptySet(),
     ) {
         val llmCost: Double get() = restored.llmCost + recordedLlmCost
         val embeddingCost: Double get() = restored.embeddingCost + recordedEmbeddingCost
