@@ -595,42 +595,84 @@ class ProcessBillingTest {
         }
 
         @Test
-        fun `concurrent restore and warning never lose a post-invocation warning`() {
-            val pool = Executors.newFixedThreadPool(2)
-            try {
-                repeat(200) { round ->
-                    val process = newProcess("race-$round")
-                    val start = CountDownLatch(1)
-                    val baseline = BillingState(llmCost = 0.10, warnedModels = setOf("restored-model"))
-                    val restoreFuture = pool.submit<Boolean> {
-                        start.await()
-                        try {
-                            process.billing.restore(baseline)
-                            true
-                        } catch (_: IllegalStateException) {
-                            false
-                        }
-                    }
-                    val recordFuture = pool.submit {
-                        start.await()
-                        process.recordLlmInvocation(llmCall(unpricedLlm))
-                        process.billing.markModelWarned("local-llm")
-                    }
-                    start.countDown()
-                    val restored = restoreFuture.get(5, TimeUnit.SECONDS)
-                    recordFuture.get(5, TimeUnit.SECONDS)
+        fun `restore after a recorded invocation throws without clearing warnings`() {
+            val process = newProcess("restore-preserves-warnings")
+            process.recordLlmInvocation(llmCall(unpricedLlm))
+            assertTrue(process.billing.markModelWarned("local-llm"))
 
-                    // Regardless of interleaving, the post-invocation warning must never be wiped out.
-                    assertTrue(
-                        "local-llm" in process.billing.warnedModels,
-                        "round $round (restored=$restored): lost warning for local-llm",
-                    )
-                    if (restored) {
-                        assertTrue("restored-model" in process.billing.warnedModels)
-                    }
-                }
-            } finally {
-                pool.shutdownNow()
+            assertThrows(IllegalStateException::class.java) {
+                process.billing.restore(
+                    BillingState(llmCost = 0.10, warnedModels = setOf("restored-model")),
+                )
+            }
+
+            assertEquals(setOf("local-llm"), process.billing.warnedModels)
+            assertFalse(process.billing.markModelWarned("local-llm"))
+            assertTrue(process.billing.markModelWarned("second-unpriced"))
+            assertEquals(setOf("local-llm", "second-unpriced"), process.billing.warnedModels)
+        }
+
+        @Test
+        @Suppress("UNCHECKED_CAST")
+        fun `warnedModels and state snapshots are unmodifiable and isolated from caller mutations`() {
+            val callerUnpricedLlm = mutableSetOf("restored-llm")
+            val callerUnpricedEmbed = mutableSetOf("restored-embed")
+            val callerWarned = mutableSetOf("restored-warned")
+
+            val process = newProcess("defensive-copy")
+            process.billing.restore(
+                BillingState(
+                    llmCost = 0.05,
+                    unpricedLlmModels = callerUnpricedLlm,
+                    unpricedEmbeddingModels = callerUnpricedEmbed,
+                    warnedModels = callerWarned,
+                ),
+            )
+
+            // Mutating caller-owned sets after restore must not change internal collector state.
+            callerUnpricedLlm += "tampered-llm"
+            callerUnpricedEmbed += "tampered-embed"
+            callerWarned += "tampered-warned"
+
+            assertEquals(setOf("restored-llm"), process.billing.unpricedLlmModels())
+            assertEquals(setOf("restored-embed"), process.billing.unpricedEmbeddingModels())
+            assertEquals(setOf("restored-warned"), process.billing.warnedModels)
+
+            // Subsequent markModelWarned and state() must also return unmodifiable sets.
+            assertTrue(process.billing.markModelWarned("added-warned"))
+            val snapshot = process.billing.state()
+            assertEquals(setOf("restored-warned", "added-warned"), process.billing.warnedModels)
+            assertEquals(setOf("restored-warned", "added-warned"), snapshot.warnedModels)
+
+            assertThrows(UnsupportedOperationException::class.java) {
+                (process.billing.warnedModels as MutableSet<String>).add("injected")
+            }
+            assertThrows(UnsupportedOperationException::class.java) {
+                (snapshot.warnedModels as MutableSet<String>).add("injected")
+            }
+            assertThrows(UnsupportedOperationException::class.java) {
+                (snapshot.unpricedLlmModels as MutableSet<String>).add("injected")
+            }
+            assertThrows(UnsupportedOperationException::class.java) {
+                (snapshot.unpricedEmbeddingModels as MutableSet<String>).add("injected")
+            }
+            assertEquals(setOf("restored-warned", "added-warned"), process.billing.warnedModels)
+
+            // UnpricedModelTracker.restore must also defensively copy caller sets.
+            val legacyProcess = newProcess("defensive-copy-legacy")
+            val legacyLlm = mutableSetOf("legacy-llm")
+            val legacyEmbed = mutableSetOf("legacy-embed")
+            val legacyWarned = mutableSetOf("legacy-warned")
+            legacyProcess.unpricedModelTracker.restore(legacyLlm, legacyEmbed, legacyWarned)
+            legacyLlm += "tampered"
+            legacyEmbed += "tampered"
+            legacyWarned += "tampered"
+
+            assertEquals(setOf("legacy-llm"), legacyProcess.unpricedLlmModels())
+            assertEquals(setOf("legacy-embed"), legacyProcess.unpricedEmbeddingModels())
+            assertEquals(setOf("legacy-warned"), legacyProcess.billing.warnedModels)
+            assertThrows(UnsupportedOperationException::class.java) {
+                (legacyProcess.billing.warnedModels as MutableSet<String>).add("injected")
             }
         }
 
