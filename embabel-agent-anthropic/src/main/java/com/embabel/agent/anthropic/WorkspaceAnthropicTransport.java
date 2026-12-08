@@ -16,32 +16,52 @@
 package com.embabel.agent.anthropic;
 
 import com.anthropic.backends.Backend;
+import com.anthropic.client.okhttp.OkHttpClient;
+import com.anthropic.core.RequestOptions;
 import com.anthropic.core.Timeout;
 import com.anthropic.core.http.HttpClient;
+import com.anthropic.core.http.HttpRequest;
+import com.anthropic.core.http.HttpResponse;
 
-import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
 
-final class WorkspaceAnthropicTransport {
+/**
+ * The SDK's own OkHttp transport, with redirects turned off for every call so that workspace
+ * credentials are never sent to the endpoint a redirect names. The SDK applies the request
+ * options' {@code followRedirects} to each call it makes, sync and async, and keeps its
+ * own defaults for retries, HTTP/2 pings, timeouts and the per-host request limit.
+ */
+final class WorkspaceAnthropicTransport implements HttpClient {
 
-    private WorkspaceAnthropicTransport() {
+    private final HttpClient delegate;
+
+    private WorkspaceAnthropicTransport(HttpClient delegate) {
+        this.delegate = delegate;
     }
 
     static HttpClient create(Backend backend, Timeout timeout) {
-        var client = new okhttp3.OkHttpClient.Builder()
-                .followRedirects(false)
-                .followSslRedirects(false)
-                // Match the SDK transport's defaults for retries, HTTP/2 pings and timeouts.
-                .retryOnConnectionFailure(false)
-                .pingInterval(Duration.ofMinutes(1))
-                .connectTimeout(timeout.connect())
-                .readTimeout(timeout.read())
-                .writeTimeout(timeout.write())
-                .callTimeout(timeout.request())
-                .build();
-        client.dispatcher().setMaxRequestsPerHost(client.dispatcher().getMaxRequests());
+        return new WorkspaceAnthropicTransport(OkHttpClient.builder()
+                .backend(backend)
+                .timeout(timeout)
+                .build());
+    }
 
-        // Java can call the SDK's Kotlin-internal constructor. Keep the SDK's request,
-        // streaming response and cancellation handling around the configured OkHttp client.
-        return new com.anthropic.client.okhttp.OkHttpClient(client, backend);
+    @Override
+    public HttpResponse execute(HttpRequest request, RequestOptions requestOptions) {
+        return delegate.execute(request, withoutRedirects(requestOptions));
+    }
+
+    @Override
+    public CompletableFuture<HttpResponse> executeAsync(HttpRequest request, RequestOptions requestOptions) {
+        return delegate.executeAsync(request, withoutRedirects(requestOptions));
+    }
+
+    @Override
+    public void close() {
+        delegate.close();
+    }
+
+    private static RequestOptions withoutRedirects(RequestOptions requestOptions) {
+        return requestOptions.toBuilder().followRedirects(false).build();
     }
 }

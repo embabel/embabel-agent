@@ -185,8 +185,11 @@ open class AnthropicModelFactory @JvmOverloads constructor(
         val backend = AnthropicBackend.builder().apiKey(apiKey)
         if (!baseUrl.isNullOrBlank()) backend.baseUrl(baseUrl)
         val configuredBackend = backend.build()
+        // Requests take their URL from the client options, so copy the backend's, as the SDK's own
+        // client builder does: without it they go to the production URL whatever baseUrl is set.
         val options = ClientOptions.builder()
             .timeout(READ_TIMEOUT)
+            .baseUrl(configuredBackend.baseUrl())
             .putHeader(WORKSPACE_ID_HEADER, id)
         val transport = WorkspaceAnthropicTransport.create(configuredBackend, options.timeout())
         configuredBackend.applyCredentials(transport, options)
