@@ -23,6 +23,7 @@ import com.embabel.agent.core.ProcessBilling
 import com.embabel.agent.core.Usage
 import com.embabel.common.ai.model.EmbeddingServiceMetadata
 import com.embabel.common.ai.model.LlmMetadata
+import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import javax.annotation.concurrent.ThreadSafe
@@ -60,7 +61,7 @@ class InvocationCostCollector(
                 override fun next(): String = snapshot.next().also { last = it }
                 override fun remove() {
                     val target = checkNotNull(last) { "next() has not been called" }
-                    ownState.updateAndGet { it.copy(warnedModels = it.warnedModels - target) }
+                    ownState.updateAndGet { it.copy(warnedModels = immutableCopy(it.warnedModels - target)) }
                 }
             }
         }
@@ -177,7 +178,8 @@ class InvocationCostCollector(
         while (true) {
             val current = ownState.get()
             if (modelName in current.warnedModels) return false
-            if (ownState.compareAndSet(current, current.copy(warnedModels = current.warnedModels + modelName))) {
+            val updated = immutableCopy(current.warnedModels + modelName)
+            if (ownState.compareAndSet(current, current.copy(warnedModels = updated))) {
                 return true
             }
         }
@@ -197,12 +199,17 @@ class InvocationCostCollector(
     }
 
     override fun restore(state: BillingState) {
+        val defensiveState = state.copy(
+            unpricedLlmModels = immutableCopy(state.unpricedLlmModels),
+            unpricedEmbeddingModels = immutableCopy(state.unpricedEmbeddingModels),
+            warnedModels = immutableCopy(state.warnedModels),
+        )
         ownState.updateAndGet { current ->
             check(current.llmInvocationCount == 0 && current.embeddingInvocationCount == 0) {
                 "Cannot restore billing state after invocations have been recorded " +
                     "(llm=${current.llmInvocationCount}, embedding=${current.embeddingInvocationCount})"
             }
-            current.copy(restored = state, warnedModels = state.warnedModels)
+            current.copy(restored = defensiveState, warnedModels = defensiveState.warnedModels)
         }
     }
 
@@ -212,7 +219,7 @@ class InvocationCostCollector(
 
     internal fun ownUnpricedModels(): Set<String> {
         val current = ownState.get()
-        return current.unpricedLlmModels + current.unpricedEmbeddingModels
+        return combineUnmodifiable(current.unpricedLlmModels, current.unpricedEmbeddingModels)
     }
 
     internal fun warnedModelSet(): MutableSet<String> = warnedBridge
@@ -222,13 +229,16 @@ class InvocationCostCollector(
         embeddingModels: Set<String>,
         warned: Set<String>,
     ) {
+        val copiedLlm = immutableCopy(llmModels)
+        val copiedEmbedding = immutableCopy(embeddingModels)
+        val copiedWarned = immutableCopy(warned)
         ownState.updateAndGet { current ->
             current.copy(
                 restored = current.restored.copy(
-                    unpricedLlmModels = llmModels,
-                    unpricedEmbeddingModels = embeddingModels,
+                    unpricedLlmModels = copiedLlm,
+                    unpricedEmbeddingModels = copiedEmbedding,
                 ),
-                warnedModels = current.warnedModels + warned,
+                warnedModels = combineUnmodifiable(current.warnedModels, copiedWarned),
             )
         }
     }
@@ -313,6 +323,18 @@ class InvocationCostCollector(
         // Active recursion path on the current thread, shared across AgentProcessBillingView callbacks
         // so cycles containing custom subclasses terminate without blocking sequential view calls.
         val activePath: ThreadLocal<MutableSet<ProcessBilling>?> = ThreadLocal()
+
+        fun immutableCopy(models: Set<String>): Set<String> =
+            if (models.isEmpty()) emptySet() else Collections.unmodifiableSet(LinkedHashSet(models))
+
+        fun combineUnmodifiable(
+            first: Set<String>,
+            second: Set<String>,
+        ): Set<String> = when {
+            first.isEmpty() -> second
+            second.isEmpty() -> first
+            else -> immutableCopy(first + second)
+        }
     }
 
     private data class OwnState(
@@ -333,8 +355,10 @@ class InvocationCostCollector(
         val llmCost: Double get() = restored.llmCost + recordedLlmCost
         val embeddingCost: Double get() = restored.embeddingCost + recordedEmbeddingCost
         val costEstimated: Boolean get() = restored.costEstimated || recordedCostEstimated
-        val unpricedLlmModels: Set<String> get() = restored.unpricedLlmModels + recordedUnpricedLlmModels
-        val unpricedEmbeddingModels: Set<String> get() = restored.unpricedEmbeddingModels + recordedUnpricedEmbeddingModels
+        val unpricedLlmModels: Set<String>
+            get() = combineUnmodifiable(restored.unpricedLlmModels, recordedUnpricedLlmModels)
+        val unpricedEmbeddingModels: Set<String>
+            get() = combineUnmodifiable(restored.unpricedEmbeddingModels, recordedUnpricedEmbeddingModels)
         val embeddingUsage: Usage get() = Usage(embeddingPromptTokens, null, null)
 
         fun toBillingTotals(): BillingTotals = BillingTotals(
@@ -360,7 +384,7 @@ class InvocationCostCollector(
             llmInvocationCount = llmInvocationCount + 1,
             recordedCostEstimated = recordedCostEstimated || estimated,
             recordedUnpricedLlmModels = if (unpricedModel != null && unpricedModel !in recordedUnpricedLlmModels) {
-                recordedUnpricedLlmModels + unpricedModel
+                immutableCopy(recordedUnpricedLlmModels + unpricedModel)
             } else {
                 recordedUnpricedLlmModels
             },
@@ -380,7 +404,7 @@ class InvocationCostCollector(
             embeddingPromptTokens = embeddingPromptTokens + (invocation.usage.promptTokens ?: 0),
             embeddingInvocationCount = embeddingInvocationCount + 1,
             recordedUnpricedEmbeddingModels = if (unpricedModel != null && unpricedModel !in recordedUnpricedEmbeddingModels) {
-                recordedUnpricedEmbeddingModels + unpricedModel
+                immutableCopy(recordedUnpricedEmbeddingModels + unpricedModel)
             } else {
                 recordedUnpricedEmbeddingModels
             },
