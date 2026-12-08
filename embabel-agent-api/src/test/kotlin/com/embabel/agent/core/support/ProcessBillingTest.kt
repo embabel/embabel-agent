@@ -399,6 +399,32 @@ class ProcessBillingTest {
             assertEquals(0.006, a.cost(), 1e-12)
             assertEquals(2, a.llmInvocationCount())
         }
+
+        @Test
+        fun `parent cycle containing a SimpleAgentProcess subclass terminates safely`() {
+            val a = newProcess("sub-cycle-a", parentId = "sub-cycle-b")
+            val b = object : SimpleAgentProcess(
+                id = "sub-cycle-b",
+                parentId = "sub-cycle-a",
+                agent = SimpleTestAgent,
+                processOptions = ProcessOptions(),
+                blackboard = InMemoryBlackboard(),
+                platformServices = platformServices,
+                plannerFactory = DefaultPlannerFactory,
+            ) {}
+            countingRepository.save(b)
+            a.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+            b.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 2_000, completionTokens = 0))
+            b.recordEmbeddingInvocation(embeddingCall(pricedEmbedding, promptTokens = 1_000_000))
+
+            val totals = a.billing.totals()
+            assertEquals(0.006, totals.llmCost, 1e-12)
+            assertEquals(0.02, totals.embeddingCost, 1e-12)
+            assertEquals(2, totals.llmInvocationCount)
+            assertEquals(1, totals.embeddingInvocationCount)
+            assertEquals(0.006, a.cost(), 1e-12)
+            assertEquals(0.02, a.embeddingCost(), 1e-12)
+        }
     }
 
     @Nested
@@ -566,6 +592,46 @@ class ProcessBillingTest {
                 withEmbedding.billing.restore(withEmbedding.billing.state())
             }
             assertEquals(0.02, withEmbedding.embeddingCost(), 1e-12)
+        }
+
+        @Test
+        fun `concurrent restore and warning never lose a post-invocation warning`() {
+            val pool = Executors.newFixedThreadPool(2)
+            try {
+                repeat(200) { round ->
+                    val process = newProcess("race-$round")
+                    val start = CountDownLatch(1)
+                    val baseline = BillingState(llmCost = 0.10, warnedModels = setOf("restored-model"))
+                    val restoreFuture = pool.submit<Boolean> {
+                        start.await()
+                        try {
+                            process.billing.restore(baseline)
+                            true
+                        } catch (_: IllegalStateException) {
+                            false
+                        }
+                    }
+                    val recordFuture = pool.submit {
+                        start.await()
+                        process.recordLlmInvocation(llmCall(unpricedLlm))
+                        process.billing.markModelWarned("local-llm")
+                    }
+                    start.countDown()
+                    val restored = restoreFuture.get(5, TimeUnit.SECONDS)
+                    recordFuture.get(5, TimeUnit.SECONDS)
+
+                    // Regardless of interleaving, the post-invocation warning must never be wiped out.
+                    assertTrue(
+                        "local-llm" in process.billing.warnedModels,
+                        "round $round (restored=$restored): lost warning for local-llm",
+                    )
+                    if (restored) {
+                        assertTrue("restored-model" in process.billing.warnedModels)
+                    }
+                }
+            } finally {
+                pool.shutdownNow()
+            }
         }
 
         @Test
