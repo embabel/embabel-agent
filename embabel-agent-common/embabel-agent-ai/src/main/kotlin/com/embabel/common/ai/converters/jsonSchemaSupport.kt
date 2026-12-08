@@ -119,7 +119,8 @@ fun JsonNode.normalizeRequiredFields(type: java.lang.reflect.Type, objectMapper:
  *
  * Traversal is conservative and order-aware:
  * - local `$ref` targets are resolved first, so referenced object definitions are normalized in place
- * - each non-null `anyOf` branch is walked, as a nullable `$ref` or enum is wrapped in one
+ * - an `anyOf` with one non-null branch is walked through, as a nullable `$ref` or enum is wrapped in one;
+ *   one with several non-null branches holds polymorphic subtypes and is left as generated
  * - each node is normalized once, so a type that refers to itself through `$ref` cannot loop
  * - object nodes are then matched against the runtime type's property metadata
  * - array `items` and object `additionalProperties` are traversed recursively when they contain object schemas
@@ -144,7 +145,10 @@ private fun normalizeRequiredFields(
     }
 
     objectNode.get("anyOf")?.takeIf { it.isArray }?.let { branches ->
-        branches.filter { it.schemaType() != "null" }.forEach { branch ->
+        // Only a nullable wrapper's single branch has javaType's properties. Several non-null
+        // branches are polymorphic subtypes; walking them with the base type would drop
+        // subtype-only required fields, so they keep the generator's own required lists.
+        branches.filter { it.schemaType() != "null" }.singleOrNull()?.let { branch ->
             normalizeRequiredFields(branch, javaType, objectMapper, rootSchemaNode, visited)
         }
         return

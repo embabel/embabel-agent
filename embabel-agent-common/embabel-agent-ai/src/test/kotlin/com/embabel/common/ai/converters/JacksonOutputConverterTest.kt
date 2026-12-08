@@ -16,6 +16,8 @@
 package com.embabel.common.ai.converters
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.annotation.JsonSubTypes
+import com.fasterxml.jackson.annotation.JsonTypeInfo
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.cfg.DateTimeFeature
 import tools.jackson.databind.json.JsonMapper
@@ -122,6 +124,22 @@ class JacksonOutputConverterTest {
         val optionalChild: KotlinRequiredChild?,
     )
 
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+    @JsonSubTypes(
+        JsonSubTypes.Type(value = Circle::class, name = "circle"),
+        JsonSubTypes.Type(value = Square::class, name = "square"),
+    )
+    sealed interface Shape
+
+    data class Circle(@field:JsonProperty(required = true) val radius: Double) : Shape
+
+    data class Square(@field:JsonProperty(required = true) val side: Double) : Shape
+
+    data class Drawing(
+        val title: String,
+        val shape: Shape,
+    )
+
     @Nested
     inner class SchemaNormalizationTests {
 
@@ -208,6 +226,15 @@ class JacksonOutputConverterTest {
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
             assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("full_name", "nick_name")
+        }
+
+        @Test
+        fun `keeps subtype-only required fields of a polymorphic property`() {
+            val converter = JacksonOutputConverter(Drawing::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNamesOfObjectsDeclaring("radius")).singleElement().matches { "radius" in it }
+            assertThat(schema.requiredFieldNamesOfObjectsDeclaring("side")).singleElement().matches { "side" in it }
         }
 
         @Test
@@ -1005,4 +1032,16 @@ private fun tools.jackson.databind.JsonNode.requiredFieldNamesOrRefResolved(
     }
 
     return requiredFieldNames()
+}
+
+private fun tools.jackson.databind.JsonNode.requiredFieldNamesOfObjectsDeclaring(propertyName: String): List<Set<String>> {
+    val found = mutableListOf<Set<String>>()
+    fun walk(node: tools.jackson.databind.JsonNode) {
+        if (node.path("properties").has(propertyName)) {
+            found.add(node.requiredFieldNames())
+        }
+        node.values().forEach { walk(it) }
+    }
+    walk(this)
+    return found
 }
