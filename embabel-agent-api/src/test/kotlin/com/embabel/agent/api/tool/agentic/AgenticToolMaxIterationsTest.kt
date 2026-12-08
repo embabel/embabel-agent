@@ -36,6 +36,7 @@ import com.embabel.agent.spi.support.springai.SpringAiLlmService
 import com.embabel.agent.support.SimpleTestAgent
 import com.embabel.agent.test.integration.IntegrationTestUtils
 import com.embabel.common.ai.model.DefaultOptionsConverter
+import com.embabel.common.ai.model.LlmOptions
 import com.embabel.common.ai.model.ModelProvider
 import io.mockk.every
 import io.mockk.mockk
@@ -159,5 +160,21 @@ class AgenticToolMaxIterationsTest {
 
         assertEquals(maxIterationsSetting, exception.maxIterations)
         assertEquals(maxIterationsSetting, sender.calls)
+    }
+
+    /**
+     * Like `PromptRunner.withMaxToolIterations`, a cap of zero or less fails when it is set,
+     * not later in a loop that ends before any model call.
+     */
+    @Test
+    fun `a cap that is not positive is rejected when set`() {
+        assertThrows<IllegalArgumentException> { SimpleAgenticTool("poller", "Polls until done").withMaxIterations(0) }
+        assertThrows<IllegalArgumentException> { PlaybookTool("poller", "Polls until done").withMaxIterations(0) }
+        assertThrows<IllegalArgumentException> {
+            StateMachineTool("poller", "Polls until done", PollState::class.java).withMaxIterations(-1)
+        }
+        assertThrows<IllegalArgumentException> {
+            AgenticExecutionConfig("poller", LlmOptions(), "Poll until done", emptyList(), maxIterations = 0)
+        }
     }
 }

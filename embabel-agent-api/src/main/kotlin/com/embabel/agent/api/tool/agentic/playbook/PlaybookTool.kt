@@ -24,6 +24,7 @@ import com.embabel.agent.api.tool.agentic.DomainToolFactory
 import com.embabel.agent.api.tool.agentic.DomainToolPredicate
 import com.embabel.agent.api.tool.agentic.DomainToolSource
 import com.embabel.agent.api.tool.agentic.DomainToolTracker
+import com.embabel.agent.api.tool.agentic.requirePositiveMaxIterations
 import com.embabel.agent.api.tool.agentic.withMaxToolIterationsIfSet
 import com.embabel.agent.api.tool.progressive.NestedTool
 import com.embabel.agent.spi.config.spring.executingOperationContextFor
@@ -82,6 +83,10 @@ data class PlaybookTool internal constructor(
     },
     override val maxIterations: Int? = null,
 ) : AgenticTool<PlaybookTool>, NestedTool {
+
+    init {
+        requirePositiveMaxIterations(maxIterations)
+    }
 
     /**
      * Inner tools (always-unlocked plus the locked-tool wrappers'

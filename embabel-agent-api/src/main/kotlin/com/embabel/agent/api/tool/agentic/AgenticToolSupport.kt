@@ -31,7 +31,11 @@ data class AgenticExecutionConfig(
     val systemPrompt: String,
     val tools: List<Tool>,
     val maxIterations: Int? = null,
-)
+) {
+    init {
+        requirePositiveMaxIterations(maxIterations)
+    }
+}
 
 /**
  * Result of agentic tool execution.
@@ -113,3 +117,12 @@ class ArtifactCollector {
  */
 internal fun PromptRunner.withMaxToolIterationsIfSet(maxIterations: Int?): PromptRunner =
     if (maxIterations == null) this else withMaxToolIterations(maxIterations)
+
+/**
+ * Reject a cap of zero or less when it is set: such a loop would stop before any model call.
+ */
+internal fun requirePositiveMaxIterations(maxIterations: Int?) {
+    require(maxIterations == null || maxIterations > 0) {
+        "maxIterations must be positive, was $maxIterations"
+    }
+}
