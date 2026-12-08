@@ -24,6 +24,7 @@ import com.embabel.agent.api.tool.agentic.DomainToolFactory
 import com.embabel.agent.api.tool.agentic.DomainToolPredicate
 import com.embabel.agent.api.tool.agentic.DomainToolSource
 import com.embabel.agent.api.tool.agentic.DomainToolTracker
+import com.embabel.agent.api.tool.agentic.withMaxToolIterationsIfSet
 import com.embabel.agent.api.tool.progressive.NestedTool
 import com.embabel.agent.spi.config.spring.executingOperationContextFor
 import com.embabel.common.ai.model.LlmOptions
@@ -65,7 +66,8 @@ import com.embabel.common.util.loggerFor
  * @param unlockedTools Tools that are always available
  * @param lockedTools Tools with unlock conditions
  * @param systemPromptCreator Create prompt for the LLM to use, given context and input
- * @param maxIterations Maximum number of tool loop iterations
+ * @param maxIterations Maximum number of tool loop iterations;
+ * null uses `embabel.agent.platform.toolloop.max-iterations`
  */
 data class PlaybookTool internal constructor(
     override val definition: Tool.Definition,
@@ -78,7 +80,7 @@ data class PlaybookTool internal constructor(
     val systemPromptCreator: AgenticSystemPromptCreator = AgenticSystemPromptCreator { _, _ ->
         defaultSystemPrompt(definition.description)
     },
-    override val maxIterations: Int = AgenticTool.DEFAULT_MAX_ITERATIONS,
+    override val maxIterations: Int? = null,
 ) : AgenticTool<PlaybookTool>, NestedTool {
 
     /**
@@ -209,7 +211,7 @@ data class PlaybookTool internal constructor(
             .withId("playbook-tool-${definition.name}")
             .withTools(allWrappedTools)
             .withSystemPrompt(systemPrompt)
-            .withMaxToolIterations(maxIterations)
+            .withMaxToolIterationsIfSet(maxIterations)
             .generateText(input)
 
         return AgenticToolSupport.createResult(output, state.artifacts)

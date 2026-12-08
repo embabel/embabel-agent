@@ -24,6 +24,7 @@ import com.embabel.agent.api.tool.agentic.DomainToolFactory
 import com.embabel.agent.api.tool.agentic.DomainToolPredicate
 import com.embabel.agent.api.tool.agentic.DomainToolSource
 import com.embabel.agent.api.tool.agentic.DomainToolTracker
+import com.embabel.agent.api.tool.agentic.withMaxToolIterationsIfSet
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.spi.config.spring.executingOperationContextFor
 import com.embabel.common.ai.model.LlmOptions
@@ -83,7 +84,8 @@ interface StateMachineToolOperations<S : Enum<S>> {
  * @param stateTools Map of state to tools available in that state
  * @param llm LLM options for orchestration
  * @param systemPromptCreator Create prompt for the LLM, given context, input, and current state
- * @param maxIterations Maximum iterations before stopping
+ * @param maxIterations Maximum iterations before stopping;
+ * null uses `embabel.agent.platform.toolloop.max-iterations`
  */
 data class StateMachineTool<S : Enum<S>> internal constructor(
     override val definition: Tool.Definition,
@@ -98,7 +100,7 @@ data class StateMachineTool<S : Enum<S>> internal constructor(
     val systemPromptCreator: (ExecutingOperationContext, String, S) -> String = { _, _, state ->
         defaultSystemPrompt(definition.description, state)
     },
-    override val maxIterations: Int = AgenticTool.DEFAULT_MAX_ITERATIONS,
+    override val maxIterations: Int? = null,
 ) : AgenticTool<StateMachineTool<S>>, StateMachineToolOperations<S> {
 
     /**
@@ -197,7 +199,7 @@ data class StateMachineTool<S : Enum<S>> internal constructor(
             .withId("state-machine-tool-${definition.name}")
             .withTools(allWrappedTools)
             .withSystemPrompt(systemPrompt)
-            .withMaxToolIterations(maxIterations)
+            .withMaxToolIterationsIfSet(maxIterations)
             .generateText(input)
 
         return Tool.Result.text(output)
