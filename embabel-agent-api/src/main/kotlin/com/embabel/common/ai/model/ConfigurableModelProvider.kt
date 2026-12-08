@@ -816,7 +816,7 @@ class ConfigurableModelProvider @JvmOverloads constructor(
                 name, services.size,
                 services.joinToString { "${it.provider} (${if (it.pricingModel == null) "unpriced" else "priced"})" },
                 if (services.first().pricingModel == null && services.any { it.pricingModel != null })
-                    " The first is unpriced, so cost and budgets count its calls as free."
+                    " The first is unpriced, so a run's reported cost is incomplete, and a run with an explicit cost limit stops when it calls this model."
                 else "",
             )
         }

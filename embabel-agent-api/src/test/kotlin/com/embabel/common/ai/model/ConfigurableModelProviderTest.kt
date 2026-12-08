@@ -469,8 +469,9 @@ class ConfigurableModelProviderTest {
     /**
      * Name lookups take the first registered service of a name, so a second registration of the
      * same name is never used. A user bean such as `openAiResponsesLlm("gpt-6-luna", null, "OpenAI",
-     * null)` registers alongside the catalog's priced gpt-6-luna and, coming first, makes cost and
-     * budgets count the model as free. Startup must say so rather than pick silently.
+     * null)` registers alongside the catalog's priced gpt-6-luna and, coming first, leaves the model
+     * unpriced: reported cost is incomplete and an explicit cost limit stops the run. Startup must say
+     * so rather than pick silently.
      */
     @Nested
     inner class DuplicateNames {
@@ -513,7 +514,7 @@ class ConfigurableModelProviderTest {
 
             val warning = warnings().single()
             assertContains(warning, "'gpt-6-luna' is registered 2 times")
-            assertContains(warning, "count its calls as free")
+            assertContains(warning, "reported cost is incomplete")
             assertSame(userLuna, mp.getLlm(ByNameModelSelectionCriteria(OpenAiModels.GPT_6_LUNA)))
         }
 
@@ -523,7 +524,7 @@ class ConfigurableModelProviderTest {
 
             val warning = warnings().single()
             assertContains(warning, "'gpt-6-luna' is registered 2 times")
-            assertFalse(warning.contains("count its calls as free"), warning)
+            assertFalse(warning.contains("reported cost is incomplete"), warning)
         }
 
         @Test
