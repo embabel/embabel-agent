@@ -17,6 +17,8 @@ package com.embabel.agent.anthropic
 
 import com.anthropic.models.messages.OutputConfig
 import com.anthropic.models.messages.ThinkingConfigAdaptive
+import com.anthropic.models.messages.ThinkingConfigBetweenTools
+import com.anthropic.models.messages.ThinkingConfigParam
 import com.embabel.chat.MessageRole
 import com.embabel.common.ai.model.LlmOptions
 import com.embabel.common.ai.model.OptionsConverter
@@ -39,6 +41,7 @@ object AnthropicOptionsConverter : OptionsConverter {
 
     /** Keyed by model ID only, so bounded by the number of models. */
     internal val warnedThinkingNotDisabled = ConcurrentHashMap.newKeySet<String>()
+    internal val warnedBetweenToolsEffortCapped = ConcurrentHashMap.newKeySet<String>()
 
     override fun convertOptions(options: LlmOptions, model: String): ChatOptions = convert(options, model, null)
 
@@ -46,17 +49,28 @@ object AnthropicOptionsConverter : OptionsConverter {
      * This converter for a model whose catalog entry declares whether its thinking can be turned off.
      * [ReasoningEffort.NONE] needs that declaration: without it, NONE fails as unsupported.
      */
-    fun declaring(thinkingCanBeDisabled: Boolean): OptionsConverter = object : OptionsConverter {
+    fun declaring(thinkingCanBeDisabled: Boolean): OptionsConverter = declaring(thinkingCanBeDisabled, null)
+
+    /** Includes the model defaults that Spring AI can inherit when it merges options. */
+    fun declaring(thinkingCanBeDisabled: Boolean?, defaultOutputConfig: OutputConfig?): OptionsConverter = object : OptionsConverter {
         override fun convertOptions(options: LlmOptions, model: String): ChatOptions =
-            convert(options, model, thinkingCanBeDisabled)
+            convert(options, model, thinkingCanBeDisabled, defaultOutputConfig)
     }
 
-    private fun convert(options: LlmOptions, model: String, thinkingCanBeDisabled: Boolean?): ChatOptions {
+    private fun convert(
+        options: LlmOptions,
+        model: String,
+        thinkingCanBeDisabled: Boolean?,
+        defaultOutputConfig: OutputConfig? = null,
+    ): ChatOptions {
         val caps = ClaudeCapabilities.of(model)
         val effort = options.reasoningEffort
         val budget = resolveThinkingBudget(options)
+        val betweenTools = isThinkingOptOut(options) && effort != ReasoningEffort.NONE &&
+            caps.version == 55 && model.startsWith("claude-sonnet-")
         val thinkingModeDecision = when {
             effort == ReasoningEffort.NONE -> noneThinking(model, thinkingCanBeDisabled)
+            betweenTools -> ThinkingMode.Omit // This opt-out has its own SDK variant, set below.
             isThinkingOptOut(options) -> thinkingOff(model)
             // Effort works with thinking on or off, so it leaves thinking at the model's default.
             effort != null && budget == null -> ThinkingMode.Omit
@@ -90,7 +104,23 @@ object AnthropicOptionsConverter : OptionsConverter {
                     // the "signature" field). There is no "full" display option in the adaptive API.
                     is ThinkingMode.BudgetBased -> thinkingEnabled(thinkingModeDecision.budgetTokens)      // send "thinking": {"type": "enabled", "budget_tokens": N}
                 }
-                outputEffort?.let { effort(it) }
+                val effectiveEffort = outputEffort ?: defaultOutputConfig?.effort()?.orElse(null)
+                if (betweenTools) {
+                    thinking(ThinkingConfigParam.ofBetweenTools(ThinkingConfigBetweenTools.builder().build()))
+                }
+                if (betweenTools && (effectiveEffort == OutputConfig.Effort.XHIGH || effectiveEffort == OutputConfig.Effort.MAX)) {
+                    if (warnedBetweenToolsEffortCapped.add(model)) {
+                        logger.warn(
+                            "Model '{}' lowers reasoning effort from '{}' to 'high' because between_tools does not support effort above 'high'",
+                            model,
+                            effectiveEffort.asString(),
+                        )
+                    }
+                    // Spring AI replaces the whole output config, so carry the model's format through the cap.
+                    outputConfig((defaultOutputConfig?.toBuilder() ?: OutputConfig.builder()).effort(OutputConfig.Effort.HIGH).build())
+                } else {
+                    outputEffort?.let { effort(it) }
+                }
                 if (caps.acceptsSampling) { // Claude <4.7
                     temperature(options.temperature)
                     topP(options.topP)
