@@ -369,7 +369,7 @@ From `ToolLoopConfiguration` - configuration for tool loop execution.
 |`embabel.agent.platform.toolloop.max-iterations`
 |Int
 |`20`
-|Maximum number of tool loop iterations for an LLM call that sets no cap of its own. `PromptRunner.withMaxToolIterations` takes precedence. Agentic tools always use their own `withMaxIterations` cap (default 20), so this setting does not change them. A loop that reaches the cap throws `MaxIterationsExceededException`.
+|Maximum number of tool loop iterations for an LLM call that sets no cap of its own. It also caps an agentic tool's own loop. `PromptRunner.withMaxToolIterations` and an agentic tool's `withMaxIterations` take precedence. A loop that reaches the cap throws `MaxIterationsExceededException`.
 
 |`embabel.agent.platform.toolloop.parallel.per-tool-timeout`
 |Duration

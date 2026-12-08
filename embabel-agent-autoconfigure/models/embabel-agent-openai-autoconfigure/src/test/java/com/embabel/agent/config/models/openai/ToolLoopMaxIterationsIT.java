@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * Shows against a real model that the tool loop stops at the configured cap:
  * {@code embabel.agent.platform.toolloop.max-iterations} for a call that sets none,
  * {@code PromptRunner.withMaxToolIterations} for one call, and an agentic tool's
- * {@code withMaxIterations} for its own loop.
+ * {@code withMaxIterations} for its own loop, which otherwise keeps the setting.
  * <p>
  * The tool never reports the job finished and the prompt says to keep checking,
  * so only the cap ends the loop.
@@ -129,13 +129,13 @@ class ToolLoopMaxIterationsIT {
         assertEquals(2, tool.calls.get());
     }
 
-    @Test
-    void agenticToolCapOverridesTheSetting() {
-        var tool = new ExportStatusTool();
-        var watcher = new SimpleAgenticTool("exportWatcher", "Waits for the export job to finish")
-                .withToolObject(tool)
-                .withSystemPrompt(PROMPT)
-                .withMaxIterations(2);
+    /**
+     * The first cap the agentic tool's own loop hit, and the status calls made by then.
+     */
+    private record NestedCap(int maxIterations, int statusCalls) {
+    }
+
+    private NestedCap runAgenticTool(SimpleAgenticTool watcher, ExportStatusTool tool) {
         // The platform hands a tool's exception to the outer model as a warning,
         // so record the nested loop's cap where the agentic tool throws it.
         var caps = new CopyOnWriteArrayList<MaxIterationsExceededException>();
@@ -162,7 +162,33 @@ class ToolLoopMaxIterationsIT {
 
         assertFalse(caps.isEmpty(), "expected the agentic tool's loop to hit its cap");
         logger.info("agentic: cap {} after {} status calls", caps.get(0).getMaxIterations(), callsAtFirstCap.get());
-        assertEquals(2, caps.get(0).getMaxIterations());
-        assertEquals(2, callsAtFirstCap.get());
+        return new NestedCap(caps.get(0).getMaxIterations(), callsAtFirstCap.get());
+    }
+
+    @Test
+    void agenticToolCapOverridesTheSetting() {
+        var tool = new ExportStatusTool();
+        var watcher = new SimpleAgenticTool("exportWatcher", "Waits for the export job to finish")
+                .withToolObject(tool)
+                .withSystemPrompt(PROMPT)
+                .withMaxIterations(2);
+
+        var cap = runAgenticTool(watcher, tool);
+
+        assertEquals(2, cap.maxIterations());
+        assertEquals(2, cap.statusCalls());
+    }
+
+    @Test
+    void agenticToolWithoutItsOwnCapUsesTheSetting() {
+        var tool = new ExportStatusTool();
+        var watcher = new SimpleAgenticTool("exportWatcher", "Waits for the export job to finish")
+                .withToolObject(tool)
+                .withSystemPrompt(PROMPT);
+
+        var cap = runAgenticTool(watcher, tool);
+
+        assertEquals(3, cap.maxIterations());
+        assertEquals(3, cap.statusCalls());
     }
 }

@@ -48,8 +48,8 @@ import java.util.concurrent.Executors
 
 /**
  * An agentic tool's `withMaxIterations` decides where its own tool loop stops, over
- * `embabel.agent.platform.toolloop.max-iterations`. The model is scripted to call the
- * sub-tool forever, so only the cap ends the loop.
+ * `embabel.agent.platform.toolloop.max-iterations`; without it the setting applies.
+ * The model is scripted to call the sub-tool forever, so only the cap ends the loop.
  */
 @OptIn(InternalObservabilityApi::class)
 class AgenticToolMaxIterationsTest {
@@ -125,5 +125,39 @@ class AgenticToolMaxIterationsTest {
 
         assertEquals(4, exception.maxIterations)
         assertEquals(4, sender.calls)
+    }
+
+    @Test
+    fun `SimpleAgenticTool without its own cap stops at the max-iterations setting`() {
+        val tool = SimpleAgenticTool("poller", "Polls until done")
+            .withTools(pollTool)
+
+        val exception = runInAgentProcess(tool)
+
+        assertEquals(maxIterationsSetting, exception.maxIterations)
+        assertEquals(maxIterationsSetting, sender.calls)
+    }
+
+    @Test
+    fun `PlaybookTool without its own cap stops at the max-iterations setting`() {
+        val tool = PlaybookTool("poller", "Polls until done")
+            .withTools(pollTool)
+
+        val exception = runInAgentProcess(tool)
+
+        assertEquals(maxIterationsSetting, exception.maxIterations)
+        assertEquals(maxIterationsSetting, sender.calls)
+    }
+
+    @Test
+    fun `StateMachineTool without its own cap stops at the max-iterations setting`() {
+        val tool = StateMachineTool("poller", "Polls until done", PollState::class.java)
+            .withInitialState(PollState.POLLING)
+            .withGlobalTools(pollTool)
+
+        val exception = runInAgentProcess(tool)
+
+        assertEquals(maxIterationsSetting, exception.maxIterations)
+        assertEquals(maxIterationsSetting, sender.calls)
     }
 }
