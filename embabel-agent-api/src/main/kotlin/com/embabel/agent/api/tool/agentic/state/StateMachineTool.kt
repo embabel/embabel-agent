@@ -24,6 +24,7 @@ import com.embabel.agent.api.tool.agentic.DomainToolFactory
 import com.embabel.agent.api.tool.agentic.DomainToolPredicate
 import com.embabel.agent.api.tool.agentic.DomainToolSource
 import com.embabel.agent.api.tool.agentic.DomainToolTracker
+import com.embabel.agent.api.tool.agentic.requirePositiveMaxIterations
 import com.embabel.agent.api.tool.agentic.withMaxToolIterationsIfSet
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.spi.config.spring.executingOperationContextFor
@@ -102,6 +103,10 @@ data class StateMachineTool<S : Enum<S>> internal constructor(
     },
     override val maxIterations: Int? = null,
 ) : AgenticTool<StateMachineTool<S>>, StateMachineToolOperations<S> {
+
+    init {
+        requirePositiveMaxIterations(maxIterations)
+    }
 
     /**
      * Entry for a tool registered in a state.

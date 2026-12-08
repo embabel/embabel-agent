@@ -63,6 +63,12 @@ data class ToolLoopConfiguration(
     val emptyResponse: EmptyResponseProperties = EmptyResponseProperties(),
 ) {
 
+    init {
+        require(maxIterations > 0) {
+            "embabel.agent.platform.toolloop.max-iterations must be positive, was $maxIterations"
+        }
+    }
+
     companion object {
         const val DEFAULT_MAX_ITERATIONS = 20
     }
