@@ -80,6 +80,17 @@ class OpenAiModelsConfigRoutingTest {
     }
 
     @Test
+    fun `configured response storage is applied to catalog Responses models`() {
+        val properties = OpenAiProperties().apply { responsesStore = false }
+        val llms = registeredLlms(properties = properties)
+        val responsesOptions = llms.getValue("proModel").chatModel.defaultOptions as OpenAiChatOptions
+        val chatOptions = llms.getValue("chatModel").chatModel.defaultOptions as OpenAiChatOptions
+
+        assertEquals(false, responsesOptions.extraBody?.get(OpenAiResponsesOptions.STORE))
+        assertEquals(null, chatOptions.extraBody?.get(OpenAiResponsesOptions.STORE))
+    }
+
+    @Test
     fun `a model transport can be overridden for application compatibility`() {
         val properties = OpenAiProperties().apply {
             apiFormatOverrides = mapOf(OpenAiModels.GPT_5_PRO to OpenAiApiFormat.CHAT_COMPLETIONS)

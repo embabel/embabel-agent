@@ -27,6 +27,7 @@ import com.embabel.agent.config.models.openai.OpenAiModelLoader
 import com.embabel.agent.config.models.openai.OpenAiNativeStructuredOutputConfigurer
 import com.embabel.agent.config.models.openai.SupportFeaturesConfiguration
 import com.embabel.agent.config.models.openai.OpenAiResponsesChatModel
+import com.embabel.agent.config.models.openai.OpenAiResponsesOptions
 import com.embabel.agent.spi.LlmService
 import com.embabel.agent.spi.support.springai.SpringAiLlmService
 import com.embabel.agent.spi.support.springai.SpringAiNativeStructuredOutputConfigurer
@@ -942,11 +943,16 @@ open class OpenAiCompatibleModelFactory(
     protected fun responsesChatModelOf(model: String, provider: String = OpenAiModels.PROVIDER): ChatModel =
         OpenAiResponsesChatModel(
             client = openAiClient,
-            defaultOptions = timeouts.chatOptions(model).build(),
+            defaultOptions = timeouts.chatOptions(model).apply {
+                responsesStore?.let { extraBody(mapOf(OpenAiResponsesOptions.STORE to it)) }
+            }.build(),
             observationRegistry = observationRegistry,
             objectMapper = RESPONSES_OBJECT_MAPPER,
             provider = provider,
         )
+
+    protected open val responsesStore: Boolean?
+        get() = null
 
     /**
      * Build the underlying [ChatModel] for [model].

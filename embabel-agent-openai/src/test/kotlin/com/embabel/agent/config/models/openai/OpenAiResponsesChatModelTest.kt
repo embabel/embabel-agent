@@ -270,6 +270,29 @@ class OpenAiResponsesChatModelTest {
     inner class RequestMapping {
 
         @Test
+        fun `store is omitted when no storage option is set`() {
+            assertTrue(capture(Prompt(listOf(UserMessage("Hi")))).store().isEmpty)
+        }
+
+        @Test
+        fun `store uses the configured default and honors request overrides`() {
+            val defaults = OpenAiChatOptions.builder()
+                .model(OpenAiModels.GPT_5_PRO)
+                .extraBody(mapOf(OpenAiResponsesOptions.STORE to false))
+                .build()
+            val chatModel = OpenAiResponsesChatModel(client, defaults)
+            val messages = listOf(UserMessage("Hi"))
+            val defaultParams = capture(Prompt(messages), chatModel = chatModel)
+            assertEquals(false, defaultParams.store().orElseThrow())
+
+            val options = OpenAiChatOptions.builder()
+                .extraBody(mapOf(OpenAiResponsesOptions.STORE to true))
+                .build()
+            val requestParams = capture(Prompt(messages, options), chatModel = chatModel)
+            assertEquals(true, requestParams.store().orElseThrow())
+        }
+
+        @Test
         fun `reasoning is omitted by default and forwarded for configured efforts`() {
             val converter = OpenAiReasoningEffortOptionsConverter(CapabilityAwareOpenAiOptionsConverter())
             val absent = converter.convertOptions(LlmOptions(), OpenAiModels.GPT_5_PRO)
@@ -295,6 +318,7 @@ class OpenAiResponsesChatModelTest {
             )
 
             assertEquals("resp_previous", params.previousResponseId().orElse(null))
+            assertTrue(params.store().isEmpty)
         }
 
         /**

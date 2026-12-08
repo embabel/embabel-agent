@@ -78,6 +78,9 @@ class OpenAiProperties : OpenAiCompatibleClientProperties(), RetryProperties {
      */
     var apiFormatOverrides: Map<String, OpenAiApiFormat> = emptyMap()
 
+    /** Whether the Responses API stores responses. Unset uses the provider default. */
+    var responsesStore: Boolean? = null
+
     /**
      *  Maximum number of attempts.
      */
@@ -146,6 +149,9 @@ class OpenAiModelsConfig(
     httpClientCustomizers = httpClientCustomizers,
     timeouts = properties.clientTimeouts(),
 ) {
+
+    override val responsesStore: Boolean?
+        get() = properties.responsesStore
 
     init {
         logger.info("OpenAI models are available: {}", properties)
