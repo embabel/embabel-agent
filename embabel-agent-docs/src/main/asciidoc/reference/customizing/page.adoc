@@ -145,7 +145,8 @@ Some models need the OpenAI Responses API instead: GPT-5.6 and GPT-6 models reje
 | GPT-5.6 and GPT-6 (non-`*-pro`) | Chat Completions | Off only when using function tools
 |===
 
-For Responses-served models, build the service with `openAiResponsesLlm` from the same factory:
+For Responses-served models, build the service with `openAiResponsesLlm` from the same factory.
+The OpenAI starter already registers `gpt-6-luna`, so a bean like this one is for an application without the starter:
 
 [tabs]
 ====
@@ -155,7 +156,7 @@ Java::
 ----
 @Bean
 LlmService<?> luna() {
-    return factory.openAiResponsesLlm("gpt-6-luna", null, "OpenAI", null);
+    return factory.openAiResponsesLlm("gpt-6-luna", new PerTokenPricingModel(0.10, 0.50), "OpenAI", null);
 }
 ----
 
@@ -167,12 +168,21 @@ Kotlin::
 fun luna(): LlmService<*> =
     openAiResponsesLlm(
         model = "gpt-6-luna",
+        pricingModel = PerTokenPricingModel(
+            usdPer1mInputTokens = 0.10,
+            usdPer1mOutputTokens = 0.50,
+        ),
         provider = "OpenAI",
         // Optional: the shipped OpenAI catalog's native structured-output settings
         nativeSupport = OpenAiModelLoader().loadAutoConfigMetadata().nativeSupportDefaults,
     )
 ----
 ====
+
+NOTE: Each LLM name must be registered once. The OpenAI starter already registers every catalog model, `gpt-6-luna` included, with its pricing.
+If two `LlmService` beans share a name, lookups by name use only the first, and startup logs a warning listing each registration's provider and whether it is priced.
+When the first has no pricing model, a run's reported cost is incomplete under the default budget, and a run with an explicit cost limit stops when it calls that model.
+Register your own service only under a name no starter registers, or without the OpenAI starter, and give it a pricing model.
 
 `llm` builds a model the way the shipped OpenAI catalog (`models/openai-models.yml`) declares it, so you need not choose between `openAiResponsesLlm` and `openAiCompatibleLlm` yourself.
 For a model the catalog lists by its exact id, on OpenAI's own endpoint, it picks the catalog's transport, options and native structured output; GPT-6 gets the Responses API, GPT-4.1 gets Chat Completions.

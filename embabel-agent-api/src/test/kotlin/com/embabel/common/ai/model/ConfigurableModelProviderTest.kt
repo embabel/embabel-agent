@@ -15,6 +15,10 @@
  */
 package com.embabel.common.ai.model
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.embabel.agent.api.models.OpenAiModels
 import com.embabel.agent.spi.LlmService
 import com.embabel.agent.spi.PlaceholderEmbeddingService
@@ -25,10 +29,13 @@ import com.embabel.common.ai.model.ModelProvider.Companion.CHEAPEST_ROLE
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.ai.chat.model.ChatModel
+import org.slf4j.LoggerFactory
 import org.springframework.ai.embedding.EmbeddingModel
 import kotlin.test.assertContains
 
@@ -456,6 +463,84 @@ class ConfigurableModelProviderTest {
                     ),
                 )
             }
+        }
+    }
+
+    /**
+     * Name lookups take the first registered service of a name, so a second registration of the
+     * same name is never used. A user bean such as `openAiResponsesLlm("gpt-6-luna", null, "OpenAI",
+     * null)` registers alongside the catalog's priced gpt-6-luna and, coming first, leaves the model
+     * unpriced: reported cost is incomplete and an explicit cost limit stops the run. Startup must say
+     * so rather than pick silently.
+     */
+    @Nested
+    inner class DuplicateNames {
+
+        private val logger = LoggerFactory.getLogger(ConfigurableModelProvider::class.java) as Logger
+        private val events = ListAppender<ILoggingEvent>()
+
+        // The shipped OpenAI catalog's gpt-6-luna prices.
+        private val catalogPricing = PerTokenPricingModel(0.10, 0.50, null, null, null)
+
+        private val userLuna: LlmService<*> =
+            SpringAiLlmService(OpenAiModels.GPT_6_LUNA, OpenAiModels.PROVIDER, mockk<ChatModel>())
+        private val catalogLuna: LlmService<*> =
+            SpringAiLlmService(
+                OpenAiModels.GPT_6_LUNA, OpenAiModels.PROVIDER, mockk<ChatModel>(),
+                pricingModel = catalogPricing,
+            )
+
+        @BeforeEach
+        fun capture() {
+            events.start()
+            logger.addAppender(events)
+        }
+
+        @AfterEach
+        fun release() {
+            logger.detachAppender(events)
+        }
+
+        private fun warnings() = events.list.filter { it.level == Level.WARN }.map { it.formattedMessage }
+
+        private fun boot(vararg llms: LlmService<*>) = providerWith(
+            llms = listOf(*llms),
+            properties = ConfigurableModelProviderProperties(defaultLlm = OpenAiModels.GPT_6_LUNA),
+        )
+
+        @Test
+        fun `an unpriced registration shadowing a priced one of the same name is reported at startup`() {
+            val mp = boot(userLuna, catalogLuna)
+
+            val warning = warnings().single()
+            assertContains(warning, "'gpt-6-luna' is registered 2 times")
+            assertContains(warning, "reported cost is incomplete")
+            assertSame(userLuna, mp.getLlm(ByNameModelSelectionCriteria(OpenAiModels.GPT_6_LUNA)))
+        }
+
+        @Test
+        fun `a priced registration shadowing another is reported without a pricing remark`() {
+            boot(catalogLuna, userLuna)
+
+            val warning = warnings().single()
+            assertContains(warning, "'gpt-6-luna' is registered 2 times")
+            assertFalse(warning.contains("reported cost is incomplete"), warning)
+        }
+
+        @Test
+        fun `two unpriced registrations of one name are reported without a pricing remark`() {
+            boot(userLuna, SpringAiLlmService(OpenAiModels.GPT_6_LUNA, OpenAiModels.PROVIDER, mockk<ChatModel>()))
+
+            val warning = warnings().single()
+            assertContains(warning, "'gpt-6-luna' is registered 2 times")
+            assertFalse(warning.contains("reported cost is incomplete"), warning)
+        }
+
+        @Test
+        fun `distinct names are not reported`() {
+            boot(catalogLuna, SpringAiLlmService(DEFAULT_MODEL, OpenAiModels.PROVIDER, mockk<ChatModel>()))
+
+            assertEquals(emptyList<String>(), warnings())
         }
     }
 }
