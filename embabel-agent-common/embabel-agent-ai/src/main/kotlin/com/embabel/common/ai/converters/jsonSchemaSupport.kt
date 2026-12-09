@@ -56,6 +56,8 @@ private val unsupportedJsonSchemaKeywords = setOf(
 
 private val schemaPropertyMetadataCache = ConcurrentHashMap<Class<*>, Map<String, SchemaPropertyMetadata>>()
 
+private val kotlinNullableWithoutDefaultCache = ConcurrentHashMap<Class<*>, Set<String>>()
+
 /**
  * Parse JSON Schema text into a [JsonNode].
  *
@@ -135,15 +137,15 @@ private fun normalizeRequiredFields(
     javaType: JavaType,
     objectMapper: ObjectMapper,
     rootSchemaNode: JsonNode,
-    visited: MutableSet<ObjectNode>,
+    visitedNodes: MutableSet<ObjectNode>,
 ) {
     val objectNode = schemaNode as? ObjectNode ?: return
-    if (!visited.add(objectNode)) {
+    if (!visitedNodes.add(objectNode)) {
         return
     }
 
     resolveLocalSchemaRef(rootSchemaNode, objectNode)?.let { resolvedNode ->
-        normalizeRequiredFields(resolvedNode, javaType, objectMapper, rootSchemaNode, visited)
+        normalizeRequiredFields(resolvedNode, javaType, objectMapper, rootSchemaNode, visitedNodes)
         return
     }
 
@@ -151,21 +153,21 @@ private fun normalizeRequiredFields(
         // Only a nullable wrapper's single branch has javaType's properties. Several non-null
         // branches are polymorphic subtypes; walking them with the base type would drop
         // subtype-only required fields, so they keep the generator's own required lists.
-        branches.filter { it.schemaType() != "null" }.singleOrNull()?.let { branch ->
-            normalizeRequiredFields(branch, javaType, objectMapper, rootSchemaNode, visited)
+        branches.singleOrNull { it.schemaType() != "null" }?.let { branch ->
+            normalizeRequiredFields(branch, javaType, objectMapper, rootSchemaNode, visitedNodes)
         }
         return
     }
 
     when {
         objectNode.schemaType() == "array" || objectNode.itemsNode() != null -> {
-            normalizeArraySchema(objectNode, javaType, objectMapper, rootSchemaNode, visited)
+            normalizeArraySchema(objectNode, javaType, objectMapper, rootSchemaNode, visitedNodes)
         }
 
         objectNode.schemaType() == "object" ||
             objectNode.propertiesNode() != null ||
             objectNode.additionalPropertiesNode() != null -> {
-            normalizeObjectSchema(objectNode, javaType, objectMapper, rootSchemaNode, visited)
+            normalizeObjectSchema(objectNode, javaType, objectMapper, rootSchemaNode, visitedNodes)
         }
     }
 }
@@ -175,7 +177,7 @@ private fun normalizeObjectSchema(
     javaType: JavaType,
     objectMapper: ObjectMapper,
     rootSchemaNode: JsonNode,
-    visited: MutableSet<ObjectNode>,
+    visitedNodes: MutableSet<ObjectNode>,
 ) {
     val required = linkedSetOf<String>()
     val propertiesByName = resolveSchemaPropertyMetadata(javaType, objectMapper)
@@ -185,12 +187,16 @@ private fun normalizeObjectSchema(
         val propertySchema = propertiesNode.get(propertyName) as? ObjectNode ?: return@forEach
         val property = propertiesByName[propertyName] ?: return@forEach
 
+        // Kotlin puts nullability in the type: a non-null `T` is already in property.required. A `T?`
+        // without a default is required too, since native output needs every property and the model
+        // can answer null for it. admitsNull first checks the generator really rendered it nullable,
+        // so the model is never made to send a value it has no way to leave empty.
         if (property.required || (property.kotlinNullable && propertySchema.admitsNull(rootSchemaNode))) {
             required.add(propertyName)
         }
 
         property.childType?.let { childType ->
-            normalizeRequiredFields(propertySchema, childType, objectMapper, rootSchemaNode, visited)
+            normalizeRequiredFields(propertySchema, childType, objectMapper, rootSchemaNode, visitedNodes)
         }
     }
 
@@ -203,7 +209,7 @@ private fun normalizeObjectSchema(
     objectNode.additionalPropertiesNode()?.let { additionalProperties ->
         if (additionalProperties is ObjectNode) {
             javaType.contentType?.let { contentType ->
-                normalizeRequiredFields(additionalProperties, contentType, objectMapper, rootSchemaNode, visited)
+                normalizeRequiredFields(additionalProperties, contentType, objectMapper, rootSchemaNode, visitedNodes)
             }
         }
     }
@@ -214,12 +220,12 @@ private fun normalizeArraySchema(
     javaType: JavaType,
     objectMapper: ObjectMapper,
     rootSchemaNode: JsonNode,
-    visited: MutableSet<ObjectNode>,
+    visitedNodes: MutableSet<ObjectNode>,
 ) {
     val itemsNode = objectNode.itemsNode()
     if (itemsNode is ObjectNode) {
         javaType.contentType?.let { contentType ->
-            normalizeRequiredFields(itemsNode, contentType, objectMapper, rootSchemaNode, visited)
+            normalizeRequiredFields(itemsNode, contentType, objectMapper, rootSchemaNode, visitedNodes)
         }
     }
 }
@@ -298,7 +304,7 @@ private fun BeanPropertyDefinition.toSchemaPropertyMetadata(
         childType = primaryMember?.type?.let { type ->
             if (type.isReferenceType) type.referencedType ?: type.containedType(0) else type
         },
-        kotlinNullable = kotlinProperty != null && isNullableWithoutDefault(ownerType, kotlinProperty),
+        kotlinNullable = kotlinProperty?.let { isKotlinNullableWithoutDefault(ownerType, it.name) } == true,
     )
 }
 
@@ -331,13 +337,23 @@ private fun hasTrustedRequiredAnnotation(member: tools.jackson.databind.introspe
  * binds that `null` over the default, which it applies only to a missing property.
  */
 internal fun isKotlinNullableWithoutDefault(ownerType: Class<*>, propertyName: String): Boolean =
-    findKotlinProperty(ownerType, propertyName)?.let { isNullableWithoutDefault(ownerType, it) } == true
+    propertyName in kotlinNullableWithoutDefaultNames(ownerType)
 
-private fun isNullableWithoutDefault(ownerType: Class<*>, property: KProperty1<*, *>): Boolean =
-    property.returnType.isMarkedNullable &&
-        ownerType.kotlin.primaryConstructor?.parameters
-            ?.firstOrNull { it.name == property.name }
-            ?.isOptional != true
+// Cached per class: the schema generator asks once per field each time it builds a schema,
+// and a converter, so a schema, is built for every LLM call.
+private fun kotlinNullableWithoutDefaultNames(ownerType: Class<*>): Set<String> =
+    kotlinNullableWithoutDefaultCache.computeIfAbsent(ownerType) { type ->
+        if (!type.isAnnotationPresent(Metadata::class.java)) {
+            return@computeIfAbsent emptySet()
+        }
+        val parametersWithDefault = type.kotlin.primaryConstructor?.parameters
+            ?.filter { it.isOptional }
+            ?.mapNotNullTo(HashSet()) { it.name }
+            .orEmpty()
+        type.kotlin.memberProperties
+            .filter { it.returnType.isMarkedNullable && it.name !in parametersWithDefault }
+            .mapTo(HashSet()) { it.name }
+    }
 
 private fun findKotlinProperty(ownerType: Class<*>, propertyName: String): KProperty1<*, *>? {
     if (!ownerType.isAnnotationPresent(Metadata::class.java)) {

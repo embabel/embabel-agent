@@ -141,7 +141,7 @@ open class JacksonOutputConverter<T : Any> protected constructor(
             .with(Option.FORBIDDEN_ADDITIONAL_PROPERTIES_BY_DEFAULT)
         // null leaves other fields, such as Optional<T> or a Kotlin T? with a default, to the generator's own rules.
         builder.forFields().withNullableCheck { field ->
-            if (isKotlinNullableWithoutDefault(field.declaringType.erasedType, field.declaredName)) true else null
+            isKotlinNullableWithoutDefault(field.declaringType.erasedType, field.declaredName).takeIf { it }
         }
         return builder
     }
