@@ -63,7 +63,7 @@ data class DelayStep2(val content: String)
 
 /**
  * Records the delay the real scheduler hands to the agent process for each action.
- * The process sleeps for exactly this delay, so asserting it shows whether a delay is applied
+ * The process uses this duration as the requested sleep time, so asserting it shows whether a delay is applied
  * without an elapsed-time upper bound: a 50 ms bound failed on a slow Windows CI runner.
  */
 private class RecordingOperationScheduler(
