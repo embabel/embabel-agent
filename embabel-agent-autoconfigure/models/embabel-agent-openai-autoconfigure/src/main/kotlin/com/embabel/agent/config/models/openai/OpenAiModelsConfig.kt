@@ -150,6 +150,10 @@ class OpenAiModelsConfig(
     timeouts = properties.clientTimeouts(),
 ) {
 
+    /**
+     * The base factory returns null. Use the value Spring Boot binds to
+     * [OpenAiProperties.responsesStore] from `embabel.agent.platform.models.openai.responses-store`.
+     */
     override val responsesStore: Boolean?
         get() = properties.responsesStore
 

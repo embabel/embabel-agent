@@ -160,8 +160,9 @@ class OpenAiResponsesChatModel(
             builder.replaceAdditionalHeaders(name, value)
         }
         previousResponseIdOf(options)?.let(builder::previousResponseId)
-        val store = (options as? OpenAiChatOptions)?.extraBody?.get(OpenAiResponsesOptions.STORE) as? Boolean
-            ?: defaultOptions.extraBody?.get(OpenAiResponsesOptions.STORE) as? Boolean
+        val requestStore = (options as? OpenAiChatOptions)?.extraBody?.get(OpenAiResponsesOptions.STORE)
+        val store = (requestStore?.takeIf { it is Boolean }
+            ?: defaultOptions.extraBody?.get(OpenAiResponsesOptions.STORE)) as? Boolean
         store?.let { builder.store(it) }
         maxOutputTokensOf(options)?.let { builder.maxOutputTokens(it.toLong()) }
         ((options as? OpenAiChatOptions)?.reasoningEffort ?: defaultOptions.reasoningEffort)?.let {

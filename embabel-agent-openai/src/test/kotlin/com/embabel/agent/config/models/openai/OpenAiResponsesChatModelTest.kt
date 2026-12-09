@@ -282,7 +282,10 @@ class OpenAiResponsesChatModelTest {
                 .build()
             val chatModel = OpenAiResponsesChatModel(client, defaults)
             val messages = listOf(UserMessage("Hi"))
-            val defaultParams = capture(Prompt(messages), chatModel = chatModel)
+            val defaultParams = capture(
+                Prompt(messages, OpenAiChatOptions.builder().build()),
+                chatModel = chatModel,
+            )
             assertEquals(false, defaultParams.store().orElseThrow())
 
             val options = OpenAiChatOptions.builder()
