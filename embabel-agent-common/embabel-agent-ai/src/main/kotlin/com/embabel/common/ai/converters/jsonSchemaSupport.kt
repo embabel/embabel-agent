@@ -31,6 +31,7 @@ import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.Metadata
 import kotlin.reflect.full.memberProperties
+import kotlin.reflect.full.primaryConstructor
 
 private val logger = LoggerFactory.getLogger("com.embabel.common.ai.converters.jsonSchemaSupport")
 
@@ -282,8 +283,8 @@ private fun BeanPropertyDefinition.toSchemaPropertyMetadata(
     ownerType: Class<*>,
 ): SchemaPropertyMetadata {
     // internalName is the Kotlin property name even when @JsonProperty or a naming strategy renames it.
-    val kotlinNullability = kotlinPropertyNullability(ownerType, internalName)
-        ?: if (name != internalName) kotlinPropertyNullability(ownerType, name) else null
+    val kotlinName = if (kotlinPropertyNullability(ownerType, internalName) != null) internalName else name
+    val kotlinNullability = kotlinPropertyNullability(ownerType, kotlinName)
     val required = isRequired ||
         hasTrustedRequiredAnnotation(primaryMember) ||
         hasTrustedRequiredAnnotation(field) ||
@@ -295,7 +296,7 @@ private fun BeanPropertyDefinition.toSchemaPropertyMetadata(
         childType = primaryMember?.type?.let { type ->
             if (type.isReferenceType) type.referencedType ?: type.containedType(0) else type
         },
-        kotlinNullable = kotlinNullability == true,
+        kotlinNullable = isKotlinNullable(ownerType, kotlinName),
     )
 }
 
@@ -319,11 +320,22 @@ private fun hasTrustedRequiredAnnotation(member: tools.jackson.databind.introspe
 }
 
 /**
- * True when [propertyName] is a Kotlin property of [ownerType] declared as `T?`.
+ * True when [propertyName] is a Kotlin property of [ownerType] declared as `T?` without a
+ * constructor default value. Such a property is rendered required and nullable.
  * False for Java classes and for names that are not Kotlin properties.
+ *
+ * A `T?` with a default, such as `val retries: Int? = 3`, keeps the plain optional schema:
+ * a required property would make a native model answer `null`, and Jackson's Kotlin module
+ * binds that `null` over the default, which it applies only to a missing property.
  */
 internal fun isKotlinNullable(ownerType: Class<*>, propertyName: String): Boolean =
-    kotlinPropertyNullability(ownerType, propertyName) == true
+    kotlinPropertyNullability(ownerType, propertyName) == true &&
+        !hasConstructorDefault(ownerType, propertyName)
+
+private fun hasConstructorDefault(ownerType: Class<*>, propertyName: String): Boolean =
+    ownerType.kotlin.primaryConstructor?.parameters
+        ?.firstOrNull { it.name == propertyName }
+        ?.isOptional == true
 
 private fun kotlinPropertyNullability(ownerType: Class<*>, propertyName: String): Boolean? {
     if (!ownerType.isAnnotationPresent(Metadata::class.java)) {

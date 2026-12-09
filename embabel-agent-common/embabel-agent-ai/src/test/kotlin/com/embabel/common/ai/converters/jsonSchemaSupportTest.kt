@@ -33,10 +33,10 @@ class JsonSchemaSupportTest {
 
     private data class WithKotlinNullable(
         val required: String,
-        val optionalString: String? = null,
-        val optionalInt: Int? = null,
-        val optionalDouble: Double? = null,
-        val optionalBoolean: Boolean? = null,
+        val optionalString: String?,
+        val optionalInt: Int?,
+        val optionalDouble: Double?,
+        val optionalBoolean: Boolean?,
     )
 
     private data class WithJavaOptional(
@@ -92,8 +92,8 @@ class JsonSchemaSupportTest {
     @Nested
     inner class KotlinNullableSchemaType {
 
-        // A Kotlin T? renders as a required nullable union, as a required Java Optional<T> does,
-        // so native structured output accepts it in DEFAULT mode.
+        // A Kotlin T? without a default renders as a required nullable union, as a required
+        // Java Optional<T> does, so native structured output accepts it in DEFAULT mode.
 
         private fun typeNames(field: String) =
             schemaPropertyNode(WithKotlinNullable::class.java, field).path("type").stringItems()

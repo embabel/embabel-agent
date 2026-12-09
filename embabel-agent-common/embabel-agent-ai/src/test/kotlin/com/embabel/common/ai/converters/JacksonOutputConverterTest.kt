@@ -119,6 +119,11 @@ class JacksonOutputConverterTest {
         @field:JsonProperty("nick_name") val nickName: String?,
     )
 
+    data class KotlinPlan(
+        val steps: List<String>,
+        val retries: Int? = 3,
+    )
+
     data class KotlinNullableChildParent(
         val requiredName: String,
         val optionalChild: KotlinRequiredChild?,
@@ -226,6 +231,16 @@ class JacksonOutputConverterTest {
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
             assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("full_name", "nick_name")
+        }
+
+        @Test
+        fun `leaves a Kotlin nullable property with a default value optional and non-null typed`() {
+            // A required nullable property makes a native model answer null, which Jackson binds over the default.
+            val converter = JacksonOutputConverter(KotlinPlan::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactly("steps")
+            assertThat(schema.path("properties").path("retries").path("type").asString()).isEqualTo("integer")
         }
 
         @Test
