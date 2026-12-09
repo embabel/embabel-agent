@@ -26,9 +26,12 @@ import tools.jackson.module.kotlin.jacksonObjectMapper
  * does not run a tool again for a request it already answered.
  *
  * A retry restarts the tool loop from the original messages, so the model usually asks
- * for the same tools again. Each result from an earlier attempt can be reused once per
- * attempt, matched by tool name and arguments. Calls made within the same attempt run
- * as usual.
+ * for the same tools again. Each successful result from an earlier attempt can be reused
+ * once per attempt, matched by tool name and arguments. A call that threw or returned
+ * [Tool.Result.Error] is not remembered, so it runs again. Calls made within the same
+ * attempt run as usual.
+ *
+ * Guards the undecorated tool, so it sees exceptions before they are turned into text.
  */
 internal class CompletedToolCalls {
 
@@ -68,7 +71,9 @@ internal class CompletedToolCalls {
                 logger.info("Reusing result of tool {} from an earlier attempt instead of running it again", definition.name)
                 return it
             }
-            return delegate.call(input, context).also { record(key, it) }
+            return delegate.call(input, context).also {
+                if (it !is Tool.Result.Error) record(key, it)
+            }
         }
     }
 

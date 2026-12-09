@@ -292,13 +292,11 @@ abstract class AbstractLlmOperations(
         val completedToolCalls = CompletedToolCalls()
         val interactionWithToolDecoration = interaction.copy(
             tools = allTools.map {
-                completedToolCalls.guard(
-                    toolDecorator.decorate(
-                        tool = it,
-                        agentProcess = agentProcess,
-                        action = action,
-                        llmOptions = interaction.llm,
-                    )
+                toolDecorator.decorate(
+                    tool = completedToolCalls.guard(it),
+                    agentProcess = agentProcess,
+                    action = action,
+                    llmOptions = interaction.llm,
                 )
             })
 
@@ -409,13 +407,11 @@ abstract class AbstractLlmOperations(
         val completedToolCalls = CompletedToolCalls()
         val interactionWithToolDecoration = interaction.copy(
             tools = allTools.map {
-                completedToolCalls.guard(
-                    toolDecorator.decorate(
-                        tool = it,
-                        agentProcess = agentProcess,
-                        action = action,
-                        llmOptions = interaction.llm,
-                    )
+                toolDecorator.decorate(
+                    tool = completedToolCalls.guard(it),
+                    agentProcess = agentProcess,
+                    action = action,
+                    llmOptions = interaction.llm,
                 )
             }
         )
@@ -466,13 +462,11 @@ abstract class AbstractLlmOperations(
         val completedToolCalls = CompletedToolCalls()
         val interactionWithToolDecoration = interaction.copy(
             tools = allTools.map {
-                completedToolCalls.guard(
-                    toolDecorator.decorate(
-                        tool = it,
-                        agentProcess = agentProcess,
-                        action = action,
-                        llmOptions = interaction.llm,
-                    )
+                toolDecorator.decorate(
+                    tool = completedToolCalls.guard(it),
+                    agentProcess = agentProcess,
+                    action = action,
+                    llmOptions = interaction.llm,
                 )
             }
         )
@@ -523,13 +517,11 @@ abstract class AbstractLlmOperations(
         val completedToolCalls = CompletedToolCalls()
         val interactionWithToolDecoration = interaction.copy(
             tools = allTools.map {
-                completedToolCalls.guard(
-                    toolDecorator.decorate(
-                        tool = it,
-                        agentProcess = agentProcess,
-                        action = action,
-                        llmOptions = interaction.llm,
-                    )
+                toolDecorator.decorate(
+                    tool = completedToolCalls.guard(it),
+                    agentProcess = agentProcess,
+                    action = action,
+                    llmOptions = interaction.llm,
                 )
             }
         )

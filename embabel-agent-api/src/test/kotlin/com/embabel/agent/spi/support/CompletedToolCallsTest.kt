@@ -129,6 +129,45 @@ class CompletedToolCallsTest {
     }
 
     @Nested
+    inner class RetryAfterToolFailed {
+
+        @Test
+        fun `tool that threw runs again on retry`() {
+            var calls = 0
+            val flakyTool = TestTool("send_email", "Sends an email") {
+                calls++
+                if (calls == 1) throw IllegalStateException("SMTP down")
+                Tool.Result.text("""{"sent": true}""")
+            }
+            val sender = scriptedSender(
+                { toolCall("call_1") },
+                { throw TransientAiException("503 from provider") },
+                { toolCall("call_2") },
+                { text("done") },
+            )
+            createObject(sender, String::class.java, flakyTool)
+            assertEquals(2, calls)
+        }
+
+        @Test
+        fun `tool that returned an error runs again on retry`() {
+            var calls = 0
+            val flakyTool = TestTool("send_email", "Sends an email") {
+                calls++
+                if (calls == 1) Tool.Result.error("SMTP down") else Tool.Result.text("""{"sent": true}""")
+            }
+            val sender = scriptedSender(
+                { toolCall("call_1") },
+                { throw TransientAiException("503 from provider") },
+                { toolCall("call_2") },
+                { text("done") },
+            )
+            createObject(sender, String::class.java, flakyTool)
+            assertEquals(2, calls)
+        }
+    }
+
+    @Nested
     inner class WithoutRetry {
 
         @Test
@@ -158,7 +197,7 @@ class CompletedToolCallsTest {
 
     private fun text(content: String) = LlmMessageResponse(message = AssistantMessage(content), textContent = content)
 
-    private fun <O> createObject(sender: LlmMessageSender, outputClass: Class<O>): O {
+    private fun <O> createObject(sender: LlmMessageSender, outputClass: Class<O>, tool: Tool = sendEmail): O {
         val modelProvider = mockk<ModelProvider>()
         every { modelProvider.getLlm(any()) } returns
             SpringAiLlmService("test", "provider", FakeChatModel("unused"), DefaultOptionsConverter)
@@ -173,7 +212,7 @@ class CompletedToolCallsTest {
             messages = listOf(UserMessage("Email the customer once")),
             interaction = LlmInteraction(
                 id = InteractionId("completed-tool-calls"),
-                tools = listOf(sendEmail),
+                tools = listOf(tool),
                 llm = LlmOptions(),
             ),
             outputClass = outputClass,
