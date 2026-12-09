@@ -30,6 +30,7 @@ import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.Metadata
+import kotlin.reflect.KProperty1
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
 
@@ -104,9 +105,10 @@ fun JsonNode.itemsNode(): JsonNode? = get("items")
  * Kotlin nullability, explicit `@JsonProperty(required = true)`, bean validation
  * `@NotNull`, and Java primitives.
  *
- * A Kotlin `T?` property is required too when its schema admits `null`, as the schema
- * generator renders it for a [JacksonOutputConverter]: native structured output needs every
- * property required, and the model then answers `null` instead of omitting the property.
+ * A Kotlin `T?` property without a constructor default is required too when its schema admits
+ * `null`, as the schema generator renders it for a [JacksonOutputConverter]: native structured
+ * output needs every property required, and the model then answers `null` instead of omitting
+ * the property. A `T?` with a default stays optional unless annotated, so the default applies.
  */
 fun JsonNode.normalizeRequiredFields(type: java.lang.reflect.Type, objectMapper: ObjectMapper): JsonNode =
     apply {
@@ -283,20 +285,20 @@ private fun BeanPropertyDefinition.toSchemaPropertyMetadata(
     ownerType: Class<*>,
 ): SchemaPropertyMetadata {
     // internalName is the Kotlin property name even when @JsonProperty or a naming strategy renames it.
-    val kotlinName = if (kotlinPropertyNullability(ownerType, internalName) != null) internalName else name
-    val kotlinNullability = kotlinPropertyNullability(ownerType, kotlinName)
+    val kotlinProperty = findKotlinProperty(ownerType, internalName)
+        ?: if (name != internalName) findKotlinProperty(ownerType, name) else null
     val required = isRequired ||
         hasTrustedRequiredAnnotation(primaryMember) ||
         hasTrustedRequiredAnnotation(field) ||
         hasTrustedRequiredAnnotation(getter) ||
-        kotlinNullability == false
+        kotlinProperty?.returnType?.isMarkedNullable == false
 
     return SchemaPropertyMetadata(
         required = required,
         childType = primaryMember?.type?.let { type ->
             if (type.isReferenceType) type.referencedType ?: type.containedType(0) else type
         },
-        kotlinNullable = isKotlinNullable(ownerType, kotlinName),
+        kotlinNullable = kotlinProperty != null && isNullableWithoutDefault(ownerType, kotlinProperty),
     )
 }
 
@@ -328,24 +330,20 @@ private fun hasTrustedRequiredAnnotation(member: tools.jackson.databind.introspe
  * a required property would make a native model answer `null`, and Jackson's Kotlin module
  * binds that `null` over the default, which it applies only to a missing property.
  */
-internal fun isKotlinNullable(ownerType: Class<*>, propertyName: String): Boolean =
-    kotlinPropertyNullability(ownerType, propertyName) == true &&
-        !hasConstructorDefault(ownerType, propertyName)
+internal fun isKotlinNullableWithoutDefault(ownerType: Class<*>, propertyName: String): Boolean =
+    findKotlinProperty(ownerType, propertyName)?.let { isNullableWithoutDefault(ownerType, it) } == true
 
-private fun hasConstructorDefault(ownerType: Class<*>, propertyName: String): Boolean =
-    ownerType.kotlin.primaryConstructor?.parameters
-        ?.firstOrNull { it.name == propertyName }
-        ?.isOptional == true
+private fun isNullableWithoutDefault(ownerType: Class<*>, property: KProperty1<*, *>): Boolean =
+    property.returnType.isMarkedNullable &&
+        ownerType.kotlin.primaryConstructor?.parameters
+            ?.firstOrNull { it.name == property.name }
+            ?.isOptional != true
 
-private fun kotlinPropertyNullability(ownerType: Class<*>, propertyName: String): Boolean? {
+private fun findKotlinProperty(ownerType: Class<*>, propertyName: String): KProperty1<*, *>? {
     if (!ownerType.isAnnotationPresent(Metadata::class.java)) {
         return null
     }
-
-    return ownerType.kotlin.memberProperties
-        .firstOrNull { it.name == propertyName }
-        ?.returnType
-        ?.isMarkedNullable
+    return ownerType.kotlin.memberProperties.firstOrNull { it.name == propertyName }
 }
 
 /**

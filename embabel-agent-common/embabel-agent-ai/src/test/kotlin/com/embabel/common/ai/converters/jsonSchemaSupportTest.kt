@@ -39,6 +39,13 @@ class JsonSchemaSupportTest {
         val optionalBoolean: Boolean?,
     )
 
+    private data class WithKotlinNullableDefaults(
+        val optionalString: String? = null,
+        val optionalInt: Int? = null,
+        val optionalDouble: Double? = null,
+        val optionalBoolean: Boolean? = null,
+    )
+
     private data class WithJavaOptional(
         @JsonProperty(required = true) val optionalString: Optional<String>,
         @JsonProperty(required = true) val optionalInt: Optional<Int>,
@@ -121,6 +128,35 @@ class JsonSchemaSupportTest {
         @Test
         fun `non-null String produces scalar type`() {
             assertThat(schemaPropertyNode(WithKotlinNullable::class.java, "required").schemaType()).isEqualTo("string")
+        }
+    }
+
+    @Nested
+    inner class KotlinNullableWithDefaultSchemaType {
+
+        // A Kotlin T? with a default keeps main's plain scalar type, so a missing value takes the default.
+
+        private fun typeName(field: String) =
+            schemaPropertyNode(WithKotlinNullableDefaults::class.java, field).schemaType()
+
+        @Test
+        fun `nullable String with a default produces scalar type node`() {
+            assertThat(typeName("optionalString")).isEqualTo("string")
+        }
+
+        @Test
+        fun `nullable Int with a default produces scalar type node`() {
+            assertThat(typeName("optionalInt")).isEqualTo("integer")
+        }
+
+        @Test
+        fun `nullable Double with a default produces scalar type node`() {
+            assertThat(typeName("optionalDouble")).isEqualTo("number")
+        }
+
+        @Test
+        fun `nullable Boolean with a default produces scalar type node`() {
+            assertThat(typeName("optionalBoolean")).isEqualTo("boolean")
         }
     }
 
