@@ -233,10 +233,13 @@ internal class ParallelToolLoop(
         checkForActionTerminationSignal()
 
         // 7. Apply injection strategy once (using last successful result's context)
-        val lastSuccess = results.filterIsInstance<ParallelToolResult.Success>().lastOrNull()
+        val successes = results.filterIsInstance<ParallelToolResult.Success>()
+        val lastSuccess = successes.lastOrNull()
         if (lastSuccess != null) {
             applyInjectionStrategy(lastSuccess.toolCall, lastSuccess.resultContent, state)
         }
+
+        state.returnDirectContent = successes.lastOrNull { it.returnDirect }?.resultContent
 
         return true
     }
@@ -247,7 +250,7 @@ internal class ParallelToolLoop(
     ): ParallelToolResult {
         return try {
             val (result, resultContent) = executeToolCall(tool, toolCall)
-            ParallelToolResult.Success(toolCall, result, resultContent)
+            ParallelToolResult.Success(toolCall, result, resultContent, tool.metadata.returnDirect)
         } catch (e: ReplanRequestedException) {
             ParallelToolResult.ReplanRequest(toolCall, e.reason, e.blackboardUpdater)
         } catch (e: Exception) {
@@ -310,6 +313,7 @@ internal class ParallelToolLoop(
             override val toolCall: ToolCall,
             val result: Tool.Result,
             val resultContent: String,
+            val returnDirect: Boolean,
         ) : ParallelToolResult()
 
         data class ReplanRequest(

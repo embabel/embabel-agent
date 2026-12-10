@@ -57,7 +57,8 @@ interface PricingModel {
      */
     fun costOf(usage: NativeUsage): Double =
         costOf(usage.inputTokens, usage.outputTokens, usage.cacheReadInputTokens, usage.cacheWriteInputTokens) +
-            usdPerCacheWriteLongInputToken() * usage.cacheWriteLongInputTokens
+            usdPerCacheWriteLongInputToken() * usage.cacheWriteLongInputTokens +
+            maxOf(usdPerCacheWriteInputToken(), usdPerCacheWriteLongInputToken()) * usage.cacheWriteUnknownTtlInputTokens
 
     /**
      * Implementations that override the 2-argument [costOf] must override this one too:

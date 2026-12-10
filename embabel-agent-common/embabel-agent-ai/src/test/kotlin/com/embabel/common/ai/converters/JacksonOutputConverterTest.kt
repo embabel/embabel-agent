@@ -15,6 +15,9 @@
  */
 package com.embabel.common.ai.converters
 
+import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.annotation.JsonSubTypes
+import com.fasterxml.jackson.annotation.JsonTypeInfo
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.cfg.DateTimeFeature
 import tools.jackson.databind.json.JsonMapper
@@ -90,23 +93,69 @@ class JacksonOutputConverterTest {
         val optional: String?,
     )
 
-    // Kotlin T? emits scalar "type":"object" — NOT a union type
+    enum class TicketPriority { HIGH, LOW }
+
+    data class KotlinTicket(
+        val title: String,
+        val priority: TicketPriority?,
+    )
+
+    data class KotlinSharedNullableChildren(
+        val first: KotlinRequiredChild?,
+        val second: KotlinRequiredChild?,
+    )
+
+    data class KotlinCategory(
+        val name: String,
+        val parent: KotlinCategory?,
+    )
+
+    data class KotlinCatalog(
+        val root: KotlinCategory,
+    )
+
+    data class KotlinRenamedProperties(
+        @field:JsonProperty("full_name") val fullName: String,
+        @field:JsonProperty("nick_name") val nickName: String?,
+    )
+
+    data class KotlinPlan(
+        val steps: List<String>,
+        val retries: Int? = 3,
+    )
+
     data class KotlinNullableChildParent(
         val requiredName: String,
         val optionalChild: KotlinRequiredChild?,
+    )
+
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+    @JsonSubTypes(
+        JsonSubTypes.Type(value = Circle::class, name = "circle"),
+        JsonSubTypes.Type(value = Square::class, name = "square"),
+    )
+    sealed interface Shape
+
+    data class Circle(@field:JsonProperty(required = true) val radius: Double) : Shape
+
+    data class Square(@field:JsonProperty(required = true) val side: Double) : Shape
+
+    data class Drawing(
+        val title: String,
+        val shape: Shape,
     )
 
     @Nested
     inner class SchemaNormalizationTests {
 
         @Test
-        fun `marks Kotlin non-null properties as required`() {
+        fun `marks Kotlin non-null and nullable properties as required`() {
             val converter = JacksonOutputConverter(KotlinRequiredParent::class.java, objectMapper)
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
-            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("child", "title")
-            assertThat(schema.path("properties").path("optional").requiredFieldNames()).isEmpty()
-            assertThat(schema.path("properties").path("child").requiredFieldNames()).containsExactlyInAnyOrder("name")
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("child", "title", "optional")
+            assertThat(schema.path("properties").path("child").requiredFieldNames())
+                .containsExactlyInAnyOrder("name", "note")
         }
 
         @Test
@@ -137,12 +186,70 @@ class JacksonOutputConverterTest {
         }
 
         @Test
-        fun `normalizes required fields inside Kotlin nullable child without crashing`() {
+        fun `renders a Kotlin nullable child as a required nullable object`() {
             val converter = JacksonOutputConverter(KotlinNullableChildParent::class.java, objectMapper)
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
-            // requiredName is non-null → required; optionalChild is Kotlin T? → not required
-            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("requiredName")
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("requiredName", "optionalChild")
+            val optionalChild = schema.path("properties").path("optionalChild")
+            assertThat(optionalChild.path("type").stringItems()).containsExactlyInAnyOrder("object", "null")
+            assertThat(optionalChild.requiredFieldNames()).containsExactlyInAnyOrder("name", "note")
+        }
+
+        @Test
+        fun `marks a Kotlin nullable enum as required with a null branch`() {
+            val converter = JacksonOutputConverter(KotlinTicket::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("title", "priority")
+            assertThat(schema.path("properties").path("priority").path("anyOf").values().map { it.path("type").asString() })
+                .containsExactlyInAnyOrder("null", "string")
+        }
+
+        @Test
+        fun `marks properties that share a nullable Kotlin child type as required`() {
+            val converter = JacksonOutputConverter(KotlinSharedNullableChildren::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("first", "second")
+            assertThat(schema.path("properties").path("first").requiredFieldNamesOrRefResolved(schema))
+                .containsExactlyInAnyOrder("name", "note")
+        }
+
+        @Test
+        fun `normalizes a Kotlin type that refers to itself through a nullable property`() {
+            val converter = JacksonOutputConverter(KotlinCatalog::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.path("properties").path("root").requiredFieldNamesOrRefResolved(schema))
+                .containsExactlyInAnyOrder("name", "parent")
+        }
+
+        @Test
+        fun `marks renamed Kotlin non-null and nullable properties as required`() {
+            val converter = JacksonOutputConverter(KotlinRenamedProperties::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("full_name", "nick_name")
+        }
+
+        @Test
+        fun `leaves a Kotlin nullable property with a default value optional and non-null typed`() {
+            // A required nullable property makes a native model answer null, which Jackson binds over the default.
+            val converter = JacksonOutputConverter(KotlinPlan::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactly("steps")
+            assertThat(schema.path("properties").path("retries").path("type").asString()).isEqualTo("integer")
+        }
+
+        @Test
+        fun `keeps subtype-only required fields of a polymorphic property`() {
+            val converter = JacksonOutputConverter(Drawing::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNamesOfObjectsDeclaring("radius")).singleElement().matches { "radius" in it }
+            assertThat(schema.requiredFieldNamesOfObjectsDeclaring("side")).singleElement().matches { "side" in it }
         }
 
         @Test
@@ -940,4 +1047,16 @@ private fun tools.jackson.databind.JsonNode.requiredFieldNamesOrRefResolved(
     }
 
     return requiredFieldNames()
+}
+
+private fun tools.jackson.databind.JsonNode.requiredFieldNamesOfObjectsDeclaring(propertyName: String): List<Set<String>> {
+    val found = mutableListOf<Set<String>>()
+    fun walk(node: tools.jackson.databind.JsonNode) {
+        if (node.path("properties").has(propertyName)) {
+            found.add(node.requiredFieldNames())
+        }
+        node.values().forEach { walk(it) }
+    }
+    walk(this)
+    return found
 }

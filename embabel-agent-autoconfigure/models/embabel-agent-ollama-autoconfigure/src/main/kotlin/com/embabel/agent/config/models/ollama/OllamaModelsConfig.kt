@@ -260,6 +260,7 @@ class OllamaModelsConfig(
             name = uniqueModelName,
             model = springEmbeddingModel,
             provider = OllamaModels.PROVIDER,
+            pricingModel = PricingModel.ALL_YOU_CAN_EAT,
         )
     }
 

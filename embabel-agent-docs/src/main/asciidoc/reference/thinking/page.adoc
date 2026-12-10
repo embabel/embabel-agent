@@ -247,7 +247,8 @@ LlmOptions.withModel("claude-sonnet-5-5").withReasoningEffort(ReasoningEffort.LO
 ----
 
 Set it for a role in configuration, for example `embabel.models.roles.best.anthropic.reasoning-effort=low`.
-A caller that chooses its own thinking, such as `withoutThinking()` or a token budget, does not inherit the role's effort; a caller's own effort always applies.
+A caller that chooses its own thinking, such as `withoutThinking()` or a token budget, does not inherit the role's effort.
+A caller's explicit effort takes precedence over the role's effort, subject to the provider limits below.
 Extraction-only thinking, such as `Thinking.withExtraction()` or `PromptRunner.thinking()`, chooses neither, so it inherits the role's effort.
 So does thinking configured or stored as `enabled: false` with `extract-thinking: true` and no token budget.
 Every `LlmOptions` JSON now includes `"reasoningEffort":null`, so readers that reject unknown JSON properties need this version before reading it.
@@ -262,6 +263,7 @@ To turn thinking off and still extract, add `opt-out: true`.
 
 | Anthropic
 | `LOW` to `MAX` as `output_config.effort`, with thinking left at the model's default unless the caller set thinking. The effort takes precedence over the effort a `Thinking.withTokenBudget` budget maps to. Embabel omits effort for models that do not support the parameter; Anthropic rejects a level the model does not offer. See https://platform.claude.com/docs/en/build-with-claude/effort[Anthropic's effort levels]. `NONE` disables thinking on models whose catalog entry declares `thinking.can_be_disabled: true` in `anthropic-models.yml`, and fails with `UnsupportedOperationException` on any other model.
+On Claude Sonnet 5.5, `withoutThinking()` sends `between_tools`, which Anthropic rejects above `HIGH`. Embabel lowers `XHIGH` and `MAX` to `HIGH` and warns once per model.
 
 | Google GenAI
 a| `LOW`, `MEDIUM` and `HIGH` are sent as the Gemini `thinkingLevel` of the same name.
@@ -286,6 +288,10 @@ capabilities; no provider-specific configuration is required at the application 
 ===== Anthropic
 
 Native adaptive thinking is fully supported for Claude ≥4.7 models (see <<Native Thinking>> above).
+
+On Claude Sonnet 5.5, `withoutThinking()` sends `thinking: {"type":"between_tools"}` to skip up-front thinking before each response.
+Anthropic still returns short progress updates between tool calls as thinking blocks.
+Keep the same effort throughout a conversation using `between_tools`: Anthropic returns HTTP 400 if you change it mid-conversation.
 
 On adaptive models the token budget passed to `Thinking.withTokenBudget(n)` is mapped to an
 effort level rather than used as a hard cap:

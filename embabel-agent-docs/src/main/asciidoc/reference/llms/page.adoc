@@ -1484,10 +1484,17 @@ Cache reads and writes count as input tokens: `Usage.promptTokens` includes them
 Token totals, cost and early-termination budgets therefore include cached input.
 Bundled Anthropic models carry Anthropic's published cache-read and 5-minute cache-write rates.
 An Anthropic or Bedrock Claude model whose pricing model does not set cache rates prices cache reads at its input rate, so cost is never under-stated, and cache writes at 125% of it.
-That is Anthropic's 5-minute cache-write rate for current models, but Anthropic sets prices per model, so set the cache rates explicitly for a model priced differently.
+Through the Anthropic API, writes with the 1-hour cache TTL are priced at 200% instead.
+Embabel does not read the TTL of Bedrock writes, so it prices all of them at the 5-minute rate.
+125% is Anthropic's 5-minute cache-write rate for current models, but Anthropic sets prices per model, so set the cache rates explicitly for a model priced differently.
 This holds for configured models and for models built with `AnthropicModelFactory`, such as bring-your-own-key models.
-Other models price both at the input rate.
-Anthropic and Bedrock models can override either rate in their `pricing_model` with `usd_per1m_cache_read_input_tokens` or `usd_per1m_cache_write_input_tokens`, for example when using the 1-hour cache TTL.
+When an Anthropic stream does not report the lifetime of its cache writes, they are priced at the higher of the two write rates and the cost is marked as an estimate.
+Bundled DeepSeek models carry cache-hit rates.
+Any other model without cache rates prices cache reads and 5-minute cache writes at its input rate.
+Anthropic and Bedrock models can override these rates in their `pricing_model`.
+`usd_per1m_cache_read_input_tokens` sets the cache-read rate and `usd_per1m_cache_write_input_tokens` the 5-minute write rate.
+Through the Anthropic API, `usd_per1m_cache_write_long_input_tokens` sets the 1-hour write rate.
+For a Bedrock model that uses the 1-hour cache TTL, set `usd_per1m_cache_write_input_tokens`, because all its writes are priced at that rate.
 
 Streaming cache counts depend on the provider's Spring AI adapter.
 Spring AI's Anthropic streaming adapter takes cache counts only from the final `message_delta` event, whose usage Anthropic's API schema defines as cumulative.
@@ -1689,8 +1696,9 @@ static class MonthItem {
 ===== Limitations
 
 - **Required fields**: OpenAI native structured output requires `required` to include every property. Optional Java reference fields are not treated as required unless annotated, for example with `@JsonProperty(required = true)` or `@NotNull`.
-- **Optional values**: Provider-native optionality usually needs nullable required properties, for example `type: ["string", "null"]`, rather than omitting the property from `required`.
-- **Nested and nullable arrays**: In the `DEFAULT` mode, arrays of arrays (`List<List<T>>`) and nullable arrays (`Optional<List<T>>`) fail the compatibility check, so Embabel falls back to normal object construction for them.
+- **Optional values**: Provider-native optionality usually needs nullable required properties, for example `type: ["string", "null"]`, rather than omitting the property from `required`. A Kotlin `T?` property gets this shape automatically: it is sent as required and typed as a nullable union, as an annotated Java `Optional<T>` is, so `data class Person(val name: String, val nickname: String?)` uses the native path in `DEFAULT` mode and the model answers `null` for a missing nickname. A `T?` property with a default value, such as `val retries: Int? = 3` or `= null`, keeps its plain type and, unless annotated as required, stays optional, so the default applies when the model leaves it out; a class with such an optional property falls back in `DEFAULT` mode.
+- **Nested and nullable arrays**: In the `DEFAULT` mode, arrays of arrays (`List<List<T>>`) and nullable arrays (`Optional<List<T>>`, Kotlin `List<T>?`) fail the compatibility check, so Embabel falls back to normal object construction for them.
+- **Nullable enums and shared types**: A nullable enum is rendered with `anyOf`, and a nullable object whose type appears more than once in the schema is rendered as a `$ref`, sometimes inside `anyOf`. The `DEFAULT` compatibility check rejects both keywords, so Embabel falls back for these too. This applies to Java `Optional<T>` and Kotlin `T?` alike.
 - **Streaming**: Native structured output is not supported for streaming by Spring AI currently
 - **`ifPossible` APIs**: `createObjectIfPossible` and related paths use `MaybeReturn` semantics and stay on Embabel's fallback object construction path.
 - **Provider coverage**: OpenAI-compatible `response_format` is the primary supported path. Models built on the OpenAI Responses API send the same schema as `text.format`; see <<reference.customizing>> for their `nativeSupport` settings. Anthropic native structured output is currently disabled by default until its semantics are verified.
@@ -1772,7 +1780,7 @@ They can still define the schema of any other enum.
 ===== Customizing the JSON Schema Generator
 
 Embabel generates the JSON Schema for structured output with https://central.sonatype.com/artifact/com.github.victools/jsonschema-generator[victools jsonschema-generator].
-The default configuration already describes Java `Optional<T>` of a scalar or an object as a nullable type, and arrays of scalars and of objects as arrays; native structured output accepts both when the properties are required (see Limitations above).
+The default configuration already describes Java `Optional<T>` and Kotlin `T?` without a default value, of a scalar or an object, as a nullable type, and arrays of scalars and of objects as arrays; native structured output accepts both when the properties are required (see Limitations above).
 Other types are not described correctly by the default configuration, for example collections and optional values of other JVM languages, or custom value types.
 To change how such a type is described, declare a `SchemaGeneratorCustomizer` as a Spring bean.
 It receives the victools `SchemaGeneratorConfigBuilder` for structured-output calls, streaming or not, so it can add victools modules, custom definitions or other settings.

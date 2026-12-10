@@ -123,9 +123,12 @@ open class JacksonOutputConverter<T : Any> protected constructor(
      * Template method that allows for customization of the JSON Schema generator.
      * By defaults, this method generates a configuration that uses [Draft 2020-12](https://json-schema.org/draft/2020-12#draft-2020-12)
      * of the specification, with the [JacksonSchemaModule] enabled.
+     * A Kotlin `T?` field without a constructor default is rendered nullable, in the same shape
+     * as a Java `Optional<T>`, for example `{"type": ["string", "null"]}`. A `T?` with a default
+     * keeps its plain type, so a missing value takes the default.
      */
     protected open fun schemaGeneratorConfigBuilder(): SchemaGeneratorConfigBuilder {
-        return SchemaGeneratorConfigBuilder(
+        val builder = SchemaGeneratorConfigBuilder(
             SchemaVersion.DRAFT_2020_12,
             OptionPreset.PLAIN_JSON
         )
@@ -135,7 +138,12 @@ open class JacksonOutputConverter<T : Any> protected constructor(
                     JacksonOption.RESPECT_JSONPROPERTY_ORDER
                 )
             )
-            .with(Option.FORBIDDEN_ADDITIONAL_PROPERTIES_BY_DEFAULT);
+            .with(Option.FORBIDDEN_ADDITIONAL_PROPERTIES_BY_DEFAULT)
+        // null leaves other fields, such as Optional<T> or a Kotlin T? with a default, to the generator's own rules.
+        builder.forFields().withNullableCheck { field ->
+            isKotlinNullableWithoutDefault(field.declaringType.erasedType, field.declaredName).takeIf { it }
+        }
+        return builder
     }
 
     /**

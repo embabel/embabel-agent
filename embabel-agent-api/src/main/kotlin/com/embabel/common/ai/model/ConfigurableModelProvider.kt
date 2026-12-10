@@ -751,6 +751,7 @@ class ConfigurableModelProvider @JvmOverloads constructor(
             }
         }
         checkNestedRoles()
+        warnOnDuplicateLlmNames()
         logger.info(infoString(verbose = true))
 
         properties.embeddingServices.forEach { (role, model) ->
@@ -798,6 +799,26 @@ class ConfigurableModelProvider @JvmOverloads constructor(
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Report each LLM name registered more than once. Every lookup by name takes the first
+     * registration, so the others are unreachable by name, and nothing else would tell the user.
+     *
+     * A warning rather than a startup failure: local runners and OpenAI-compatible providers can
+     * register the same model id, and a deployment that works today must keep starting.
+     */
+    private fun warnOnDuplicateLlmNames() {
+        llms.groupBy { it.name }.filterValues { it.size > 1 }.forEach { (name, services) ->
+            logger.warn(
+                "LLM '{}' is registered {} times: {}. Lookups by name use only the first listed.{} Remove the registration you do not mean to use.",
+                name, services.size,
+                services.joinToString { "${it.provider} (${if (it.pricingModel == null) "unpriced" else "priced"})" },
+                if (services.first().pricingModel == null && services.any { it.pricingModel != null })
+                    " The first is unpriced, so a run's reported cost is incomplete, and a run with an explicit cost limit stops when it calls this model."
+                else "",
+            )
         }
     }
 

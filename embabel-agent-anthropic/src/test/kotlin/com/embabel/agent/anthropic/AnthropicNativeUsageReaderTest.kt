@@ -17,10 +17,30 @@ package com.embabel.agent.anthropic
 
 import com.anthropic.core.jsonMapper
 import com.anthropic.models.messages.Usage as AnthropicSdkUsage
+import com.embabel.common.ai.model.NativeUsage
+import org.springframework.ai.chat.metadata.DefaultUsage
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class AnthropicNativeUsageReaderTest {
+
+    @Test
+    fun `stream estimate keeps uncached input under either Spring prompt convention`() {
+        for ((prompt, excludesCache) in listOf(100 to true, 950 to false)) {
+            val usage = DefaultUsage(prompt, 5, prompt + 5, null, 800L, 50L)
+            assertEquals(
+                NativeUsage(inputTokens = 100, outputTokens = 5, cacheReadInputTokens = 800, cacheWriteUnknownTtlInputTokens = 50),
+                AnthropicNativeUsageReader.readStreamAggregate(usage, excludesCache),
+            )
+        }
+    }
+
+    @Test
+    fun `stream with cache reads and no writes needs no estimate`() {
+        val usage = DefaultUsage(100, 5, 105, null, 800L, 0L)
+        assertNull(AnthropicNativeUsageReader.readStreamAggregate(usage, true))
+    }
 
     @Test
     fun `short-TTL writes never go negative when the 1h count exceeds the reported total`() {
