@@ -1136,3 +1136,23 @@ From `DockerConnectionProperties` and `DockerRetryProperties` - configuration fo
 |Per-attempt response timeout: how long one attempt may take, from request to the whole response. Unset keeps 60 seconds for chat completion and embedding calls and 10 minutes for Responses API models. The client retries a timed-out call twice, so a caller waits up to three times this value
 
 |===
+
+====== LM Studio
+
+From `LmStudioProperties`. The chat base URL uses the same version rule as Docker Model Runner. An explicit `/v<digits>` on `base-url` is kept. Otherwise `api-version` is appended. A native `/api` or `/api/v<digits>` path is removed before that, because it is LM Studio's REST API rather than the OpenAI surface. Model discovery stays on `<server>/api/v1/models`.
+
+[cols="3,2,1,4",options="header"]
+|===
+|Property |Type |Default |Description
+
+|`embabel.agent.platform.models.lmstudio.base-url`
+|String
+|`http://localhost:1234`
+|LM Studio server. A trailing `/v<digits>` is kept as the OpenAI base. `/api` and `/api/v<digits>` are native REST paths and are not used as the chat base.
+
+|`embabel.agent.platform.models.lmstudio.api-version`
+|String
+|`v1`
+|API version segment added to `base-url` when it does not already end in `/v<digits>`
+
+|===

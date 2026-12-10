@@ -59,6 +59,12 @@ class LmStudioProperties : OpenAiCompatibleClientProperties(), RetryProperties {
     var baseUrl: String = DEFAULT_BASE_URL
 
     /**
+     * API version segment appended to [baseUrl] when it does not already end in `/v<digits>`.
+     * Same rule as Docker Model Runner's `api-version`.
+     */
+    var apiVersion: String = "v1"
+
+    /**
      * API key for LM Studio. Defaults to null as apiKey isn't supported yet.
      */
     var apiKey: String? = null
@@ -122,7 +128,7 @@ class LmStudioModelsConfig(
     // "Unexpected endpoint or method", which surfaces to the caller as the
     // baffling "`choices` is not set". Normalise here so the configured value
     // stays the plain server address a user would write.
-    baseUrl = chatBaseUrl(lmStudioProperties.baseUrl),
+    baseUrl = chatBaseUrl(lmStudioProperties.baseUrl, lmStudioProperties.apiVersion),
     apiKey = lmStudioProperties.apiKey,
     completionsPath = null,
     embeddingsPath = null,
@@ -146,15 +152,22 @@ class LmStudioModelsConfig(
         }
 
         /**
-         * The URL the OpenAI SDK should treat as its API root. A configured `/v<number>`
-         * is kept as it is. Otherwise LM Studio serves the OpenAI surface under `/v1`,
-         * which replaces a native REST API path (`/api`, `/api/v<number>`) if present.
+         * The URL the OpenAI SDK should treat as its API root.
+         *
+         * A native REST path (`/api` or `/api/v<number>`) is removed first; those are not the
+         * OpenAI surface. Then the same rule as Docker's `dockerApiBaseUrl`: an explicit
+         * `/v<digits>` is kept, otherwise [apiVersion]
+         * (`embabel.agent.platform.models.lmstudio.api-version`) is appended.
          */
-        internal fun chatBaseUrl(baseUrl: String): String {
+        internal fun chatBaseUrl(baseUrl: String, apiVersion: String): String {
             val withoutTrailingSlash = baseUrl.trimEnd('/')
             val suffix = API_SUFFIX.find(withoutTrailingSlash)?.value
-            return if (suffix?.startsWith("/v") == true) withoutTrailingSlash
-            else "${serverRootUrl(withoutTrailingSlash)}/v1"
+            val prepared = if (suffix != null && !suffix.startsWith("/v")) {
+                serverRootUrl(withoutTrailingSlash)
+            } else {
+                withoutTrailingSlash
+            }
+            return if (Regex("/v[0-9]+$").containsMatchIn(prepared)) prepared else "$prepared/$apiVersion"
         }
 
         /**

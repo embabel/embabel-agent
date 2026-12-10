@@ -63,6 +63,7 @@ class LmStudioModelsConfigTest {
 
         // Mock basic dependencies
         every { mockLmStudioProperties.baseUrl } returns "http://127.0.0.1:1234"
+        every { mockLmStudioProperties.apiVersion } returns "v1"
         every { mockLmStudioProperties.apiKey } returns null
         every { mockLmStudioProperties.clientTimeouts() } returns OpenAiClientTimeouts.DEFAULT
         every { mockLmStudioProperties.retryTemplate(any()) } returns mockk(relaxed = true)
@@ -327,17 +328,26 @@ class LmStudioModelsConfigTest {
 
     @Test
     fun `chat base url gains the v1 the SDK expects`() {
-        assertEquals("${LmStudioProperties.DEFAULT_BASE_URL}/v1", LmStudioModelsConfig.chatBaseUrl(LmStudioProperties.DEFAULT_BASE_URL))
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            LmStudioModelsConfig.chatBaseUrl(LmStudioProperties.DEFAULT_BASE_URL, "v1"),
+        )
     }
 
     @Test
     fun `a trailing slash does not produce a double slash`() {
-        assertEquals("${LmStudioProperties.DEFAULT_BASE_URL}/v1", LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/"))
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/", "v1"),
+        )
     }
 
     @Test
     fun `an operator who already wrote v1 is not given two`() {
-        assertEquals("http://host.docker.internal:${LmStudioProperties.DEFAULT_PORT}/v1", LmStudioModelsConfig.chatBaseUrl("http://host.docker.internal:${LmStudioProperties.DEFAULT_PORT}/v1"))
+        assertEquals(
+            "http://host.docker.internal:${LmStudioProperties.DEFAULT_PORT}/v1",
+            LmStudioModelsConfig.chatBaseUrl("http://host.docker.internal:${LmStudioProperties.DEFAULT_PORT}/v1", "v1"),
+        )
     }
 
     @Test
@@ -347,7 +357,7 @@ class LmStudioModelsConfigTest {
         listOf("/api", "/api/v0", "/api/v1", "/api/v1/").forEach { suffix ->
             assertEquals(
                 "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
-                LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}$suffix"),
+                LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}$suffix", "v1"),
                 "baseUrl suffix: $suffix",
             )
         }
@@ -355,14 +365,34 @@ class LmStudioModelsConfigTest {
 
     @Test
     fun `chat base url preserves an explicit version`() {
-        // e.g. `<root>/v2` stays `<root>/v2`, a trailing slash is dropped
+        // e.g. `<root>/v2` stays `<root>/v2`, a trailing slash is dropped, even if apiVersion differs
         mapOf("/v1/" to "/v1", "/v2" to "/v2", "/v2/" to "/v2").forEach { (configured, expected) ->
             assertEquals(
                 "${LmStudioProperties.DEFAULT_BASE_URL}$expected",
-                LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}$configured"),
+                LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}$configured", "v5"),
                 "baseUrl suffix: $configured",
             )
         }
+    }
+
+    @Test
+    fun `a configured api version is appended instead of v1`() {
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v5",
+            LmStudioModelsConfig.chatBaseUrl(LmStudioProperties.DEFAULT_BASE_URL, "v5"),
+        )
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v5",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/", "v5"),
+        )
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v5",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api", "v5"),
+        )
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v5",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api/v0", "v5"),
+        )
     }
 
     @Test
