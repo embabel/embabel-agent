@@ -33,10 +33,11 @@ with process id, parent id, agent name, status, content type, payload, timestamp
 and optimistic version metadata.
 
 The framework does not ship production relational database or cache configuration
-in the API module. Those backends should be configured using the provided starters:
-`embabel-agent-starter-jdbc` for relational databases and
-`embabel-agent-starter-cache` for cache providers such as Redis or Hazelcast.
+in the API module. Add `embabel-agent-starter-jdbc` for relational databases
+(see <<reference.persistence.jdbc>>) or `embabel-agent-cache-core` for cache
+providers (see <<reference.persistence.cache>>).
 
+[[reference.persistence.jdbc]]
 ==== JDBC Provider
 
 Add `embabel-agent-starter-jdbc` and configure a DataSource using standard
@@ -97,6 +98,35 @@ If the application already has a `JdbcTemplate` bean from its own DataSource
 configuration, the auto-configuration uses it directly. If multiple DataSources
 are present, declare the `JdbcTemplate` to use with `@Primary` or supply a
 `JdbcAgentProcessSnapshotStore` bean directly to bypass auto-configuration.
+
+[[reference.persistence.cache]]
+==== Cache Provider
+
+Add `embabel-agent-cache-core`. Its version is managed by
+`embabel-agent-dependencies`.
+
+[source,xml]
+----
+<dependency>
+    <groupId>com.embabel.agent</groupId>
+    <artifactId>embabel-agent-cache-core</artifactId>
+</dependency>
+----
+
+Cache-backed snapshot storage then activates when the application declares an
+`AgentCacheProvider` bean. To use an existing Spring `CacheManager` instead,
+opt in with a property:
+
+[source,properties]
+----
+embabel.agent.platform.cache.provider=spring-cache
+----
+
+The Spring cache adapter has no atomic compare-and-set, so startup fails until
+the application waives that requirement with
+`embabel.agent.platform.cache.require-atomic-compare-and-set=false`. Do this only
+when a single node writes each process. See <<reference.cache>> for regions,
+capabilities and writing a provider.
 
 ==== Configuration
 
