@@ -369,7 +369,7 @@ private fun kotlinNullableWithoutDefaultNames(ownerType: Class<*>): Set<String> 
 
 private fun declaringKotlinClass(type: Class<*>, propertyName: String): Class<*>? =
     generateSequence(type) { it.superclass }
-        .takeWhile { it.isAnnotationPresent(Metadata::class.java) }
+        .filter { it.isAnnotationPresent(Metadata::class.java) }
         .firstOrNull { owner -> owner.kotlin.declaredMemberProperties.any { it.name == propertyName } }
 
 private fun Class<*>.hasPrimaryConstructorParameterWithoutDefault(name: String): Boolean =

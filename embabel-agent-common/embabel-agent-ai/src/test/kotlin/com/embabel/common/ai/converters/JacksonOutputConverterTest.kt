@@ -142,6 +142,11 @@ class JacksonOutputConverterTest {
         val title: String,
     ) : KotlinDefaultingMiddle(input)
 
+    class KotlinChildOfJavaBridge(
+        @JsonProperty("note") input: String?,
+        val title: String,
+    ) : JavaNoteForwardingBridge(input)
+
     data class KotlinNullableChildParent(
         val requiredName: String,
         val optionalChild: KotlinRequiredChild?,
@@ -286,6 +291,16 @@ class JacksonOutputConverterTest {
         @Test
         fun `ignores an intermediate constructor default that a subclass always overrides`() {
             val converter = JacksonOutputConverter(KotlinForwardingGrandchild::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("note", "title")
+            assertThat(schema.path("properties").path("note").path("type").stringItems())
+                .containsExactlyInAnyOrder("string", "null")
+        }
+
+        @Test
+        fun `marks an inherited Kotlin nullable property required through a Java superclass`() {
+            val converter = JacksonOutputConverter(KotlinChildOfJavaBridge::class.java, objectMapper)
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
             assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("note", "title")
