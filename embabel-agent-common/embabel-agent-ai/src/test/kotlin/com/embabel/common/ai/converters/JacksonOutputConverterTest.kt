@@ -124,6 +124,10 @@ class JacksonOutputConverterTest {
         val retries: Int? = 3,
     )
 
+    class KotlinPlanWithBodyDefault(val steps: List<String>, val note: String?) {
+        var retries: Int? = 3
+    }
+
     data class KotlinNullableChildParent(
         val requiredName: String,
         val optionalChild: KotlinRequiredChild?,
@@ -214,6 +218,8 @@ class JacksonOutputConverterTest {
             assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("first", "second")
             assertThat(schema.path("properties").path("first").requiredFieldNamesOrRefResolved(schema))
                 .containsExactlyInAnyOrder("name", "note")
+            assertThat(schema.path("properties").path("second").requiredFieldNamesOrRefResolved(schema))
+                .containsExactlyInAnyOrder("name", "note")
         }
 
         @Test
@@ -240,6 +246,16 @@ class JacksonOutputConverterTest {
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
             assertThat(schema.requiredFieldNames()).containsExactly("steps")
+            assertThat(schema.path("properties").path("retries").path("type").asString()).isEqualTo("integer")
+        }
+
+        @Test
+        fun `leaves a Kotlin nullable property initialized in the class body optional and non-null typed`() {
+            // Reported on #2331: a body property has no constructor parameter, yet its initializer is a default.
+            val converter = JacksonOutputConverter(KotlinPlanWithBodyDefault::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("steps", "note")
             assertThat(schema.path("properties").path("retries").path("type").asString()).isEqualTo("integer")
         }
 

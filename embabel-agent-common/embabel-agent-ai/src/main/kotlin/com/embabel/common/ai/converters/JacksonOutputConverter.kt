@@ -123,9 +123,9 @@ open class JacksonOutputConverter<T : Any> protected constructor(
      * Template method that allows for customization of the JSON Schema generator.
      * By defaults, this method generates a configuration that uses [Draft 2020-12](https://json-schema.org/draft/2020-12#draft-2020-12)
      * of the specification, with the [JacksonSchemaModule] enabled.
-     * A Kotlin `T?` field without a constructor default is rendered nullable, in the same shape
-     * as a Java `Optional<T>`, for example `{"type": ["string", "null"]}`. A `T?` with a default
-     * keeps its plain type, so a missing value takes the default.
+     * A Kotlin `T?` primary-constructor property without a default is rendered nullable, in the same
+     * shape as a Java `Optional<T>`, for example `{"type": ["string", "null"]}`. A `T?` with a default,
+     * or declared in the class body, keeps its plain type, so a missing value takes the default.
      */
     protected open fun schemaGeneratorConfigBuilder(): SchemaGeneratorConfigBuilder {
         val builder = SchemaGeneratorConfigBuilder(
