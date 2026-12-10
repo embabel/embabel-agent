@@ -501,7 +501,12 @@ class ConfigurableModelProviderTest {
             logger.detachAppender(events)
         }
 
-        private fun warnings() = events.list.filter { it.level == Level.WARN }.map { it.formattedMessage }
+        private fun warningEvents() = events.list.filter { it.level == Level.WARN }
+
+        private fun warnings() = warningEvents().map { it.formattedMessage }
+
+        // The warning's second argument is the registration count.
+        private fun registrationCount(event: ILoggingEvent) = event.argumentArray[1]
 
         private fun boot(vararg llms: LlmService<*>) = providerWith(
             llms = listOf(*llms),
@@ -512,8 +517,10 @@ class ConfigurableModelProviderTest {
         fun `an unpriced registration shadowing a priced one of the same name is reported at startup`() {
             val mp = boot(userLuna, catalogLuna)
 
-            val warning = warnings().single()
+            val event = warningEvents().single()
+            val warning = event.formattedMessage
             assertContains(warning, OpenAiModels.GPT_6_LUNA)
+            assertEquals(2, registrationCount(event))
             assertContains(warning, ConfigurableModelProvider.UNPRICED_FIRST_REMARK)
             assertSame(userLuna, mp.getLlm(ByNameModelSelectionCriteria(OpenAiModels.GPT_6_LUNA)))
         }
@@ -522,8 +529,10 @@ class ConfigurableModelProviderTest {
         fun `a priced registration shadowing another is reported without a pricing remark`() {
             boot(catalogLuna, userLuna)
 
-            val warning = warnings().single()
+            val event = warningEvents().single()
+            val warning = event.formattedMessage
             assertContains(warning, OpenAiModels.GPT_6_LUNA)
+            assertEquals(2, registrationCount(event))
             assertFalse(warning.contains(ConfigurableModelProvider.UNPRICED_FIRST_REMARK), warning)
         }
 
@@ -531,8 +540,10 @@ class ConfigurableModelProviderTest {
         fun `two unpriced registrations of one name are reported without a pricing remark`() {
             boot(userLuna, SpringAiLlmService(OpenAiModels.GPT_6_LUNA, OpenAiModels.PROVIDER, mockk<ChatModel>()))
 
-            val warning = warnings().single()
+            val event = warningEvents().single()
+            val warning = event.formattedMessage
             assertContains(warning, OpenAiModels.GPT_6_LUNA)
+            assertEquals(2, registrationCount(event))
             assertFalse(warning.contains(ConfigurableModelProvider.UNPRICED_FIRST_REMARK), warning)
         }
 
