@@ -191,8 +191,9 @@ private fun normalizeObjectSchema(
 
         // Kotlin puts nullability in the type: a non-null `T` is already in property.required. A `T?`
         // primary-constructor parameter without a default is required too, since native output needs
-        // every property and the model can answer null for it. admitsNull first checks the generator really rendered it nullable,
-        // so the model is never made to send a value it has no way to leave empty.
+        // every property and the model can answer null for it. admitsNull first checks the generator
+        // really rendered it nullable, so the model is never made to send a value it has no way to
+        // leave empty.
         if (property.required || (property.kotlinNullableWithoutDefault && propertySchema.admitsNull(rootSchemaNode))) {
             required.add(propertyName)
         }
@@ -348,30 +349,31 @@ internal fun isKotlinNullableWithoutDefault(ownerType: Class<*>, propertyName: S
 // Cached per class: the schema generator asks once per field each time it builds a schema,
 // and a converter, so a schema, is built for every LLM call.
 private fun kotlinNullableWithoutDefaultNames(ownerType: Class<*>): Set<String> =
-    kotlinNullableWithoutDefaultCache.computeIfAbsent(ownerType, ::computeKotlinNullableWithoutDefaultNames)
-
-// Not cached itself: ConcurrentHashMap.computeIfAbsent must not update the map from its own mapping function.
-private fun computeKotlinNullableWithoutDefaultNames(type: Class<*>): Set<String> {
-    if (!type.isAnnotationPresent(Metadata::class.java)) {
-        return emptySet()
-    }
-    val parameters = type.kotlin.primaryConstructor?.parameters.orEmpty()
-    val parametersWithDefault = parameters.filter { it.isOptional }.mapNotNullTo(HashSet()) { it.name }
-    val parametersWithoutDefault = parameters.filterNot { it.isOptional }.mapNotNullTo(HashSet()) { it.name }
-    val declaredNames = type.kotlin.declaredMemberProperties.mapTo(HashSet()) { it.name }
-    val inheritedWithoutDefault = type.superclass?.let(::computeKotlinNullableWithoutDefaultNames).orEmpty()
-    return type.kotlin.memberProperties
-        .filter { property ->
-            property.returnType.isMarkedNullable &&
-                property.name !in parametersWithDefault &&
-                if (property.name in declaredNames) {
-                    property.name in parametersWithoutDefault
-                } else {
-                    property.name in inheritedWithoutDefault
-                }
+    kotlinNullableWithoutDefaultCache.computeIfAbsent(ownerType) { type ->
+        if (!type.isAnnotationPresent(Metadata::class.java)) {
+            return@computeIfAbsent emptySet()
         }
-        .mapTo(HashSet()) { it.name }
-}
+        val parametersWithDefault = type.kotlin.primaryConstructor?.parameters
+            ?.filter { it.isOptional }
+            ?.mapNotNullTo(HashSet()) { it.name }
+            .orEmpty()
+        type.kotlin.memberProperties
+            .filter { property ->
+                property.returnType.isMarkedNullable &&
+                    property.name !in parametersWithDefault &&
+                    declaringKotlinClass(type, property.name)
+                        ?.hasPrimaryConstructorParameterWithoutDefault(property.name) == true
+            }
+            .mapTo(HashSet()) { it.name }
+    }
+
+private fun declaringKotlinClass(type: Class<*>, propertyName: String): Class<*>? =
+    generateSequence(type) { it.superclass }
+        .takeWhile { it.isAnnotationPresent(Metadata::class.java) }
+        .firstOrNull { owner -> owner.kotlin.declaredMemberProperties.any { it.name == propertyName } }
+
+private fun Class<*>.hasPrimaryConstructorParameterWithoutDefault(name: String): Boolean =
+    kotlin.primaryConstructor?.parameters?.any { it.name == name && !it.isOptional } == true
 
 private fun findKotlinProperty(ownerType: Class<*>, propertyName: String): KProperty1<*, *>? {
     if (!ownerType.isAnnotationPresent(Metadata::class.java)) {

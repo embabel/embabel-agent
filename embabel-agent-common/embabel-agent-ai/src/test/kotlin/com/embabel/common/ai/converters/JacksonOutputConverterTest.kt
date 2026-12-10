@@ -135,6 +135,13 @@ class JacksonOutputConverterTest {
         val title: String,
     ) : KotlinNotedBase(input)
 
+    open class KotlinDefaultingMiddle(note: String? = null) : KotlinNotedBase(note)
+
+    class KotlinForwardingGrandchild(
+        @JsonProperty("note") input: String?,
+        val title: String,
+    ) : KotlinDefaultingMiddle(input)
+
     data class KotlinNullableChildParent(
         val requiredName: String,
         val optionalChild: KotlinRequiredChild?,
@@ -269,6 +276,16 @@ class JacksonOutputConverterTest {
         @Test
         fun `marks an inherited Kotlin nullable property required when a subclass forwards it under another name`() {
             val converter = JacksonOutputConverter(KotlinRenamedForwardingChild::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("note", "title")
+            assertThat(schema.path("properties").path("note").path("type").stringItems())
+                .containsExactlyInAnyOrder("string", "null")
+        }
+
+        @Test
+        fun `ignores an intermediate constructor default that a subclass always overrides`() {
+            val converter = JacksonOutputConverter(KotlinForwardingGrandchild::class.java, objectMapper)
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
             assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("note", "title")
