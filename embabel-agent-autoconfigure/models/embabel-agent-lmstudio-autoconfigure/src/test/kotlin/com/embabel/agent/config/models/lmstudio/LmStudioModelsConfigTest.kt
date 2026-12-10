@@ -343,6 +343,8 @@ class LmStudioModelsConfigTest {
     @Test
     fun `chat base url replaces api and versioned api suffixes with v1`() {
         // Any API path suffix is swapped for `/v1`, e.g. `<root>/api/v1` -> `<root>/v1`
+        // `/api/v0` is LM Studio's older REST API path; `/v2` is not an LM Studio endpoint,
+        // it only checks that the match is on any version number rather than on `v1` alone
         listOf("/api/v1", "/api/v1/", "/api", "/v2", "/api/v0").forEach { suffix ->
             assertEquals(
                 "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
