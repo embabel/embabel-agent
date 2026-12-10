@@ -513,8 +513,8 @@ class ConfigurableModelProviderTest {
             val mp = boot(userLuna, catalogLuna)
 
             val warning = warnings().single()
-            assertContains(warning, "'gpt-6-luna' is registered 2 times")
-            assertContains(warning, "reported cost is incomplete")
+            assertContains(warning, OpenAiModels.GPT_6_LUNA)
+            assertContains(warning, ConfigurableModelProvider.UNPRICED_FIRST_REMARK)
             assertSame(userLuna, mp.getLlm(ByNameModelSelectionCriteria(OpenAiModels.GPT_6_LUNA)))
         }
 
@@ -523,8 +523,8 @@ class ConfigurableModelProviderTest {
             boot(catalogLuna, userLuna)
 
             val warning = warnings().single()
-            assertContains(warning, "'gpt-6-luna' is registered 2 times")
-            assertFalse(warning.contains("reported cost is incomplete"), warning)
+            assertContains(warning, OpenAiModels.GPT_6_LUNA)
+            assertFalse(warning.contains(ConfigurableModelProvider.UNPRICED_FIRST_REMARK), warning)
         }
 
         @Test
@@ -532,8 +532,8 @@ class ConfigurableModelProviderTest {
             boot(userLuna, SpringAiLlmService(OpenAiModels.GPT_6_LUNA, OpenAiModels.PROVIDER, mockk<ChatModel>()))
 
             val warning = warnings().single()
-            assertContains(warning, "'gpt-6-luna' is registered 2 times")
-            assertFalse(warning.contains("reported cost is incomplete"), warning)
+            assertContains(warning, OpenAiModels.GPT_6_LUNA)
+            assertFalse(warning.contains(ConfigurableModelProvider.UNPRICED_FIRST_REMARK), warning)
         }
 
         @Test

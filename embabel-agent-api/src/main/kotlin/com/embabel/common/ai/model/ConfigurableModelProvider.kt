@@ -816,7 +816,7 @@ class ConfigurableModelProvider @JvmOverloads constructor(
                 name, services.size,
                 services.joinToString { "${it.provider} (${if (it.pricingModel == null) "unpriced" else "priced"})" },
                 if (services.first().pricingModel == null && services.any { it.pricingModel != null })
-                    " The first is unpriced, so a run's reported cost is incomplete, and a run with an explicit cost limit stops when it calls this model."
+                    UNPRICED_FIRST_REMARK
                 else "",
             )
         }
@@ -1471,4 +1471,13 @@ class ConfigurableModelProvider @JvmOverloads constructor(
         }
     }
 
+    companion object {
+
+        /**
+         * Added to the duplicate-name warning when the first registration is unpriced and another is
+         * priced. A constant so tests can tell the remark's presence without repeating its words.
+         */
+        internal const val UNPRICED_FIRST_REMARK =
+            " The first is unpriced, so a run's reported cost is incomplete, and a run with an explicit cost limit stops when it calls this model."
+    }
 }
