@@ -92,6 +92,28 @@ class OpenAiModelsConfigRoutingTest {
         )
     }
 
+    /** Issue 2260: a cache rate set in the YAML entry must survive registration, not fall back to the input rate. */
+    @Test
+    fun `a registered model bills cache reads and writes at the rates its entry sets`() {
+        val pricing = registeredLlms(
+            inMemoryLoader(
+                """
+                models:
+                  - name: cachedModel
+                    model_id: gpt-6.2-astra
+                    pricing_model:
+                      usd_per1m_input_tokens: 8.00
+                      usd_per1m_output_tokens: 40.00
+                      usd_per1m_cache_read_input_tokens: 0.40
+                      usd_per1m_cache_write_input_tokens: 10.00
+                """.trimIndent()
+            )
+        ).getValue("cachedModel").pricingModel!!
+
+        assertEquals(0.40 / 1_000_000, pricing.usdPerCacheReadInputToken(), 1e-15)
+        assertEquals(10.00 / 1_000_000, pricing.usdPerCacheWriteInputToken(), 1e-15)
+    }
+
     /**
      * The transport switch sits next to the converter switch in `createOpenAiLlm`, and both read
      * the same model definition. Keeping this assertion alongside the transport one pins that
