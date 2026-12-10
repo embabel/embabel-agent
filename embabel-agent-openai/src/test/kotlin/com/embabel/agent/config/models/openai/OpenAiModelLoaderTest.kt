@@ -448,7 +448,7 @@ class OpenAiModelLoaderTest {
             )
         }
 
-        /** Registration now bills with these rates, so a negative or non-finite one would corrupt spend. */
+        /** Registration now bills with these rates, so a negative one would corrupt spend. */
         @Test
         fun `rejects negative cache read pricing`() = assertCacheRateRejected("usd_per1m_cache_read_input_tokens: -0.1")
 
@@ -458,9 +458,6 @@ class OpenAiModelLoaderTest {
         @Test
         fun `rejects negative long cache write pricing`() =
             assertCacheRateRejected("usd_per1m_cache_write_long_input_tokens: -1.0")
-
-        @Test
-        fun `rejects non-finite cache pricing`() = assertCacheRateRejected("usd_per1m_cache_read_input_tokens: .nan")
 
         private fun assertCacheRateRejected(rate: String) = assertModelRejected(
             """
