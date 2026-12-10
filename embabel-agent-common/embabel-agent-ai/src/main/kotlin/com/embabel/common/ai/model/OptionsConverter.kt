@@ -32,6 +32,13 @@ interface OptionsConverter {
      * given [model] name onto the result.
      */
     fun convertOptions(options: LlmOptions, model: String): ChatOptions
+
+    /**
+     * Whether [model] reasons in the provider's own thinking blocks rather than in the answer text.
+     * Prompts leave out instructions to write reasoning in tags for such a model: Claude 4.7 and
+     * later decline them.
+     */
+    fun thinksNatively(model: String): Boolean = false
 }
 
 /**

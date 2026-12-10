@@ -223,7 +223,8 @@ internal class StreamingLlmOperationsImpl(
             clazz = outputClassAny,
             objectMapper = objectMapper,
             fieldFilter = interaction.fieldFilter,
-            thinkingEnabled = interaction.llm.thinking?.enabled ?: false,
+            // A natively thinking model declines prompts that ask for reasoning in <think> tags.
+            thinkingEnabled = interaction.llm.thinking?.enabled == true && !llmService.thinksNatively(),
         ) {
             override fun schemaGeneratorConfigBuilder(): SchemaGeneratorConfigBuilder =
                 super.schemaGeneratorConfigBuilder().also(schemaGeneratorCustomizer::customize)

@@ -46,6 +46,12 @@ interface LlmOperations {
     fun supportsThinking(options: LlmOptions): Boolean = false
 
     /**
+     * Check if the LLM selected by these options reasons in the provider's own thinking blocks,
+     * so prompts must not ask it to write reasoning in tags.
+     */
+    fun thinksNatively(options: LlmOptions): Boolean = false
+
+    /**
      * Generate text in the context of an AgentProcess.
      * @param prompt Prompt to generate text from
      * @param interaction Llm options and tool callbacks to use, plus unique identifier

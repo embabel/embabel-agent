@@ -148,6 +148,9 @@ Use `excludedTags` to drop blocks with specific tag names while keeping all othe
 
 NOTE: `includedTags` and `excludedTags` apply only to named TAG blocks. Untagged reasoning (PREFIX and NO_PREFIX style blocks) always passes through.
 
+NOTE: Models that think natively (Claude ≥4.7) get no tag hint, because they decline prompts that ask for reasoning in tags.
+When they think, their reasoning arrives as native thinking blocks, which `includedTags` and `excludedTags` do not filter.
+
 [tabs]
 ====
 Java::
@@ -235,6 +238,9 @@ native thinking _or_ prompt-extracted reasoning — not both. Including XML reas
 prompt while a thinking budget is active causes Anthropic's API to return a
 `reasoning_extraction` refusal (ToS enforcement). Use native thinking (no tags in prompt) _or_
 prompt-extracted tags (no budget). Both together is not supported.
+Embabel itself sends these models no reasoning-tag instructions: neither the `includedTags` hint nor the
+`<think>` format that streaming with thinking adds for other models. Streaming does not forward native
+reasoning yet, so it emits no `StreamingEvent.Thinking` events for these models.
 
 ==== Reasoning Effort
 

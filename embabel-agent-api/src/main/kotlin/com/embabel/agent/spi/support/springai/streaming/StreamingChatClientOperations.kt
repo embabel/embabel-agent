@@ -357,7 +357,8 @@ internal class StreamingChatClientOperations(
             clazz = outputClassAny,
             objectMapper = chatClientLlmOperations.objectMapper,
             fieldFilter = interaction.fieldFilter,
-            thinkingEnabled = interaction.llm.thinking?.enabled ?: false,
+            // A natively thinking model declines prompts that ask for reasoning in <think> tags.
+            thinkingEnabled = interaction.llm.thinking?.enabled == true && !llm.thinksNatively(),
         ) as StreamingJacksonOutputConverter<O>  // signature compatibility for downstream Flux<O>/StreamingEvent<O> uses
 
         // Build prompt using helper methods, including streaming format instructions

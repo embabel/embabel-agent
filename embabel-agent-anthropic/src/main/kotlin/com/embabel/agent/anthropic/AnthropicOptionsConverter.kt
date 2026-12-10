@@ -45,6 +45,9 @@ object AnthropicOptionsConverter : OptionsConverter {
 
     override fun convertOptions(options: LlmOptions, model: String): ChatOptions = convert(options, model, null)
 
+    /** Claude 4.7 and later think natively (adaptive thinking); older models reason in the answer text. */
+    override fun thinksNatively(model: String): Boolean = ClaudeCapabilities.of(model).usesAdaptiveThinking
+
     /**
      * This converter for a model whose catalog entry declares whether its thinking can be turned off.
      * [ReasoningEffort.NONE] needs that declaration: without it, NONE fails as unsupported.
@@ -55,6 +58,8 @@ object AnthropicOptionsConverter : OptionsConverter {
     fun declaring(thinkingCanBeDisabled: Boolean?, defaultOutputConfig: OutputConfig?): OptionsConverter = object : OptionsConverter {
         override fun convertOptions(options: LlmOptions, model: String): ChatOptions =
             convert(options, model, thinkingCanBeDisabled, defaultOutputConfig)
+
+        override fun thinksNatively(model: String): Boolean = AnthropicOptionsConverter.thinksNatively(model)
     }
 
     private fun convert(

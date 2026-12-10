@@ -538,8 +538,9 @@ internal data class OperationContextDelegate(
         val thinking = thinkingEnabledLlm.thinking
         // Inject a system prompt hint so the model knows which tag to use for reasoning.
         // Placed after the agent identity prompt but before contextual contributors.
+        // A natively thinking model gets none: it declines prompts that ask for reasoning in tags.
         val tagHintContributor = thinking?.includedTags
-            ?.takeIf { thinking.injectSystemPrompt }
+            ?.takeIf { thinking.injectSystemPrompt && !llmOperations.thinksNatively(thinkingEnabledLlm) }
             ?.first()
             ?.let { tag ->
                 PromptContributor.fixed(
