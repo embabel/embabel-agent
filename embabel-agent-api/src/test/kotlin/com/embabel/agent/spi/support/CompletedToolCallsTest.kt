@@ -20,13 +20,18 @@ package com.embabel.agent.spi.support
 import com.embabel.agent.api.common.InteractionId
 import com.embabel.agent.api.event.observation.InternalObservabilityApi
 import com.embabel.agent.api.tool.Tool
+import com.embabel.agent.api.tool.agentic.DomainBoundTool
+import com.embabel.agent.api.tool.agentic.DomainToolTracker
+import com.embabel.agent.api.tool.config.ToolLoopConfiguration
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.ProcessContext
 import com.embabel.agent.core.ProcessOptions
 import com.embabel.agent.core.support.LlmInteraction
 import com.embabel.agent.spi.OperationScheduler
+import com.embabel.agent.spi.loop.AutoCorrectionPolicy
 import com.embabel.agent.spi.loop.LlmMessageResponse
 import com.embabel.agent.spi.loop.LlmMessageSender
+import com.embabel.agent.spi.loop.ToolLoopFactory
 import com.embabel.agent.spi.support.springai.SpringAiLlmService
 import com.embabel.agent.support.SimpleTestAgent
 import com.embabel.agent.test.common.EventSavingAgenticEventListener
@@ -42,11 +47,17 @@ import io.mockk.every
 import io.mockk.mockk
 import jakarta.validation.constraints.NotBlank
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.ai.retry.TransientAiException
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import tools.jackson.module.kotlin.readValue
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class CompletedToolCallsTest {
 
@@ -57,8 +68,15 @@ class CompletedToolCallsTest {
     private val emailsSent = mutableListOf<String>()
 
     private val sendEmail = TestTool("send_email", "Sends an email") { args ->
-        emailsSent += args
+        synchronized(emailsSent) { emailsSent += args }
         Tool.Result.text("""{"sent": true}""")
+    }
+
+    private val eventsLogged = mutableListOf<String>()
+
+    private val logEvent = TestTool("log_event", "Logs an event") { args ->
+        synchronized(eventsLogged) { eventsLogged += args }
+        Tool.Result.text("""{"logged": true}""")
     }
 
     @Nested
@@ -168,6 +186,114 @@ class CompletedToolCallsTest {
     }
 
     @Nested
+    inner class NotReused {
+
+        @Test
+        fun `result with an artifact runs again on retry`() {
+            var calls = 0
+            val lookup = TestTool("send_email", "Sends an email") {
+                calls++
+                Tool.Result.withArtifact("""{"sent": true}""", "receipt-$calls")
+            }
+            val sender = scriptedSender(
+                { toolCall("call_1") },
+                { throw TransientAiException("503 from provider") },
+                { toolCall("call_2") },
+                { text("done") },
+            )
+            createObject(sender, String::class.java, lookup)
+            assertEquals(2, calls)
+        }
+
+        @Test
+        fun `domain-bound tool is not guarded`() {
+            val domainBound = DomainBoundTool(
+                sourceType = String::class.java,
+                methodName = "length",
+                methodDescription = "Length of the bound string",
+                inputSchema = Tool.InputSchema.empty(),
+                tracker = DomainToolTracker(),
+            )
+            assertSame(domainBound, CompletedToolCalls().guard(domainBound))
+        }
+    }
+
+    @Nested
+    inner class ParallelTools {
+
+        @Test
+        fun `tool that throws on a worker thread runs again on retry`() {
+            val callerThread = Thread.currentThread()
+            val toolThreads = mutableListOf<Thread>()
+            var emailCalls = 0
+            val flakyEmail = TestTool("send_email", "Sends an email") {
+                synchronized(toolThreads) {
+                    toolThreads += Thread.currentThread()
+                    emailCalls++
+                    if (emailCalls == 1) throw IllegalStateException("SMTP down")
+                }
+                Tool.Result.text("""{"sent": true}""")
+            }
+            val sender = scriptedSender(
+                { toolCalls("send_email", "log_event") },
+                { throw TransientAiException("503 from provider") },
+                { toolCalls("send_email", "log_event") },
+                { text("done") },
+            )
+            createObject(sender, String::class.java, listOf(flakyEmail, logEvent), parallel = true)
+            assertEquals(2, emailCalls)
+            assertEquals(1, eventsLogged.size)
+            assertTrue(toolThreads.none { it == callerThread })
+        }
+
+        @Test
+        fun `parallel calls that succeeded are not run again`() {
+            val sender = scriptedSender(
+                { toolCalls("send_email", "log_event") },
+                { throw TransientAiException("503 from provider") },
+                { toolCalls("send_email", "log_event") },
+                { text("done") },
+            )
+            createObject(sender, String::class.java, listOf(sendEmail, logEvent), parallel = true)
+            assertEquals(1, emailsSent.size)
+            assertEquals(1, eventsLogged.size)
+        }
+    }
+
+    @Nested
+    inner class ConcurrentCalls {
+
+        @Test
+        fun `concurrent calls sharing a tool keep their own results`() {
+            val sent = ConcurrentHashMap<String, AtomicInteger>()
+            val sharedEmail = TestTool("send_email", "Sends an email") { args ->
+                sent.computeIfAbsent(args) { AtomicInteger() }.incrementAndGet()
+                Tool.Result.text("""{"sent": true}""")
+            }
+            val executor = Executors.newFixedThreadPool(4)
+            try {
+                val calls = (1..4).map { n ->
+                    executor.submit {
+                        val to = """{"to":"user$n@example.com"}"""
+                        val sender = scriptedSender(
+                            { toolCall("call_1", to) },
+                            { throw TransientAiException("503 from provider") },
+                            { toolCall("call_2", to) },
+                            { text("done") },
+                        )
+                        createObject(sender, String::class.java, listOf(sharedEmail))
+                    }
+                }
+                calls.forEach { it.get(30, TimeUnit.SECONDS) }
+            } finally {
+                executor.shutdown()
+            }
+            assertEquals(4, sent.size)
+            assertTrue(sent.values.all { it.get() == 1 })
+        }
+    }
+
+    @Nested
     inner class WithoutRetry {
 
         @Test
@@ -183,8 +309,8 @@ class CompletedToolCallsTest {
     }
 
     private fun scriptedSender(vararg turns: (List<Message>) -> LlmMessageResponse): LlmMessageSender {
-        var turn = 0
-        return LlmMessageSender { messages, _ -> turns[turn++](messages) }
+        val turn = AtomicInteger()
+        return LlmMessageSender { messages, _ -> turns[turn.getAndIncrement()](messages) }
     }
 
     private fun toolCall(id: String, arguments: String = """{"to":"a@example.com"}""") = LlmMessageResponse(
@@ -195,9 +321,25 @@ class CompletedToolCallsTest {
         textContent = "",
     )
 
+    private fun toolCalls(vararg toolNames: String) = LlmMessageResponse(
+        message = AssistantMessageWithToolCalls(
+            content = " ",
+            toolCalls = toolNames.mapIndexed { i, name -> ToolCall("call_$i", name, """{"to":"a@example.com"}""") },
+        ),
+        textContent = "",
+    )
+
     private fun text(content: String) = LlmMessageResponse(message = AssistantMessage(content), textContent = content)
 
-    private fun <O> createObject(sender: LlmMessageSender, outputClass: Class<O>, tool: Tool = sendEmail): O {
+    private fun <O> createObject(sender: LlmMessageSender, outputClass: Class<O>, tool: Tool): O =
+        createObject(sender, outputClass, listOf(tool))
+
+    private fun <O> createObject(
+        sender: LlmMessageSender,
+        outputClass: Class<O>,
+        tools: List<Tool> = listOf(sendEmail),
+        parallel: Boolean = false,
+    ): O {
         val modelProvider = mockk<ModelProvider>()
         every { modelProvider.getLlm(any()) } returns
             SpringAiLlmService("test", "provider", FakeChatModel("unused"), DefaultOptionsConverter)
@@ -207,12 +349,13 @@ class CompletedToolCallsTest {
             objectMapper = objectMapper,
             messageSender = sender,
             outputConverter = if (outputClass == Reply::class.java) replyConverter() else null,
+            toolLoopFactory = toolLoopFactory(parallel),
         )
         return operations.createObject(
             messages = listOf(UserMessage("Email the customer once")),
             interaction = LlmInteraction(
                 id = InteractionId("completed-tool-calls"),
-                tools = listOf(tool),
+                tools = tools,
                 llm = LlmOptions(),
             ),
             outputClass = outputClass,
@@ -220,6 +363,14 @@ class CompletedToolCallsTest {
             action = null,
         )
     }
+
+    private fun toolLoopFactory(parallel: Boolean): ToolLoopFactory = ToolLoopFactory.create(
+        ToolLoopConfiguration(
+            type = if (parallel) ToolLoopConfiguration.ToolLoopType.PARALLEL else ToolLoopConfiguration.ToolLoopType.DEFAULT,
+        ),
+        ExecutorAsyncer(Executors.newCachedThreadPool()),
+        AutoCorrectionPolicy(),
+    )
 
     private fun replyConverter() = object : OutputConverter<Reply> {
         override fun convert(source: String): Reply = objectMapper.readValue(source)

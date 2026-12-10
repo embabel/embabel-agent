@@ -18,6 +18,7 @@ package com.embabel.agent.spi.support
 import com.embabel.agent.api.tool.DelegatingTool
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
+import com.embabel.agent.api.tool.agentic.DomainBoundTool
 import org.slf4j.LoggerFactory
 import tools.jackson.module.kotlin.jacksonObjectMapper
 
@@ -26,12 +27,17 @@ import tools.jackson.module.kotlin.jacksonObjectMapper
  * does not run a tool again for a request it already answered.
  *
  * A retry restarts the tool loop from the original messages, so the model usually asks
- * for the same tools again. Each successful result from an earlier attempt can be reused
- * once per attempt, matched by tool name and arguments. A call that threw or returned
- * [Tool.Result.Error] is not remembered, so it runs again. Calls made within the same
+ * for the same tools again. Each successful text result from an earlier attempt can be
+ * reused once per attempt, matched by tool name and arguments. Calls made within the same
  * attempt run as usual.
  *
- * Guards the undecorated tool, so it sees exceptions before they are turned into text.
+ * Not remembered, so they run again on retry:
+ * - a call that threw or returned [Tool.Result.Error]
+ * - a [Tool.Result.WithArtifact], since artifact sinks and tool chaining act on it
+ * - a [DomainBoundTool], whose result depends on the bound instance, not only its arguments
+ *
+ * Guards the undecorated tool, so it sees exceptions before they are turned into text,
+ * on whichever thread the tool runs.
  */
 internal class CompletedToolCalls {
 
@@ -48,7 +54,7 @@ internal class CompletedToolCalls {
             .mapValuesTo(mutableMapOf()) { ArrayDeque(it.value) }
     }
 
-    fun guard(tool: Tool): Tool = ReusingTool(tool)
+    fun guard(tool: Tool): Tool = if (tool.unwrapAs<DomainBoundTool>() != null) tool else ReusingTool(tool)
 
     @Synchronized
     private fun takeReusable(key: CallKey): Tool.Result? = reusable[key]?.removeFirstOrNull()
@@ -72,7 +78,7 @@ internal class CompletedToolCalls {
                 return it
             }
             return delegate.call(input, context).also {
-                if (it !is Tool.Result.Error) record(key, it)
+                if (it is Tool.Result.Text) record(key, it)
             }
         }
     }
