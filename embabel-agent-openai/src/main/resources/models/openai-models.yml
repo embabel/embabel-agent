@@ -214,11 +214,11 @@ models:
     display_name: "GPT-5.6 Sol"
     max_tokens: 16384
     temperature: 1.0
-    # Promotional price, "available at least through November 21, 2026"
-    # (developers.openai.com/api/docs/models/gpt-5.6-sol, 2026-10-05).
+    # Standard price after the promotional price ended
+    # (developers.openai.com/api/docs/models/gpt-5.6-sol, 2026-12-10).
     pricing_model:
-      usd_per1m_input_tokens: 4.00
-      usd_per1m_output_tokens: 20.00
+      usd_per1m_input_tokens: 5.00
+      usd_per1m_output_tokens: 30.00
       usd_per1m_cache_read_input_tokens: 0.5
       usd_per1m_cache_write_input_tokens: 6.25
     special_handling:

@@ -172,10 +172,8 @@ class OpenAiModelsConfigRoutingTest {
         }
 
         /**
-         * Cache read and write rates typed from developers.openai.com/api/docs/models/<model-id>,
+         * Input, cache read and cache write rates typed from developers.openai.com/api/docs/models/<model-id>,
          * 2026-12-10, per 1M tokens. A null write means the page lists none, so writes bill at input.
-         * Input prices are the catalog's own: gpt56sol deliberately keeps its earlier promotional
-         * 4.00, not the 5.00 the page now lists, so its cache rates are not 10% / 125% of it.
          */
         @Test
         fun `GPT-6 and GPT-5-6 models bill cache tokens at the published rates`() {
@@ -188,7 +186,7 @@ class OpenAiModelsConfigRoutingTest {
                 "gpt61terra" to Rates(1.0, 0.05, 1.25),
                 "gpt62astra" to Rates(8.0, 0.4, 10.0),
                 "gpt62sol" to Rates(2.0, 0.1, 2.5),
-                "gpt56sol" to Rates(4.0, 0.5, 6.25),
+                "gpt56sol" to Rates(5.0, 0.5, 6.25),
                 "gpt56terra" to Rates(2.0, 0.2, null),
                 "gpt56luna" to Rates(0.20, 0.02, null),
             )
