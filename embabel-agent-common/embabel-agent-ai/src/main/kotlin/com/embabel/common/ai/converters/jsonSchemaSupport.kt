@@ -31,6 +31,7 @@ import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.Metadata
 import kotlin.reflect.KProperty1
+import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
 
@@ -189,8 +190,8 @@ private fun normalizeObjectSchema(
         val property = propertiesByName[propertyName] ?: return@forEach
 
         // Kotlin puts nullability in the type: a non-null `T` is already in property.required. A `T?`
-        // without a default is required too, since native output needs every property and the model
-        // can answer null for it. admitsNull first checks the generator really rendered it nullable,
+        // primary-constructor parameter without a default is required too, since native output needs
+        // every property and the model can answer null for it. admitsNull first checks the generator really rendered it nullable,
         // so the model is never made to send a value it has no way to leave empty.
         if (property.required || (property.kotlinNullableWithoutDefault && propertySchema.admitsNull(rootSchemaNode))) {
             required.add(propertyName)
@@ -336,8 +337,10 @@ private fun hasTrustedRequiredAnnotation(member: tools.jackson.databind.introspe
  * A `T?` with a default, such as `val retries: Int? = 3`, keeps the plain optional schema:
  * a required property would make a native model answer `null`, and Jackson's Kotlin module
  * binds that `null` over the default, which it applies only to a missing property.
- * A `T?` declared in the class body, such as `var retries: Int? = 3`, always has an initializer,
- * so it keeps the plain optional schema too.
+ * Any other `T?`, such as one declared in the class body (`var retries: Int? = 3`), is not known
+ * to lack a default, so it keeps the plain optional schema too. An inherited property is judged
+ * by the primary constructor of the class declaring it, unless [ownerType]'s own primary
+ * constructor gives a parameter of that name a default.
  */
 internal fun isKotlinNullableWithoutDefault(ownerType: Class<*>, propertyName: String): Boolean =
     propertyName in kotlinNullableWithoutDefaultNames(ownerType)
@@ -345,18 +348,30 @@ internal fun isKotlinNullableWithoutDefault(ownerType: Class<*>, propertyName: S
 // Cached per class: the schema generator asks once per field each time it builds a schema,
 // and a converter, so a schema, is built for every LLM call.
 private fun kotlinNullableWithoutDefaultNames(ownerType: Class<*>): Set<String> =
-    kotlinNullableWithoutDefaultCache.computeIfAbsent(ownerType) { type ->
-        if (!type.isAnnotationPresent(Metadata::class.java)) {
-            return@computeIfAbsent emptySet()
-        }
-        val parametersWithoutDefault = type.kotlin.primaryConstructor?.parameters
-            ?.filterNot { it.isOptional }
-            ?.mapNotNullTo(HashSet()) { it.name }
-            .orEmpty()
-        type.kotlin.memberProperties
-            .filter { it.returnType.isMarkedNullable && it.name in parametersWithoutDefault }
-            .mapTo(HashSet()) { it.name }
+    kotlinNullableWithoutDefaultCache.computeIfAbsent(ownerType, ::computeKotlinNullableWithoutDefaultNames)
+
+// Not cached itself: ConcurrentHashMap.computeIfAbsent must not update the map from its own mapping function.
+private fun computeKotlinNullableWithoutDefaultNames(type: Class<*>): Set<String> {
+    if (!type.isAnnotationPresent(Metadata::class.java)) {
+        return emptySet()
     }
+    val parameters = type.kotlin.primaryConstructor?.parameters.orEmpty()
+    val parametersWithDefault = parameters.filter { it.isOptional }.mapNotNullTo(HashSet()) { it.name }
+    val parametersWithoutDefault = parameters.filterNot { it.isOptional }.mapNotNullTo(HashSet()) { it.name }
+    val declaredNames = type.kotlin.declaredMemberProperties.mapTo(HashSet()) { it.name }
+    val inheritedWithoutDefault = type.superclass?.let(::computeKotlinNullableWithoutDefaultNames).orEmpty()
+    return type.kotlin.memberProperties
+        .filter { property ->
+            property.returnType.isMarkedNullable &&
+                property.name !in parametersWithDefault &&
+                if (property.name in declaredNames) {
+                    property.name in parametersWithoutDefault
+                } else {
+                    property.name in inheritedWithoutDefault
+                }
+        }
+        .mapTo(HashSet()) { it.name }
+}
 
 private fun findKotlinProperty(ownerType: Class<*>, propertyName: String): KProperty1<*, *>? {
     if (!ownerType.isAnnotationPresent(Metadata::class.java)) {

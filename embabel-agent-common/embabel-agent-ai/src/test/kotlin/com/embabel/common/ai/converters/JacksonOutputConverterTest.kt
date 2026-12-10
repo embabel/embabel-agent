@@ -128,6 +128,13 @@ class JacksonOutputConverterTest {
         var retries: Int? = 3
     }
 
+    open class KotlinNotedBase(val note: String?)
+
+    class KotlinRenamedForwardingChild(
+        @JsonProperty("note") input: String?,
+        val title: String,
+    ) : KotlinNotedBase(input)
+
     data class KotlinNullableChildParent(
         val requiredName: String,
         val optionalChild: KotlinRequiredChild?,
@@ -257,6 +264,16 @@ class JacksonOutputConverterTest {
 
             assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("steps", "note")
             assertThat(schema.path("properties").path("retries").path("type").asString()).isEqualTo("integer")
+        }
+
+        @Test
+        fun `marks an inherited Kotlin nullable property required when a subclass forwards it under another name`() {
+            val converter = JacksonOutputConverter(KotlinRenamedForwardingChild::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("note", "title")
+            assertThat(schema.path("properties").path("note").path("type").stringItems())
+                .containsExactlyInAnyOrder("string", "null")
         }
 
         @Test
