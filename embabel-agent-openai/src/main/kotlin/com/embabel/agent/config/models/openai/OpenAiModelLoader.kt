@@ -188,6 +188,15 @@ class OpenAiModelLoader(
                 require(it.usdPer1mInputTokens >= 0 && it.usdPer1mOutputTokens >= 0) {
                     "Pricing must be non-negative for model ${model.name}"
                 }
+                listOfNotNull(
+                    it.usdPer1mCacheReadInputTokens,
+                    it.usdPer1mCacheWriteInputTokens,
+                    it.usdPer1mCacheWriteLongInputTokens,
+                ).forEach { rate ->
+                    require(rate.isFinite() && rate >= 0) {
+                        "Cache pricing must be finite and non-negative for model ${model.name}"
+                    }
+                }
             }
         }
 

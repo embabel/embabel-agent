@@ -187,7 +187,7 @@ class OpenAiModelsConfigRoutingTest {
                 "gpt61terra" to Rates(1.0, 0.05, 1.25),
                 "gpt62astra" to Rates(8.0, 0.4, 10.0),
                 "gpt62sol" to Rates(2.0, 0.1, 2.5),
-                "gpt56sol" to Rates(5.0, 0.5, 6.25),
+                "gpt56sol" to Rates(4.0, 0.5, 6.25),
                 "gpt56terra" to Rates(2.0, 0.2, null),
                 "gpt56luna" to Rates(0.20, 0.02, null),
             )
