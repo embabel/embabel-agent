@@ -18,6 +18,7 @@ package com.embabel.agent.test.unit
 import com.embabel.agent.api.common.*
 import com.embabel.agent.api.common.support.DelegatingCreating
 import com.embabel.agent.api.common.support.DelegatingRendering
+import com.embabel.agent.api.common.support.DelegatingThinking
 import com.embabel.agent.api.common.support.PromptExecutionDelegate
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
@@ -264,33 +265,41 @@ data class FakePromptRunner(
             TODO("Not yet implemented")
         }
 
-        override fun supportsThinking(): Boolean = false
+        override fun supportsThinking(): Boolean = this@FakePromptRunner.supportsThinking()
+
         override fun <T> createObjectIfPossibleWithThinking(
             messages: List<Message>,
             outputClass: Class<T>,
-        ): ThinkingResponse<T?> {
-            TODO("Not yet implemented")
-        }
+        ): ThinkingResponse<T?> =
+            ThinkingResponse(createObjectIfPossible(messages, outputClass), emptyList())
 
         override fun <T> createObjectWithThinking(
             messages: List<Message>,
             outputClass: Class<T>,
-        ): ThinkingResponse<T> {
-            TODO("Not yet implemented")
-        }
+        ): ThinkingResponse<T> =
+            ThinkingResponse(createObject(messages, outputClass), emptyList())
 
-        override fun respondWithThinking(messages: List<Message>): ThinkingResponse<AssistantMessage> {
-            TODO("Not yet implemented")
-        }
+        override fun respondWithThinking(messages: List<Message>): ThinkingResponse<AssistantMessage> =
+            ThinkingResponse(this@FakePromptRunner.respond(messages), emptyList())
 
         override fun evaluateConditionWithThinking(
             condition: String,
             context: String,
             confidenceThreshold: ZeroToOne,
-        ): ThinkingResponse<Boolean> {
-            TODO("Not yet implemented")
-        }
+        ): ThinkingResponse<Boolean> =
+            ThinkingResponse(
+                this@FakePromptRunner.evaluateCondition(condition, context, confidenceThreshold),
+                emptyList(),
+            )
     }
+
+    override fun supportsThinking(): Boolean = true
+
+    /**
+     * Expose scripted responses through the thinking API without generating reasoning blocks.
+     */
+    override fun thinking(): PromptRunner.Thinking =
+        DelegatingThinking(delegate = DelegateAdapter())
 
     override fun withInteractionId(interactionId: InteractionId): PromptRunner =
         copy(interactionId = interactionId)
