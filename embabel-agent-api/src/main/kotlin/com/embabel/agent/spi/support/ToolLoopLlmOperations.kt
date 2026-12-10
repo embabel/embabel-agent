@@ -783,7 +783,9 @@ open class ToolLoopLlmOperations(
     protected fun buildPromptContributions(
         interaction: LlmInteraction,
         llm: LlmService<*>,
-    ): String = buildPromptContributionsString(interaction.promptContributors, llm.promptContributors)
+    ): String = buildPromptContributionsString(
+        interaction.promptContributors, llm.promptContributors, llm.declinesReasoningTags(),
+    )
 
     /**
      * Build initial messages for the tool loop, including system prompt contributions and schema.

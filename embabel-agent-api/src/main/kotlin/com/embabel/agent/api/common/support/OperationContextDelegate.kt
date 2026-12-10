@@ -16,6 +16,7 @@
 package com.embabel.agent.api.common.support
 
 import com.embabel.agent.api.common.*
+import com.embabel.agent.spi.support.REASONING_TAG_HINT_ROLE
 import com.embabel.agent.spi.support.streaming.InternalStreamingApi
 import com.embabel.agent.spi.support.streaming.StreamingCapabilityDetector
 import com.embabel.agent.api.tool.ArtifactSinkingTool
@@ -538,13 +539,14 @@ internal data class OperationContextDelegate(
         val thinking = thinkingEnabledLlm.thinking
         // Inject a system prompt hint so the model knows which tag to use for reasoning.
         // Placed after the agent identity prompt but before contextual contributors.
-        // A natively thinking model gets none: it declines prompts that ask for reasoning in tags.
+        // The prompt builder drops it, by its role, for a chosen model that declines reasoning tags.
         val tagHintContributor = thinking?.includedTags
-            ?.takeIf { thinking.injectSystemPrompt && !llmOperations.thinksNatively(thinkingEnabledLlm) }
+            ?.takeIf { thinking.injectSystemPrompt }
             ?.first()
             ?.let { tag ->
                 PromptContributor.fixed(
-                    if (structuredOutput) {
+                    role = REASONING_TAG_HINT_ROLE,
+                    content = if (structuredOutput) {
                         """
                         You MUST provide your reasoning inside <$tag></$tag> tags, outside any JSON object (before or after it).
                         You MUST NOT put the reasoning inside a JSON object (not in any field, no extra fields).

@@ -87,7 +87,7 @@ internal class StreamingChatClientOperations(
      * Build prompt contributions string from interaction and LLM contributors.
      */
     private fun buildPromptContributions(interaction: LlmInteraction, llm: LlmService<*>): String =
-        buildPromptContributionsString(interaction.promptContributors, llm.promptContributors)
+        buildPromptContributionsString(interaction.promptContributors, llm.promptContributors, llm.declinesReasoningTags())
 
     /**
      * Build Spring AI Prompt from messages and contributions.
@@ -357,8 +357,7 @@ internal class StreamingChatClientOperations(
             clazz = outputClassAny,
             objectMapper = chatClientLlmOperations.objectMapper,
             fieldFilter = interaction.fieldFilter,
-            // A natively thinking model declines prompts that ask for reasoning in <think> tags.
-            thinkingEnabled = interaction.llm.thinking?.enabled == true && !llm.thinksNatively(),
+            thinkingEnabled = interaction.llm.thinking?.enabled == true && !llm.declinesReasoningTags(),
         ) as StreamingJacksonOutputConverter<O>  // signature compatibility for downstream Flux<O>/StreamingEvent<O> uses
 
         // Build prompt using helper methods, including streaming format instructions

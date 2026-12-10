@@ -143,13 +143,14 @@ if (result != null) {
 
 Without changing your prompt, you can control which XML-tagged reasoning blocks the model produces and returns.
 
-Use `includedTags` to keep only blocks wrapped in the named tags — the model is automatically instructed (via a system prompt hint) to use those tags for its reasoning.
+Use `includedTags` to keep only blocks wrapped in the named tags — the model is automatically instructed (via a system prompt hint) to use those tags for its reasoning, unless it is a model that declines such instructions (see below).
 Use `excludedTags` to drop blocks with specific tag names while keeping all others.
 
 NOTE: `includedTags` and `excludedTags` apply only to named TAG blocks. Untagged reasoning (PREFIX and NO_PREFIX style blocks) always passes through.
 
-NOTE: Models that think natively (Claude ≥4.7) get no tag hint, because they decline prompts that ask for reasoning in tags.
-When they think, their reasoning arrives as native thinking blocks, which `includedTags` and `excludedTags` do not filter.
+NOTE: Models that decline prompts asking for reasoning in tags (Claude ≥4.7) get no tag hint.
+Embabel decides this for the model it actually calls, so a selection that mixes models gives each one the prompt it can follow.
+When these models think, their reasoning arrives as native thinking blocks, which `includedTags` and `excludedTags` do not filter.
 
 [tabs]
 ====
@@ -239,8 +240,8 @@ prompt while a thinking budget is active causes Anthropic's API to return a
 `reasoning_extraction` refusal (ToS enforcement). Use native thinking (no tags in prompt) _or_
 prompt-extracted tags (no budget). Both together is not supported.
 Embabel itself sends these models no reasoning-tag instructions: neither the `includedTags` hint nor the
-`<think>` format that streaming with thinking adds for other models. Streaming does not forward native
-reasoning yet, so it emits no `StreamingEvent.Thinking` events for these models.
+`<think>` format that streaming with thinking adds for other models. Streaming does not forward their native
+reasoning yet (see Provider Notes); any tagged or prose text they return is still parsed as it is for other models.
 
 ==== Reasoning Effort
 
