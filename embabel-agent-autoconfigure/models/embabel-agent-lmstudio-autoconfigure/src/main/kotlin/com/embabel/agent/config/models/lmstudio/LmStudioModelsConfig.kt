@@ -146,12 +146,16 @@ class LmStudioModelsConfig(
         }
 
         /**
-         * The URL the OpenAI SDK should treat as its API root: LM Studio serves
-         * the OpenAI surface under `/v1`, so append it unless the operator has
-         * already done so.
+         * The URL the OpenAI SDK should treat as its API root. A configured `/v<number>`
+         * is kept as it is. Otherwise LM Studio serves the OpenAI surface under `/v1`,
+         * which replaces a native REST API path (`/api`, `/api/v<number>`) if present.
          */
-        internal fun chatBaseUrl(baseUrl: String): String =
-            "${serverRootUrl(baseUrl)}/v1"
+        internal fun chatBaseUrl(baseUrl: String): String {
+            val withoutTrailingSlash = baseUrl.trimEnd('/')
+            val suffix = API_SUFFIX.find(withoutTrailingSlash)?.value
+            return if (suffix?.startsWith("/v") == true) withoutTrailingSlash
+            else "${serverRootUrl(withoutTrailingSlash)}/v1"
+        }
 
         /**
          * The URL for LM Studio's native model discovery endpoint (`/api/v1/models`),

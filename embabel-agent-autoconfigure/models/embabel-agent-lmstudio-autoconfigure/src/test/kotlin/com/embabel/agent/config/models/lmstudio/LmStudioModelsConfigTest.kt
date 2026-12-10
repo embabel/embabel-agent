@@ -341,15 +341,26 @@ class LmStudioModelsConfigTest {
     }
 
     @Test
-    fun `chat base url replaces api and versioned api suffixes with v1`() {
-        // Any API path suffix is swapped for `/v1`, e.g. `<root>/api/v1` -> `<root>/v1`
-        // `/api/v0` is LM Studio's older REST API path; `/v2` is not an LM Studio endpoint,
-        // it only checks that the match is on any version number rather than on `v1` alone
-        listOf("/api/v1", "/api/v1/", "/api", "/v2", "/api/v0").forEach { suffix ->
+    fun `chat base url replaces api suffixes with v1`() {
+        // `/api` paths belong to LM Studio's native REST API (`/api/v0` is the older one),
+        // so they are swapped for the OpenAI-compatible one, e.g. `<root>/api/v1` -> `<root>/v1`
+        listOf("/api", "/api/v0", "/api/v1", "/api/v1/").forEach { suffix ->
             assertEquals(
                 "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
                 LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}$suffix"),
                 "baseUrl suffix: $suffix",
+            )
+        }
+    }
+
+    @Test
+    fun `chat base url preserves an explicit version`() {
+        // e.g. `<root>/v2` stays `<root>/v2`, a trailing slash is dropped
+        mapOf("/v1/" to "/v1", "/v2" to "/v2", "/v2/" to "/v2").forEach { (configured, expected) ->
+            assertEquals(
+                "${LmStudioProperties.DEFAULT_BASE_URL}$expected",
+                LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}$configured"),
+                "baseUrl suffix: $configured",
             )
         }
     }
