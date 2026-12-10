@@ -341,45 +341,43 @@ class LmStudioModelsConfigTest {
     }
 
     @Test
-    fun `chat base url strips api or api v1 suffix`() {
-        assertEquals(
-            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
-            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api/v1"),
-        )
-        assertEquals(
-            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
-            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api/v1/"),
-        )
-        assertEquals(
-            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
-            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api"),
-        )
+    fun `chat base url replaces api and versioned api suffixes with v1`() {
+        // Any API path suffix is swapped for `/v1`, e.g. `<root>/api/v1` -> `<root>/v1`
+        listOf("/api/v1", "/api/v1/", "/api", "/v2", "/api/v0").forEach { suffix ->
+            assertEquals(
+                "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+                LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}$suffix"),
+                "baseUrl suffix: $suffix",
+            )
+        }
     }
 
     @Test
     fun `discovery url does not duplicate v1 when base url already ends in v1`() {
-        every { mockLmStudioProperties.baseUrl } returns "http://127.0.0.1:1234/v1"
+        val serverRoot = "http://127.0.0.1:1234"
+        every { mockLmStudioProperties.baseUrl } returns "$serverRoot/v1"
         every { mockResponseSpec.body(String::class.java) } returns """{"models": []}"""
 
         createConfig().lmStudioModelsInitializer()
 
-        verify { mockRequestHeadersUriSpec.uri("http://127.0.0.1:1234/api/v1/models") }
+        // e.g. a configured http://127.0.0.1:1234/v1 is discovered at
+        // http://127.0.0.1:1234/api/v1/models, not .../v1/api/v1/models
+        verify { mockRequestHeadersUriSpec.uri("$serverRoot/api/v1/models") }
     }
 
     @Test
     fun `discovery url normalizes trailing slash and api suffixes`() {
+        val serverRoot = "http://127.0.0.1:1234"
         every { mockResponseSpec.body(String::class.java) } returns """{"models": []}"""
+        val suffixes = listOf("/v1/", "/api", "/api/v1", "/api/v1/", "/v2", "/api/v0")
 
-        listOf(
-            "http://127.0.0.1:1234/v1/",
-            "http://127.0.0.1:1234/api",
-            "http://127.0.0.1:1234/api/v1",
-            "http://127.0.0.1:1234/api/v1/",
-        ).forEach { configured ->
-            every { mockLmStudioProperties.baseUrl } returns configured
+        suffixes.forEach { suffix ->
+            every { mockLmStudioProperties.baseUrl } returns "$serverRoot$suffix"
             createConfig().lmStudioModelsInitializer()
         }
 
-        verify(exactly = 4) { mockRequestHeadersUriSpec.uri("http://127.0.0.1:1234/api/v1/models") }
+        // every configured form, e.g. http://127.0.0.1:1234/api/v0, is discovered at
+        // http://127.0.0.1:1234/api/v1/models
+        verify(exactly = suffixes.size) { mockRequestHeadersUriSpec.uri("$serverRoot/api/v1/models") }
     }
 }

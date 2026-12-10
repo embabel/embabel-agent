@@ -137,14 +137,12 @@ class LmStudioModelsConfig(
     private val discoveryFailures = DiscoveryFailureReporter(log)
 
     companion object {
+        // A trailing API path: `/api`, `/v<number>` or `/api/v<number>`
+        private val API_SUFFIX = Regex("(/api)?/v\\d+$|/api$")
+
         private fun serverRootUrl(baseUrl: String): String {
-            val clean = baseUrl.trimEnd('/')
-            return when {
-                clean.endsWith("/api/v1") -> clean.removeSuffix("/api/v1")
-                clean.endsWith("/api") -> clean.removeSuffix("/api")
-                clean.endsWith("/v1") -> clean.removeSuffix("/v1")
-                else -> clean
-            }
+            val withoutTrailingSlash = baseUrl.trimEnd('/')
+            return withoutTrailingSlash.replace(API_SUFFIX, "")
         }
 
         /**
@@ -157,8 +155,8 @@ class LmStudioModelsConfig(
 
         /**
          * The URL for LM Studio's native model discovery endpoint (`/api/v1/models`),
-         * derived from the server root so configuring `/v1`, `/api`, or `/api/v1`
-         * never produces `/v1/api/v1/models`.
+         * derived from the server root so a configured `/v1`, `/api`, or `/api/v1` suffix
+         * never ends up in the path twice, as in `/v1/api/v1/models`.
          */
         internal fun modelsDiscoveryUrl(baseUrl: String): String =
             "${serverRootUrl(baseUrl)}/api/v1/models"
