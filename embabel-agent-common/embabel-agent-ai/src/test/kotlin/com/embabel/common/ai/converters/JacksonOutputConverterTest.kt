@@ -229,6 +229,32 @@ class JacksonOutputConverterTest {
                 .containsExactlyInAnyOrder("null", "string")
         }
 
+        /**
+         * Generated schema: both properties reference one nullable definition.
+         * ```json
+         * {
+         *   "$schema": "https://json-schema.org/draft/2020-12/schema",
+         *   "$defs": {
+         *     "KotlinRequiredChild-nullable": {
+         *       "type": ["object", "null"],
+         *       "properties": {
+         *         "name": { "type": "string" },
+         *         "note": { "type": ["string", "null"] }
+         *       },
+         *       "additionalProperties": false,
+         *       "required": ["name", "note"]
+         *     }
+         *   },
+         *   "type": "object",
+         *   "properties": {
+         *     "first": { "$ref": "#/$defs/KotlinRequiredChild-nullable" },
+         *     "second": { "$ref": "#/$defs/KotlinRequiredChild-nullable" }
+         *   },
+         *   "additionalProperties": false,
+         *   "required": ["first", "second"]
+         * }
+         * ```
+         */
         @Test
         fun `marks properties that share a nullable Kotlin child type as required`() {
             val converter = JacksonOutputConverter(KotlinSharedNullableChildren::class.java, objectMapper)
@@ -268,6 +294,22 @@ class JacksonOutputConverterTest {
             assertThat(schema.path("properties").path("retries").path("type").asString()).isEqualTo("integer")
         }
 
+        /**
+         * Generated schema: `retries` is optional and typed `integer`, so its initializer applies.
+         * ```json
+         * {
+         *   "$schema": "https://json-schema.org/draft/2020-12/schema",
+         *   "type": "object",
+         *   "properties": {
+         *     "note": { "type": ["string", "null"] },
+         *     "retries": { "type": "integer" },
+         *     "steps": { "type": "array", "items": { "type": "string" } }
+         *   },
+         *   "additionalProperties": false,
+         *   "required": ["note", "steps"]
+         * }
+         * ```
+         */
         @Test
         fun `leaves a Kotlin nullable property initialized in the class body optional and non-null typed`() {
             // Reported on #2331: a body property has no constructor parameter, yet its initializer is a default.
@@ -278,6 +320,21 @@ class JacksonOutputConverterTest {
             assertThat(schema.path("properties").path("retries").path("type").asString()).isEqualTo("integer")
         }
 
+        /**
+         * Generated schema:
+         * ```json
+         * {
+         *   "$schema": "https://json-schema.org/draft/2020-12/schema",
+         *   "type": "object",
+         *   "properties": {
+         *     "note": { "type": ["string", "null"] },
+         *     "title": { "type": "string" }
+         *   },
+         *   "additionalProperties": false,
+         *   "required": ["note", "title"]
+         * }
+         * ```
+         */
         @Test
         fun `marks an inherited Kotlin nullable property required when a subclass forwards it under another name`() {
             val converter = JacksonOutputConverter(KotlinRenamedForwardingChild::class.java, objectMapper)
@@ -288,6 +345,21 @@ class JacksonOutputConverterTest {
                 .containsExactlyInAnyOrder("string", "null")
         }
 
+        /**
+         * Generated schema:
+         * ```json
+         * {
+         *   "$schema": "https://json-schema.org/draft/2020-12/schema",
+         *   "type": "object",
+         *   "properties": {
+         *     "note": { "type": ["string", "null"] },
+         *     "title": { "type": "string" }
+         *   },
+         *   "additionalProperties": false,
+         *   "required": ["note", "title"]
+         * }
+         * ```
+         */
         @Test
         fun `ignores an intermediate constructor default that a subclass always overrides`() {
             val converter = JacksonOutputConverter(KotlinForwardingGrandchild::class.java, objectMapper)
@@ -298,6 +370,21 @@ class JacksonOutputConverterTest {
                 .containsExactlyInAnyOrder("string", "null")
         }
 
+        /**
+         * Generated schema:
+         * ```json
+         * {
+         *   "$schema": "https://json-schema.org/draft/2020-12/schema",
+         *   "type": "object",
+         *   "properties": {
+         *     "note": { "type": ["string", "null"] },
+         *     "title": { "type": "string" }
+         *   },
+         *   "additionalProperties": false,
+         *   "required": ["note", "title"]
+         * }
+         * ```
+         */
         @Test
         fun `marks an inherited Kotlin nullable property required through a Java superclass`() {
             val converter = JacksonOutputConverter(KotlinChildOfJavaBridge::class.java, objectMapper)
