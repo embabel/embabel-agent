@@ -1139,7 +1139,7 @@ From `DockerConnectionProperties` and `DockerRetryProperties` - configuration fo
 
 ====== LM Studio
 
-From `LmStudioProperties`. The chat base URL uses the same version rule as Docker Model Runner. An explicit `/v<digits>` on `base-url` is kept. Otherwise `api-version` is appended. A native `/api` or `/api/v<digits>` path is removed before that, because it is LM Studio's REST API rather than the OpenAI surface. Model discovery stays on `<server>/api/v1/models`.
+From `LmStudioProperties`. The chat base URL uses the same version rule as Docker Model Runner. An explicit `/v<digits>` on `base-url` is kept. Otherwise `api-version` is appended. A native `/api` or `/api/v<digits>` path is removed before that, because it is LM Studio's REST API rather than the OpenAI surface. Model discovery stays on the server root plus `/api/v1/models`.
 
 [cols="3,2,1,4",options="header"]
 |===
