@@ -110,7 +110,7 @@ The cost budget counts a call to a model without a pricing model as $0, so it ca
 What happens next depends on whether you set the cost limit:
 +
 ** *Default budget* (`Budget()`, $2): each unpriced LLM or embedding model is logged as a warning at most once per model per process in a live run (a process restored from a snapshot may warn once more), the cost summary and the `process_cost` and `process_budget` tools say the cost is incomplete, and the run continues. Known spend still counts against the $2, and a stop for exceeding it says the cost is incomplete.
-** *A cost limit you set* (`Budget(cost = ...)`, `withCost`, `copy(cost = ...)`, or `EarlyTerminationPolicy.hardBudgetLimit`): the process stops at the next budget check, including for calls made by child processes. This holds for any finite value, including an explicit $2.
+** *A cost limit you set* (`Budget(cost = ...)`, `withCost`, `copy(cost = ...)`, or `EarlyTerminationPolicy.hardBudgetLimit`): the process terminates early at the next budget check, including for calls made by child processes. Its status becomes `TERMINATED`, and its `failureInfo` is an error whose reason names the model, such as `Cannot enforce monetary budget: no price for gpt-6-luna`. This holds for any finite value, including an explicit $2.
 ** `Budget(cost = Double.POSITIVE_INFINITY)` turns the cost check off, including the unpriced-model stop; the action and token limits still apply.
 +
 Budget checks run between steps, so the first call to an unpriced model, and any further calls in the same step, can already incur charges before the process stops.
