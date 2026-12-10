@@ -171,6 +171,37 @@ class OpenAiModelsConfigRoutingTest {
             assertEquals(declared.toSet(), shipped.keys)
         }
 
+        /**
+         * Rates typed from developers.openai.com/api/docs/models/<model-id>, 2026-12-10:
+         * input, cache read, cache write per 1M tokens. A null write means the page lists none,
+         * so writes bill at input.
+         */
+        @Test
+        fun `GPT-6 and GPT-5-6 models bill cache tokens at the published rates`() {
+            data class Rates(val input: Double, val read: Double, val write: Double?)
+            val published = mapOf(
+                "gpt6astra" to Rates(10.0, 1.0, 12.5),
+                "gpt6sol" to Rates(2.0, 0.2, 2.5),
+                "gpt6luna" to Rates(0.10, 0.01, 0.125),
+                "gpt61sol" to Rates(2.0, 0.1, 2.5),
+                "gpt61terra" to Rates(1.0, 0.05, 1.25),
+                "gpt62astra" to Rates(8.0, 0.4, 10.0),
+                "gpt62sol" to Rates(2.0, 0.1, 2.5),
+                "gpt56sol" to Rates(5.0, 0.5, 6.25),
+                "gpt56terra" to Rates(2.0, 0.2, null),
+                "gpt56luna" to Rates(0.20, 0.02, null),
+            )
+            published.forEach { (name, rates) ->
+                val pricing = shipped.getValue(name).pricingModel!!
+                assertEquals(rates.input / 1_000_000, pricing.usdPerInputToken(), 1e-15, "$name input")
+                assertEquals(rates.read / 1_000_000, pricing.usdPerCacheReadInputToken(), 1e-15, "$name read")
+                assertEquals(
+                    (rates.write ?: rates.input) / 1_000_000,
+                    pricing.usdPerCacheWriteInputToken(), 1e-15, "$name write",
+                )
+            }
+        }
+
         @Test
         fun `the pro tier is wired onto the Responses adapter`() {
             assertInstanceOf(
