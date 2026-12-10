@@ -126,8 +126,8 @@ open class JacksonOutputConverter<T : Any> protected constructor(
      * A Kotlin `T?` primary-constructor property without a default is rendered nullable, in the same
      * shape as a Java `Optional<T>`, for example `{"type": ["string", "null"]}`.
      *
-     * A `T?` with a default, or declared in the class body, keeps its plain type and stays optional,
-     * so the default applies.
+     * A `T?` with a default, or declared in the class body, keeps its plain type and stays optional
+     * unless annotated as required, so an omitted value keeps any default.
      */
     protected open fun schemaGeneratorConfigBuilder(): SchemaGeneratorConfigBuilder {
         val builder = SchemaGeneratorConfigBuilder(
