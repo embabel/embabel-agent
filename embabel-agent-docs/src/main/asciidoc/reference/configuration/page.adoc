@@ -1153,6 +1153,6 @@ From `LmStudioProperties`. The chat base URL uses the same version rule as Docke
 |`embabel.agent.platform.models.lmstudio.api-version`
 |String
 |`v1`
-|API version segment added to `base-url` when it does not already end in `/v<digits>`
+|API version segment added to `base-url` when it does not already end in `/v<digits>`. A leading slash is ignored.
 
 |===

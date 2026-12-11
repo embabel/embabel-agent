@@ -320,9 +320,9 @@ class LmStudioModelsConfigTest {
 
 
     // -----------------------------------------------------------------------
-    // The chat base URL. Discovery appends `/v1/models` to the configured value
-    // while the OpenAI SDK appends `/chat/completions` to it, so one of the two
-    // has to normalise — and getting this wrong is silent: models list fine and
+    // The chat base URL. Discovery requests <server root>/api/v1/models while the
+    // OpenAI SDK appends `/chat/completions` to the chat root, so the two URLs
+    // are built separately. Getting that wrong is silent: models list fine and
     // every completion 404s as "`choices` is not set".
     // -----------------------------------------------------------------------
 
@@ -396,6 +396,34 @@ class LmStudioModelsConfigTest {
     }
 
     @Test
+    fun `a leading slash on the api version is ignored`() {
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            LmStudioModelsConfig.chatBaseUrl(LmStudioProperties.DEFAULT_BASE_URL, "/v1"),
+        )
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v5",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api/v0", "/v5"),
+        )
+    }
+
+    @Test
+    fun `constructor wires the chat base url`() {
+        every { mockLmStudioProperties.baseUrl } returns "${LmStudioProperties.DEFAULT_BASE_URL}/api/v1"
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            createConfig().baseUrl,
+            "baseUrl suffix: /api/v1",
+        )
+        every { mockLmStudioProperties.baseUrl } returns "${LmStudioProperties.DEFAULT_BASE_URL}/v1/"
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            createConfig().baseUrl,
+            "baseUrl suffix: /v1/",
+        )
+    }
+
+    @Test
     fun `discovery url does not duplicate v1 when base url already ends in v1`() {
         val serverRoot = "http://127.0.0.1:1234"
         every { mockLmStudioProperties.baseUrl } returns "$serverRoot/v1"
@@ -411,16 +439,12 @@ class LmStudioModelsConfigTest {
     @Test
     fun `discovery url normalizes trailing slash and api suffixes`() {
         val serverRoot = "http://127.0.0.1:1234"
-        every { mockResponseSpec.body(String::class.java) } returns """{"models": []}"""
-        val suffixes = listOf("/v1/", "/api", "/api/v1", "/api/v1/", "/v2", "/api/v0")
-
-        suffixes.forEach { suffix ->
-            every { mockLmStudioProperties.baseUrl } returns "$serverRoot$suffix"
-            createConfig().lmStudioModelsInitializer()
+        listOf("/v1/", "/api", "/api/v1", "/api/v1/", "/v2", "/api/v0").forEach { suffix ->
+            assertEquals(
+                "$serverRoot/api/v1/models",
+                LmStudioModelsConfig.modelsDiscoveryUrl("$serverRoot$suffix"),
+                "baseUrl suffix: $suffix",
+            )
         }
-
-        // every configured form, e.g. http://127.0.0.1:1234/api/v0, is discovered at
-        // http://127.0.0.1:1234/api/v1/models
-        verify(exactly = suffixes.size) { mockRequestHeadersUriSpec.uri("$serverRoot/api/v1/models") }
     }
 }
