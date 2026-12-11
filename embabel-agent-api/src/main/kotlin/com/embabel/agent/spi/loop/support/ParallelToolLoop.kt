@@ -122,27 +122,20 @@ internal class ParallelToolLoop(
         logger.debug("Executing {} tools in parallel", toolCalls.size)
         val startTime = System.currentTimeMillis()
 
-        // 1. Resolve every tool call on the calling thread, in order, before submitting any.
-        // A policy that throws fails the batch before anything runs, and stateful policies
-        // see the same sequence of calls as in the sequential loop.
+        // 1. Resolve every tool call before submitting any
         val availableToolsSnapshot = state.availableTools.toList()
-        val resolved: List<ResolvedToolCall> = toolCalls.map { toolCall ->
-            val tool = findTool(availableToolsSnapshot, toolCall.name)
-            if (tool == null) {
-                when (val action = toolNotFoundPolicy.handle(toolCall.name, availableToolsSnapshot)) {
-                    is ToolNotFoundAction.Throw -> throw action.exception
-                    is ToolNotFoundAction.FeedbackToModel -> {
-                        logger.warn(action.message)
-                        ResolvedToolCall.NotFound(toolCall, action.message)
-                    }
-                }
-            } else {
-                toolNotFoundPolicy.onToolFound()
-                ResolvedToolCall.Found(toolCall, tool)
-            }
+        val resolved = try {
+            findToolsBeforeCall(toolCalls, availableToolsSnapshot)
+        } catch (e: Exception) {
+            // No tool has run, but keep the batch duration in the log as when the batch completes
+            val duration = System.currentTimeMillis() - startTime
+            logger.debug("Resolving {} tools failed after {}ms", toolCalls.size, "%,d".format(duration))
+            throw e
         }
 
-        // 2. Submit the known tools with per-tool timeout, keeping the original call order
+        // 2. Submit the known tools with per-tool timeout, keeping the original call order.
+        // We only get here if step 1 didn't throw: the ToolNotFoundPolicy either found every tool
+        // or turned the missing ones into feedback for the model (ResolvedToolCall.NotFound).
         val perToolTimeoutMs = parallelConfig.perToolTimeout.toMillis()
 
         val futures: List<CompletableFuture<ParallelToolResult>> = resolved.map { resolvedCall ->
@@ -242,6 +235,30 @@ internal class ParallelToolLoop(
         state.returnDirectContent = successes.lastOrNull { it.returnDirect }?.resultContent
 
         return true
+    }
+
+    /**
+     * Resolves every tool call on the calling thread, in order, before any tool is submitted.
+     * A [ToolNotFoundPolicy] that throws fails the batch before anything runs, and stateful
+     * policies see the same sequence of calls as in the sequential loop.
+     */
+    private fun findToolsBeforeCall(
+        toolCalls: List<ToolCall>,
+        availableTools: List<Tool>,
+    ): List<ResolvedToolCall> = toolCalls.map { toolCall ->
+        val tool = findTool(availableTools, toolCall.name)
+        if (tool == null) {
+            when (val action = toolNotFoundPolicy.handle(toolCall.name, availableTools)) {
+                is ToolNotFoundAction.Throw -> throw action.exception
+                is ToolNotFoundAction.FeedbackToModel -> {
+                    logger.warn(action.message)
+                    ResolvedToolCall.NotFound(toolCall, action.message)
+                }
+            }
+        } else {
+            toolNotFoundPolicy.onToolFound()
+            ResolvedToolCall.Found(toolCall, tool)
+        }
     }
 
     private fun executeSingleToolCall(
