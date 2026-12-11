@@ -16,8 +16,11 @@
 package com.embabel.agent.a2a.server.support
 
 import com.embabel.common.util.EmbabelObjectMapperHolder
+import com.fasterxml.jackson.databind.JsonNode
 import io.a2a.spec.SendStreamingMessageResponse
 import io.a2a.spec.StreamingEventKind
+import io.a2a.util.Utils
+import tools.jackson.databind.node.ObjectNode
 import org.slf4j.LoggerFactory
 import org.springframework.http.MediaType
 import org.springframework.stereotype.Service
@@ -47,7 +50,10 @@ class A2AStreamingHandler(
     private data class ActiveStream(
         val emitter: SseEmitter,
         val requestId: Any?,
+        val runsTask: Boolean,
     )
+
+    private enum class TaskAttach { RUN, WATCH, RETRY }
 
     /**
      * Publishing an event and replaying the task to a new subscriber both hold [lock],
@@ -71,30 +77,50 @@ class A2AStreamingHandler(
         requestId: Any? = streamId,
     ): SseEmitter {
         logger.info("Creating SSE stream for streamId: {}, taskId: {}", streamId, taskId)
-
-        val emitter = SseEmitter(Long.MAX_VALUE)
-        activeStreams[streamId] = ActiveStream(emitter, requestId)
-
-        // Register task if taskId is provided
-        if (taskId != null && contextId != null) {
-            taskStateManager.registerTask(taskId, contextId, streamId)
-            // streamIds is a plain set, changed only under the task's lock: the stream joins between two
-            // published events, never while publishTaskEvent is sending to or closing the task's streams
-            subscribersOf(taskId).let { subscribers ->
-                subscribers.lock.withLock { subscribers.streamIds.add(streamId) }
+        if (taskId == null || contextId == null) {
+            return openEmitter(streamId, requestId, runsTask = false)
+        }
+        while (true) {
+            val subscribers = subscribersOf(taskId)
+            var emitter: SseEmitter? = null
+            val attach = subscribers.lock.withLock {
+                when {
+                    // A finished publish may already have dropped this set
+                    taskSubscribers[taskId] !== subscribers -> TaskAttach.RETRY
+                    taskStateManager.isTaskActive(taskId) -> TaskAttach.WATCH
+                    else -> {
+                        emitter = openEmitter(streamId, requestId, runsTask = true)
+                        taskStateManager.registerTask(taskId, contextId, streamId)
+                        subscribers.streamIds.add(streamId)
+                        TaskAttach.RUN
+                    }
+                }
+            }
+            when (attach) {
+                TaskAttach.RETRY -> continue
+                // A running task already has an execution. Watch it; do not reset it or run it again.
+                TaskAttach.WATCH -> return resubscribeToTask(taskId, streamId, requestId)
+                TaskAttach.RUN -> return emitter!!
             }
         }
+    }
 
+    /**
+     * @return false when this stream is only watching a task that is already running
+     */
+    fun shouldRunTask(streamId: String): Boolean = activeStreams[streamId]?.runsTask != false
+
+    private fun openEmitter(streamId: String, requestId: Any?, runsTask: Boolean): SseEmitter {
+        val emitter = SseEmitter(Long.MAX_VALUE)
+        activeStreams[streamId] = ActiveStream(emitter, requestId, runsTask)
         emitter.onCompletion {
             logger.info("Stream completed for streamId: {}", streamId)
             activeStreams.remove(streamId)
         }
-
         emitter.onTimeout {
             logger.info("Stream timed out for streamId: {}", streamId)
             activeStreams.remove(streamId)
         }
-
         return emitter
     }
 
@@ -113,21 +139,28 @@ class A2AStreamingHandler(
         val emitter = createStream(newStreamId, requestId = requestId)
         taskStateManager.updateStreamId(taskId, newStreamId)
 
-        // Replay without recording again; the emitter buffers events until the response is ready
-        val subscribers = subscribersOf(taskId)
-        subscribers.lock.withLock {
-            taskStateManager.getTaskEvents(taskId).forEach { event ->
-                sendStreamEvent(newStreamId, event)
+        // Replay without recording again; the emitter buffers events until the response is ready.
+        // Retry when the subscriber set was dropped by a finished publish before this lock.
+        while (true) {
+            val subscribers = subscribersOf(taskId)
+            val attached = subscribers.lock.withLock {
+                if (taskSubscribers[taskId] !== subscribers) {
+                    false
+                } else {
+                    taskStateManager.getTaskEvents(taskId).forEach { event ->
+                        sendStreamEvent(newStreamId, event)
+                    }
+                    if (taskStateManager.isTaskActive(taskId)) {
+                        subscribers.streamIds.add(newStreamId)
+                    } else {
+                        closeStream(newStreamId)
+                        taskSubscribers.remove(taskId, subscribers)
+                    }
+                    true
+                }
             }
-            if (taskStateManager.isTaskActive(taskId)) {
-                subscribers.streamIds.add(newStreamId)
-            } else {
-                closeStream(newStreamId)
-                taskSubscribers.remove(taskId, subscribers)
-            }
+            if (attached) return emitter
         }
-
-        return emitter
     }
 
     /**
@@ -135,20 +168,28 @@ class A2AStreamingHandler(
      * The streams are closed once the task is finished.
      */
     fun publishTaskEvent(taskId: String, event: StreamingEventKind) {
-        val subscribers = subscribersOf(taskId)
-        subscribers.lock.withLock {
-            taskStateManager.recordEvent(taskId, event)
-            subscribers.streamIds.retainAll(activeStreams.keys)
-            subscribers.streamIds.forEach { streamId ->
-                sendStreamEvent(streamId, event)
+        while (true) {
+            val subscribers = subscribersOf(taskId)
+            val published = subscribers.lock.withLock {
+                if (taskSubscribers[taskId] !== subscribers) {
+                    false
+                } else {
+                    taskStateManager.recordEvent(taskId, event)
+                    subscribers.streamIds.retainAll(activeStreams.keys)
+                    subscribers.streamIds.forEach { streamId ->
+                        sendStreamEvent(streamId, event)
+                    }
+                    if (!taskStateManager.isTaskActive(taskId)) {
+                        // closeStream ends each client's SSE response. clear() then forgets the closed streams, so a
+                        // thread that still holds these subscribers after they are removed below finds no stream to send to
+                        subscribers.streamIds.forEach(::closeStream)
+                        subscribers.streamIds.clear()
+                        taskSubscribers.remove(taskId, subscribers)
+                    }
+                    true
+                }
             }
-            if (!taskStateManager.isTaskActive(taskId)) {
-                // closeStream ends each client's SSE response. clear() then forgets the closed streams, so a thread
-                // that still holds these subscribers after they are removed below finds no stream to send to
-                subscribers.streamIds.forEach(::closeStream)
-                subscribers.streamIds.clear()
-                taskSubscribers.remove(taskId, subscribers)
-            }
+            if (published) return
         }
     }
 
@@ -166,21 +207,25 @@ class A2AStreamingHandler(
         val emitter = stream.emitter
 
         try {
-            // All events must be wrapped in SendStreamingMessageResponse per A2A protocol
-            val response = SendStreamingMessageResponse(
-                "2.0",
-                stream.requestId,
-                event,
-                null
-            )
-
+            // All events must be wrapped in SendStreamingMessageResponse per A2A protocol.
+            // A number the SDK stored as a string is put back after serialization.
             val eventData = SseEmitter.event()
-                .data(embabelObjectMapperHolder.get().writeValueAsString(response), MediaType.APPLICATION_JSON)
+                .data(eventJson(stream.requestId, event), MediaType.APPLICATION_JSON)
             emitter.send(eventData)
         } catch (e: Exception) {
             logger.error("Error sending stream event", e)
             emitter.completeWithError(e)
         }
+    }
+
+    private fun eventJson(requestId: Any?, event: StreamingEventKind): String {
+        val mapper = embabelObjectMapperHolder.get()
+        val response = SendStreamingMessageResponse("2.0", idAcceptedBySdk(requestId), event, null)
+        val json = mapper.writeValueAsString(response)
+        val original = requestId as? JsonNode ?: return json
+        val tree = mapper.readTree(json) as? ObjectNode ?: return json
+        tree.set("id", mapper.readTree(Utils.OBJECT_MAPPER.writeValueAsString(original)))
+        return mapper.writeValueAsString(tree)
     }
 
     /**

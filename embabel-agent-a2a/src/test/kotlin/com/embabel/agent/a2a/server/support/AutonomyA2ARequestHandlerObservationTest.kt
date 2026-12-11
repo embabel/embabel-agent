@@ -131,6 +131,7 @@ class AutonomyA2ARequestHandlerObservationTest {
     @Test
     fun `handleJsonRpcStream delegates to streamingHandler and returns SseEmitter`() {
         every { streamingHandler.createStream(any(), any(), any(), any()) } returns SseEmitter()
+        every { streamingHandler.shouldRunTask(any()) } returns true
 
         val builder = Message.Builder()
             .messageId(UUID.randomUUID().toString())
@@ -151,6 +152,7 @@ class AutonomyA2ARequestHandlerObservationTest {
         val latch = java.util.concurrent.CountDownLatch(1)
 
         every { streamingHandler.createStream(any(), any(), any(), any()) } returns SseEmitter()
+        every { streamingHandler.shouldRunTask(any()) } returns true
         every { autonomy.chooseAndRunAgent(any(), any()) } answers {
             // Capture the key value as seen from inside the virtual thread
             capturedContextId = Context.current().get(A2A_CONTEXT_ID_KEY)

@@ -48,6 +48,7 @@ import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class AutonomyA2ARequestHandlerTest {
 
@@ -213,6 +214,29 @@ class AutonomyA2ARequestHandlerTest {
 
     @Nested
     inner class MessageStream {
+
+        @Test
+        fun `a second stream for a running task watches that task`() {
+            val runs = AtomicInteger()
+            val started = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            every { autonomy.chooseAndRunAgent(any(), any()) } answers {
+                runs.incrementAndGet()
+                started.countDown()
+                check(release.await(10, TimeUnit.SECONDS)) { "Agent was not released" }
+                execution("done")
+            }
+            val first = SseCapture(handler.handleJsonRpcStream(SendStreamingMessageRequest("req-1", params("task-1", "hello"))))
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+
+            val second = SseCapture(handler.handleJsonRpcStream(SendStreamingMessageRequest("req-2", params("task-1", "again"))))
+
+            assertEquals(1, runs.get())
+            release.countDown()
+            assertEquals(listOf("working", "working", "completed"), first.awaitClosed().states())
+            assertEquals(listOf("working", "working", "completed"), second.awaitClosed().states())
+            assertEquals(1, runs.get())
+        }
 
         @Test
         fun `error status update is final`() {

@@ -366,6 +366,79 @@ class A2AWebIntegrationTest(
             )
         }
 
+        @Test
+        fun `should answer a resubscribe with a numeric id outside the int range as sent`() {
+            val taskId = "resub-wide-${UUID.randomUUID()}"
+            taskStateManager.registerTask(taskId, "ctx-resub")
+            taskStateManager.recordEvent(
+                taskId,
+                TaskStatusUpdateEvent.Builder()
+                    .taskId(taskId)
+                    .contextId("ctx-resub")
+                    .status(TaskStatus(TaskState.COMPLETED))
+                    .isFinal(true)
+                    .build(),
+            )
+
+            listOf("1700000000000", "1.5").forEach { id ->
+                val result = postResubscribe(id, taskId)
+                result.getAsyncResult(Duration.ofSeconds(5).toMillis())
+
+                val data = sseData(result).single()
+                assertEquals(taskId, data.path("result").path("taskId").asString())
+                assertEquals("completed", data.path("result").path("status").path("state").asString())
+                assertIdAsSent(id, data)
+            }
+        }
+
+        @Test
+        fun `should answer a resubscribe for an unknown task with a numeric id outside the int range as sent`() {
+            listOf("1700000000000", "1.5").forEach { id ->
+                val result = postResubscribe(id, "unknown-${UUID.randomUUID()}")
+
+                val data = awaitFirstSseData(result)
+                assertEquals(TaskNotFoundError.DEFAULT_CODE, data.path("error").path("code").asInt())
+                assertEquals(
+                    setOf("code", "message"),
+                    data.path("error").propertyNames().toSet(),
+                    "The error must not expose server internals such as the stack trace",
+                )
+                assertIdAsSent(id, data)
+            }
+        }
+
+        @Test
+        fun `should answer a message stream with a numeric id outside the int range as sent`() {
+            val taskId = "stream-wide-${UUID.randomUUID()}"
+            val result = mockMvc.post("/a2a") {
+                contentType = MediaType.APPLICATION_JSON
+                content = """
+                    {"jsonrpc":"2.0","id":1700000000000,"method":"${SendStreamingMessageRequest.METHOD}",
+                    "params":{"message":{"kind":"message","messageId":"msg-$taskId","role":"user","taskId":"$taskId",
+                    "contextId":"ctx-$taskId","parts":[{"kind":"text","text":"Hello, agent!"}]}}}
+                """.trimIndent()
+            }.andExpect {
+                request { asyncStarted() }
+            }.andReturn()
+
+            val data = awaitFirstSseData(result)
+            assertEquals(taskId, data.path("result").path("taskId").asString())
+            assertIdAsSent("1700000000000", data)
+        }
+
+        private fun postResubscribe(id: String, taskId: String): MvcResult =
+            mockMvc.post("/a2a") {
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"jsonrpc":"2.0","id":$id,"method":"${TaskResubscriptionRequest.METHOD}","params":{"id":"$taskId"}}"""
+            }.andExpect {
+                request { asyncStarted() }
+            }.andReturn()
+
+        private fun assertIdAsSent(id: String, data: JsonNode) {
+            assertTrue(data.path("id").isNumber, "Numeric id must not be sent as a string: $data")
+            assertEquals(id, data.path("id").toString(), "Expected the id as sent: $data")
+        }
+
         private fun resubscribeRequest(taskId: String): String =
             embabelObjectMapperHolder.get().writeValueAsString(
                 mapOf(
@@ -405,7 +478,10 @@ class A2AWebIntegrationTest(
                 val dataLine = result.response.contentAsString.lineSequence()
                     .firstOrNull { it.startsWith("data:") }
                 if (dataLine != null) {
-                    return embabelObjectMapperHolder.get().readTree(dataLine.removePrefix("data:"))
+                    val parsed = runCatching {
+                        embabelObjectMapperHolder.get().readTree(dataLine.removePrefix("data:"))
+                    }.getOrNull()
+                    if (parsed != null) return parsed
                 }
                 Thread.sleep(20)
             }
