@@ -127,7 +127,7 @@ class AnthropicModelsConfig(
     @param:Value("\${ANTHROPIC_WORKSPACE_ID:#{null}}")
     private val envWorkspaceId: String? = null,
 ) : AnthropicModelFactory(
-    apiKey = envApiKey?.trim()?.takeIf { it.isNotEmpty() } ?: properties.apiKey
+    apiKey = envApiKey.orEmpty().trim().ifEmpty { properties.apiKey }
         ?: error("Anthropic API key required: set ANTHROPIC_API_KEY env var or embabel.agent.platform.models.anthropic.api-key"),
     baseUrl = envBaseUrl ?: properties.baseUrl,
     observationRegistry = observationRegistry.getIfUnique { ObservationRegistry.NOOP },
