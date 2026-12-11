@@ -30,6 +30,8 @@ import com.embabel.agent.api.common.autonomy.AgentProcessExecution
 import com.embabel.agent.api.common.autonomy.Autonomy
 import com.embabel.agent.api.event.AgenticEventListener
 import com.embabel.agent.core.ProcessOptions
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.node.ObjectNode
 import io.a2a.spec.*
 import io.a2a.spec.InternalError
 import io.a2a.util.Utils
@@ -61,13 +63,16 @@ class AutonomyA2ARequestHandler(
 
     private val logger = LoggerFactory.getLogger(A2ARequestHandler::class.java)
 
-    override fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>): SseEmitter {
+    override fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>): SseEmitter =
+        handleJsonRpcStream(request, request.id)
+
+    override fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>, requestId: Any?): SseEmitter {
         // StreamingJSONRPCRequest is sealed: these are the only streaming requests
         return when (request) {
             // message/stream: runs an agent and streams the task's events as they happen
-            is SendStreamingMessageRequest -> handleMessageStream(request)
+            is SendStreamingMessageRequest -> handleMessageStream(request, requestId)
             // tasks/resubscribe: replays an existing task's events, then streams the ones still to come
-            is TaskResubscriptionRequest -> handleTaskResubscribe(request)
+            is TaskResubscriptionRequest -> handleTaskResubscribe(request, requestId)
         }
     }
 
@@ -188,14 +193,19 @@ class AutonomyA2ARequestHandler(
         }
     }
 
-    fun handleMessageStream(request: SendStreamingMessageRequest): SseEmitter {
+    fun handleMessageStream(request: SendStreamingMessageRequest, requestId: Any? = request.id): SseEmitter {
         val params = request.params
         // Streams are keyed by a server id: clients may reuse a request id across concurrent streams
         val streamId = UUID.randomUUID().toString()
         val taskId = ensureTaskId(params.message.taskId)
         val contextId = ensureContextId(params.message.contextId)
 
-        val emitter = streamingHandler.createStream(streamId, taskId, contextId, request.id)
+        val emitter = streamingHandler.createStream(streamId, taskId, contextId, requestId)
+        // The task is already running. This stream watches it; a second agent would publish into the same task
+        // and the first completion would close both responses.
+        if (!streamingHandler.shouldRunTask(streamId)) {
+            return emitter
+        }
 
         val observation = Observation.createNotStarted(A2A_MESSAGE_STREAM, observationRegistry)
             .lowCardinalityKeyValue(A2A_METHOD_KEY, A2A_METHOD_STREAM_VALUE)
@@ -290,7 +300,7 @@ class AutonomyA2ARequestHandler(
     /**
      * Handles task resubscription requests
      */
-    fun handleTaskResubscribe(request: TaskResubscriptionRequest): SseEmitter {
+    fun handleTaskResubscribe(request: TaskResubscriptionRequest, requestId: Any? = request.id): SseEmitter {
         val params = request.params
         val taskId = params.id  // TaskIdParams.id contains the task identifier
         val streamId = UUID.randomUUID().toString()
@@ -298,7 +308,7 @@ class AutonomyA2ARequestHandler(
         logger.info("Handling task resubscribe request for taskId: {}, streamId: {}", taskId, streamId)
 
         return try {
-            streamingHandler.resubscribeToTask(taskId, streamId, request.id)
+            streamingHandler.resubscribeToTask(taskId, streamId, requestId)
         } catch (e: IllegalArgumentException) {
             logger.warn("Task not found for resubscribe: {}", taskId)
             val emitter = SseEmitter(Long.MAX_VALUE)
@@ -306,7 +316,7 @@ class AutonomyA2ARequestHandler(
                 SseEmitter.event()
                     // Written with the A2A SDK's own mapper, which serializes the error as a JSON-RPC error
                     // rather than as an exception with its stack trace
-                    .data(Utils.toJsonString(JSONRPCErrorResponse(request.id, TaskNotFoundError())), MediaType.APPLICATION_JSON)
+                    .data(taskNotFound(requestId), MediaType.APPLICATION_JSON)
             )
             emitter.complete()
             emitter
@@ -316,6 +326,14 @@ class AutonomyA2ARequestHandler(
             emitter.completeWithError(e)
             emitter
         }
+    }
+
+    private fun taskNotFound(requestId: Any?): String {
+        val json = Utils.toJsonString(JSONRPCErrorResponse(idAcceptedBySdk(requestId), TaskNotFoundError()))
+        val original = requestId as? JsonNode ?: return json
+        val tree = Utils.OBJECT_MAPPER.readTree(json) as ObjectNode
+        tree.set<JsonNode>("id", original)
+        return Utils.OBJECT_MAPPER.writeValueAsString(tree)
     }
 
     private fun handleTasksGet(
