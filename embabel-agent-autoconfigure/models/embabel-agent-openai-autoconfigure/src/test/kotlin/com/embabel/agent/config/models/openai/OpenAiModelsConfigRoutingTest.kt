@@ -106,12 +106,14 @@ class OpenAiModelsConfigRoutingTest {
                       usd_per1m_output_tokens: 40.00
                       usd_per1m_cache_read_input_tokens: 0.40
                       usd_per1m_cache_write_input_tokens: 10.00
+                      usd_per1m_cache_write_long_input_tokens: 15.00
                 """.trimIndent()
             )
         ).getValue("cachedModel").pricingModel!!
 
         assertEquals(0.40 / 1_000_000, pricing.usdPerCacheReadInputToken(), 1e-15)
         assertEquals(10.00 / 1_000_000, pricing.usdPerCacheWriteInputToken(), 1e-15)
+        assertEquals(15.00 / 1_000_000, pricing.usdPerCacheWriteLongInputToken(), 1e-15)
     }
 
     /**
