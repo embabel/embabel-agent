@@ -161,7 +161,7 @@ class MistralAiModelsConfig @Autowired constructor(
     private val logger = LoggerFactory.getLogger(MistralAiModelsConfig::class.java)
 
     private val baseUrl: String? = envBaseUrl ?: properties.baseUrl
-    private val apiKey: String = envApiKey?.trim()?.takeIf { it.isNotEmpty() } ?: properties.apiKey
+    private val apiKey: String = envApiKey.orEmpty().trim().ifEmpty { properties.apiKey }
     ?: error("Mistral AI API key required: set MISTRAL_API_KEY env var or embabel.agent.platform.models.mistralai.api-key")
 
     /** This provider's HTTP clients, with its own transport when it sets a timeout of its own. */

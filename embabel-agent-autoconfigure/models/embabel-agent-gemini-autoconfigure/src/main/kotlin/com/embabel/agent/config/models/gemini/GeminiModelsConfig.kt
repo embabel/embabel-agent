@@ -110,7 +110,7 @@ class GeminiModelsConfig(
     webClientBuilder: ObjectProvider<WebClient.Builder>,
 ) : OpenAiCompatibleModelFactory(
     baseUrl = envBaseUrl ?: properties.baseUrl ?: DEFAULT_BASE_URL,
-    apiKey = envApiKey?.trim()?.takeIf { it.isNotEmpty() } ?: properties.apiKey
+    apiKey = envApiKey.orEmpty().trim().ifEmpty { properties.apiKey }
     ?: error("Gemini API key required: set GEMINI_API_KEY env var or embabel.agent.platform.models.gemini.api-key"),
     completionsPath = null,
     embeddingsPath = null,
