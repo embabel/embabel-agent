@@ -448,6 +448,43 @@ class OpenAiModelLoaderTest {
             )
         }
 
+        /** Registration now bills with these rates, so a negative one would corrupt spend. */
+        @Test
+        fun `rejects negative cache read pricing`() = assertCacheRateRejected("usd_per1m_cache_read_input_tokens: -0.1")
+
+        @Test
+        fun `rejects negative cache write pricing`() = assertCacheRateRejected("usd_per1m_cache_write_input_tokens: -1.0")
+
+        @Test
+        fun `rejects negative long cache write pricing`() =
+            assertCacheRateRejected("usd_per1m_cache_write_long_input_tokens: -1.0")
+
+        /** `1e999` overflows to +Infinity, which a `>= 0` check alone would let through. */
+        @Test
+        fun `rejects infinite cache pricing`() = assertCacheRateRejected("usd_per1m_cache_read_input_tokens: 1e999")
+
+        @Test
+        fun `rejects infinite base pricing`() = assertModelRejected(
+            """
+            - name: test-model
+              model_id: gpt-test
+              pricing_model:
+                usd_per1m_input_tokens: 1e999
+                usd_per1m_output_tokens: 20.0
+            """.trimIndent()
+        )
+
+        private fun assertCacheRateRejected(rate: String) = assertModelRejected(
+            """
+            - name: test-model
+              model_id: gpt-test
+              pricing_model:
+                usd_per1m_input_tokens: 5.0
+                usd_per1m_output_tokens: 20.0
+                $rate
+            """.trimIndent()
+        )
+
         @Test
         fun `rejects negative embedding dimensions`() {
             assertEmbeddingRejected(

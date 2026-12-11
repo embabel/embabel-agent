@@ -92,6 +92,30 @@ class OpenAiModelsConfigRoutingTest {
         )
     }
 
+    /** Issue 2260: a cache rate set in the YAML entry must survive registration, not fall back to the input rate. */
+    @Test
+    fun `a registered model bills cache reads and writes at the rates its entry sets`() {
+        val pricing = registeredLlms(
+            inMemoryLoader(
+                """
+                models:
+                  - name: cachedModel
+                    model_id: gpt-6.2-astra
+                    pricing_model:
+                      usd_per1m_input_tokens: 8.00
+                      usd_per1m_output_tokens: 40.00
+                      usd_per1m_cache_read_input_tokens: 0.40
+                      usd_per1m_cache_write_input_tokens: 10.00
+                      usd_per1m_cache_write_long_input_tokens: 15.00
+                """.trimIndent()
+            )
+        ).getValue("cachedModel").pricingModel!!
+
+        assertEquals(0.40 / 1_000_000, pricing.usdPerCacheReadInputToken(), 1e-15)
+        assertEquals(10.00 / 1_000_000, pricing.usdPerCacheWriteInputToken(), 1e-15)
+        assertEquals(15.00 / 1_000_000, pricing.usdPerCacheWriteLongInputToken(), 1e-15)
+    }
+
     /**
      * The transport switch sits next to the converter switch in `createOpenAiLlm`, and both read
      * the same model definition. Keeping this assertion alongside the transport one pins that
@@ -147,6 +171,36 @@ class OpenAiModelsConfigRoutingTest {
             val declared = OpenAiModelLoader().loadAutoConfigMetadata().effectiveModels().map { it.name }
 
             assertEquals(declared.toSet(), shipped.keys)
+        }
+
+        /**
+         * Input, cache read and cache write rates typed from developers.openai.com/api/docs/models/<model-id>,
+         * 2026-12-10, per 1M tokens. A null write means the page lists none, so writes bill at input.
+         */
+        @Test
+        fun `GPT-6 and GPT-5-6 models bill cache tokens at the published rates`() {
+            data class Rates(val input: Double, val read: Double, val write: Double?)
+            val published = mapOf(
+                "gpt6astra" to Rates(10.0, 1.0, 12.5),
+                "gpt6sol" to Rates(2.0, 0.2, 2.5),
+                "gpt6luna" to Rates(0.10, 0.01, 0.125),
+                "gpt61sol" to Rates(2.0, 0.1, 2.5),
+                "gpt61terra" to Rates(1.0, 0.05, 1.25),
+                "gpt62astra" to Rates(8.0, 0.4, 10.0),
+                "gpt62sol" to Rates(2.0, 0.1, 2.5),
+                "gpt56sol" to Rates(5.0, 0.5, 6.25),
+                "gpt56terra" to Rates(2.0, 0.2, null),
+                "gpt56luna" to Rates(0.20, 0.02, null),
+            )
+            published.forEach { (name, rates) ->
+                val pricing = shipped.getValue(name).pricingModel!!
+                assertEquals(rates.input / 1_000_000, pricing.usdPerInputToken(), 1e-15, "$name input")
+                assertEquals(rates.read / 1_000_000, pricing.usdPerCacheReadInputToken(), 1e-15, "$name read")
+                assertEquals(
+                    (rates.write ?: rates.input) / 1_000_000,
+                    pricing.usdPerCacheWriteInputToken(), 1e-15, "$name write",
+                )
+            }
         }
 
         @Test

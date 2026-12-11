@@ -27,7 +27,6 @@ import com.embabel.common.ai.autoconfig.ProviderInitialization
 import com.embabel.common.ai.autoconfig.RegisteredModel
 import com.embabel.common.ai.model.EmbeddingService
 import com.embabel.common.ai.model.LlmOptionsProperties
-import com.embabel.common.ai.model.PerTokenPricingModel
 import com.embabel.common.ai.model.PricingModel
 import com.embabel.common.util.ExcludeFromJacocoGeneratedReport
 import com.embabel.common.util.ObjectProviders
@@ -220,12 +219,7 @@ class OpenAiModelsConfig(
         catalogLlm(
             definition = modelDef,
             provider = OpenAiModels.PROVIDER,
-            pricingModel = modelDef.pricingModel?.let {
-                PerTokenPricingModel(
-                    usdPer1mInputTokens = it.usdPer1mInputTokens,
-                    usdPer1mOutputTokens = it.usdPer1mOutputTokens,
-                )
-            },
+            pricingModel = modelDef.pricingModel,
             knowledgeCutoffDate = modelDef.knowledgeCutoffDate,
             nativeStructuredOutputConfigurer = nativeStructuredOutputConfigurer,
         )
