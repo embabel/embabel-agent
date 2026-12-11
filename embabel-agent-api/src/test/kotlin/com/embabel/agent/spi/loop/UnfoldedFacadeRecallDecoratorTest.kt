@@ -21,6 +21,7 @@ import com.embabel.agent.spi.loop.support.DefaultToolLoop
 import com.embabel.agent.spi.support.unwrapAs
 import com.embabel.chat.ToolResultMessage
 import com.embabel.chat.UserMessage
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -98,13 +99,14 @@ class UnfoldedFacadeRecallDecoratorTest {
     }
 
     /**
-     * Wraps the tool-not-found policy and answers repeat facade calls.
+     * Wraps the tool-not-found policy and answers repeated facade calls.
      *
      * If the missing name is a facade that already opened, it replies
      * "already open" with its tools. It does not call the real policy,
      * so no retry is counted. Any other missing name goes to the real policy.
      *
      * The list only shows tools the model can call right now.
+     * If an inner tool is a facade that has also opened, its own tools are listed instead.
      * If none are left, the facade is treated as a normal miss.
      * This happens when a later exclusive unfold removed them.
      */
@@ -114,10 +116,9 @@ class UnfoldedFacadeRecallDecoratorTest {
     ) : ToolNotFoundPolicy {
 
         override fun handle(requestedName: String, availableTools: List<Tool>): ToolNotFoundAction {
-            val innerToolNames = registry[requestedName]
-                ?: return delegate.handle(requestedName, availableTools)
+            if (registry[requestedName] == null) return delegate.handle(requestedName, availableTools)
             val availableNow = availableTools.map { it.definition.name }.toSet()
-            val callable = innerToolNames.filter { it in availableNow }
+            val callable = callableTools(requestedName, availableNow)
             // Its tools are gone, so "already open" would be wrong.
             if (callable.isEmpty()) return delegate.handle(requestedName, availableTools)
             return ToolNotFoundAction.FeedbackToModel(
@@ -126,6 +127,17 @@ class UnfoldedFacadeRecallDecoratorTest {
         }
 
         override fun onToolFound() = delegate.onToolFound()
+
+        /**
+         * Tools of [facade] the model can call now.
+         * An inner facade that has opened is replaced by its own tools.
+         * No cycle check: a facade cannot contain itself.
+         */
+        private fun callableTools(facade: String, availableNow: Set<String>): List<String> =
+            registry[facade].orEmpty().flatMap { inner ->
+                if (registry[inner] != null) callableTools(inner, availableNow)
+                else listOfNotNull(inner.takeIf { it in availableNow })
+            }
     }
 
     private fun inner(name: String) = MockTool(name, "search", { Tool.Result.text("""{"hits": []}""") })
@@ -166,7 +178,7 @@ class UnfoldedFacadeRecallDecoratorTest {
         sender.historiesSent[callIndex].filterIsInstance<ToolResultMessage>().last().content
 
     @Test
-    fun `repeat facade call gets already-open listing and turn completes`() {
+    fun `repeated facade call gets already-open listing and turn completes`() {
         val sender = MockLlmMessageSender(
             responses = listOf(
                 MockLlmMessageSender.toolCallResponse("open", "reference_docs", "{}"),
@@ -186,7 +198,7 @@ class UnfoldedFacadeRecallDecoratorTest {
     }
 
     @Test
-    fun `repeat facade calls beyond DEFAULT_MAX_RETRIES do not exhaust the budget`() {
+    fun `repeated facade calls beyond DEFAULT_MAX_RETRIES do not exhaust the budget`() {
         val sender = MockLlmMessageSender(
             responses = listOf(MockLlmMessageSender.toolCallResponse("open", "reference_docs", "{}")) +
                 List(AutoCorrectionPolicy.DEFAULT_MAX_RETRIES + 1) {
@@ -269,5 +281,52 @@ class UnfoldedFacadeRecallDecoratorTest {
         val feedback = lastToolResult(sender, 3)
         assertTrue("does not exist" in feedback, feedback)
         assertFalse("already open" in feedback, feedback)
+    }
+
+    /**
+     * Nested facades: one facade inside another.
+     *
+     *     atlassian               (facade)
+     *      ├─ jira                (facade)
+     *      │   ├─ jira_get
+     *      │   └─ jira_create
+     *      └─ confluence_search   (normal tool)
+     *
+     * The model calls `atlassian`. The tool list becomes [jira, confluence_search].
+     * Then it calls `jira`. The tool list becomes [confluence_search, jira_get, jira_create].
+     * Then it calls `atlassian` again.
+     *
+     * The reply must list jira_get, jira_create and confluence_search.
+     * It must not list `jira`, because `jira` is no longer in the tool list.
+     * Its own tools are listed in its place. This works at any depth.
+     */
+    @Test
+    fun `repeated call to outer facade lists the tools of an inner facade that was opened`() {
+        val jira = UnfoldingTool.of(
+            name = "jira",
+            description = "Work with Jira issues",
+            innerTools = listOf(inner("jira_get"), inner("jira_create")),
+        )
+        val atlassian = UnfoldingTool.of(
+            name = "atlassian",
+            description = "Atlassian tools",
+            innerTools = listOf(jira, inner("confluence_search")),
+        )
+        val sender = MockLlmMessageSender(
+            responses = listOf(
+                MockLlmMessageSender.toolCallResponse("open_outer", "atlassian", "{}"),
+                MockLlmMessageSender.toolCallResponse("open_inner", "jira", "{}"),
+                MockLlmMessageSender.toolCallResponse("again", "atlassian", "{}"),
+                MockLlmMessageSender.textResponse("ok"),
+            ),
+        )
+
+        run(sender, tools = listOf(atlassian))
+
+        // jira was replaced by its tools, so list those instead of jira itself.
+        val feedback = lastToolResult(sender, 3)
+        assertTrue("already open" in feedback, feedback)
+        val listed = feedback.substringAfter("Call one of: [").substringBefore("]").split(", ").toSet()
+        assertEquals(setOf("jira_get", "jira_create", "confluence_search"), listed, feedback)
     }
 }
