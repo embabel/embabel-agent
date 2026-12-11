@@ -180,8 +180,9 @@ fun luna(): LlmService<*> =
 ====
 
 NOTE: Each LLM name must be registered once. The OpenAI starter already registers every catalog model, `gpt-6-luna` included, with its pricing.
-If two `LlmService` beans share a name, lookups by name use only the first, and startup logs a warning listing each registration's provider and whether it is priced.
-When the first has no pricing model, a run's reported cost is incomplete under the default budget, and a run with an explicit cost limit stops when it calls that model.
+If two `LlmService` beans share a name, lookups by name use only the first matching service bean in the order the application context lists them.
+Startup logs a warning listing each registration's provider and whether it is priced.
+When the first has no pricing model, a run's reported cost is incomplete under the default budget, and a run with an explicit cost limit terminates early after calling that model, with an error naming it (see <<reference.agent-process__unpriced-models,models without a price>>).
 Register your own service only under a name no starter registers, or without the OpenAI starter, and give it a pricing model.
 
 `llm` builds a model the way the shipped OpenAI catalog (`models/openai-models.yml`) declares it, so you need not choose between `openAiResponsesLlm` and `openAiCompatibleLlm` yourself.
