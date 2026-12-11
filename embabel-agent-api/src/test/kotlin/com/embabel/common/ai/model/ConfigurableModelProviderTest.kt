@@ -505,8 +505,14 @@ class ConfigurableModelProviderTest {
 
         private fun warnings() = warningEvents().map { it.formattedMessage }
 
-        // The warning's second argument is the registration count.
-        private fun registrationCount(event: ILoggingEvent) = event.argumentArray[1]
+        /**
+         * The warning's second argument is the registration count. Every argument must have a
+         * placeholder in the template, or a count could be passed yet never logged.
+         */
+        private fun registrationCount(event: ILoggingEvent): Any? {
+            assertEquals(event.argumentArray?.size, Regex.fromLiteral("{}").findAll(event.message).count(), event.message)
+            return event.argumentArray?.getOrNull(1)
+        }
 
         private fun boot(vararg llms: LlmService<*>) = providerWith(
             llms = listOf(*llms),
