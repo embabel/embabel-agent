@@ -82,9 +82,9 @@ class AgentProcessCostAggregationUnderEvictionTest {
         private val fixedUsage: Usage = Usage(0, 0, null),
         private val fixedModels: List<LlmMetadata> = emptyList(),
     ) : StatusControllableProcess(id, parentId, platformServices) {
-        override fun cost(): Double = fixedCost
-        override fun usage(): Usage = fixedUsage
-        override fun modelsUsed(): List<LlmMetadata> = fixedModels
+        init {
+            recordFixedBilling(fixedCost, fixedUsage, fixedModels.firstOrNull()?.name ?: "fixed-cost-llm")
+        }
     }
 
     // ---- Invariants 1, 2, 3 — active hierarchy protected, aggregation correct --------------

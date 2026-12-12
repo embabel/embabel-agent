@@ -17,6 +17,7 @@ package com.embabel.agent.spi.support
 
 import com.embabel.agent.core.AbstractAgentProcessRepository
 import com.embabel.agent.core.AgentProcess
+import com.embabel.agent.core.support.AbstractAgentProcess
 import com.embabel.agent.spi.config.spring.ProcessRepositoryProperties
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -75,6 +76,7 @@ class InMemoryAgentProcessRepository(
             map.remove(processId)
             accessOrder.remove(processId)
         }
+        (agentProcess as? AbstractAgentProcess)?.forgetBilling()
     }
 
     /**

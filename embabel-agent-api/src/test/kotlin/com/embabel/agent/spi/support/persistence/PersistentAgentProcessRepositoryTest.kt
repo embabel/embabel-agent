@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.spi.support.persistence
 
+import com.embabel.agent.core.support.BillingLedger
 import com.embabel.agent.api.common.PlatformServices
 import com.embabel.agent.api.dsl.Frog
 import com.embabel.agent.api.dsl.agent
@@ -94,6 +95,7 @@ class PersistentAgentProcessRepositoryTest {
             try {
                 val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
                     override val agentProcessRepository: AgentProcessRepository = repository
+                    override val billingLedger = BillingLedger.of(repository)
                     override val asyncer = ExecutorAsyncer(executor)
                     override val operationScheduler = object : OperationScheduler by OperationScheduler.PRONTO {
                         override fun scheduleAction(event: ActionExecutionStartEvent): DelayedActionExecutionSchedule {
@@ -150,6 +152,7 @@ class PersistentAgentProcessRepositoryTest {
         }
         val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
             override val agentProcessRepository: AgentProcessRepository = repository
+            override val billingLedger = BillingLedger.of(repository)
         }
         // The target is an independent process, not a child of the supervisor.
         val targetProcess = newProcess("p1", services)
@@ -213,6 +216,7 @@ class PersistentAgentProcessRepositoryTest {
             }
         }) {
             override val agentProcessRepository: AgentProcessRepository = repository
+            override val billingLedger = BillingLedger.of(repository)
         }
         val parent = newProcess("parent", services)
         repository.save(parent)
