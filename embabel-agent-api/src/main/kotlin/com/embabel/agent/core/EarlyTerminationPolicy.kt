@@ -186,8 +186,7 @@ internal data class MaxCostEarlyTerminationPolicy(
                     "Cannot enforce monetary budget: no price for ${unpriced.sorted().joinToString()}", this,
                 )
             }
-            val ledger = agentProcess.processContext.platformServices.billingLedger
-            unpriced.filter { ledger.billing(agentProcess.id).markModelWarned(it) }.forEach {
+            unpriced.filter { markWarned(agentProcess, it) }.forEach {
                 logger.warn(
                     "Process {}: no price for model '{}', so its calls count as \$0 against the default budget; " +
                         "set a pricing model, or an explicit budget cost to stop such runs", agentProcess.id, it,
@@ -220,6 +219,11 @@ internal data object ProcessBudgetEarlyTerminationPolicy : EarlyTerminationPolic
     override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? =
         agentProcess.processOptions.budget.earlyTerminationPolicy().shouldTerminate(agentProcess)
 }
+
+/** True the first time [model] is recorded as warned for [agentProcess], in the ledger of its own platform. */
+private fun markWarned(agentProcess: AgentProcess, model: String): Boolean =
+    (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels?.add(model)
+        ?: agentProcess.processContext.platformServices.billingLedger.billing(agentProcess.id).markModelWarned(model)
 
 private data class FirstOfEarlyTerminationPolicy(
     private val earlyTerminationPolicies: List<EarlyTerminationPolicy>,

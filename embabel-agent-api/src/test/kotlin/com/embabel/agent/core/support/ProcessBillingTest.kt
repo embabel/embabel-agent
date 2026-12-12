@@ -397,7 +397,7 @@ class ProcessBillingTest {
                 plannerFactory = DefaultPlannerFactory,
             )
             repository.save(process)
-            ledger.record("to-delete", llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+            process.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
             assertEquals(1, ledger.totals("to-delete").llmInvocationCount)
 
             repository.delete(process)
