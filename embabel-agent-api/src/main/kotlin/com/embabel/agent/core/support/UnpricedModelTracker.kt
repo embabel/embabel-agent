@@ -16,7 +16,9 @@
 package com.embabel.agent.core.support
 
 /** Internal bridge exposing unpriced-model state from one process's [InvocationCostCollector]. */
-internal class UnpricedModelTracker(private val collector: InvocationCostCollector) {
+internal class UnpricedModelTracker(private val collectorOf: () -> InvocationCostCollector) {
+
+    private val collector: InvocationCostCollector get() = collectorOf()
 
     /** Unpriced models this process already logged; saved in snapshots. */
     val warnedModels: MutableSet<String>

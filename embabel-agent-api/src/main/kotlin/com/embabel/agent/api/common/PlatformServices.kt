@@ -25,6 +25,7 @@ import com.embabel.agent.api.event.observation.InternalObservabilityApi
 import com.embabel.agent.api.event.observation.NoOpAgentInstrumentation
 import com.embabel.agent.core.AgentPlatform
 import com.embabel.agent.core.AgentProcessRepository
+import com.embabel.agent.core.support.BillingLedger
 import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.internal.LlmOperations
 import com.embabel.agent.spi.OperationScheduler
@@ -62,6 +63,11 @@ interface PlatformServices {
     val operationScheduler: OperationScheduler
 
     val agentProcessRepository: AgentProcessRepository
+
+    /**
+     * What every process of this platform has spent, keyed by process id.
+     */
+    val billingLedger: BillingLedger
 
     /**
      * Asyncer for async operations

@@ -75,6 +75,7 @@ class InMemoryAgentProcessRepository(
             map.remove(processId)
             accessOrder.remove(processId)
         }
+        agentProcess.processContext.platformServices.billingLedger.remove(agentProcess.id)
     }
 
     /**

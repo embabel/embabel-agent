@@ -30,6 +30,7 @@ import com.embabel.agent.core.AgentPlatform
 import com.embabel.agent.core.AgentProcessRepository
 import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.internal.LlmOperations
+import com.embabel.agent.core.support.BillingLedger
 import com.embabel.agent.spi.OperationScheduler
 import com.embabel.agent.spi.config.spring.AgentPlatformProperties
 import com.embabel.agent.spi.expression.spel.SpelLogicalExpressionParser
@@ -61,6 +62,9 @@ data class SpringContextPlatformServices(
     override val templateRenderer: TemplateRenderer,
     val customLogicalExpressionParser: LogicalExpressionParser? = null,
     private val applicationContext: ApplicationContext?,
+    override val billingLedger: BillingLedger = BillingLedger { parentId ->
+        agentProcessRepository.findByParentId(parentId).map { it.id }
+    },
 ) : PlatformServices {
 
     override val objectMapper: ObjectMapper = embabelObjectMapperHolder.get()
