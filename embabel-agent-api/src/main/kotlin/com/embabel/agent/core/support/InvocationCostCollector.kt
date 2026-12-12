@@ -39,13 +39,24 @@ class InvocationCostCollector(
     private val children: () -> List<ProcessBilling> = { emptyList() },
 ) : ProcessBilling {
 
+    /** Every LLM invocation recorded on this process, in order; copy-on-write so readers never block recording. */
     private val _llmInvocations: CopyOnWriteArrayList<LlmInvocation> = CopyOnWriteArrayList()
 
+    /** Every embedding invocation recorded on this process, in order. */
     private val _embeddingInvocations: CopyOnWriteArrayList<EmbeddingInvocation> = CopyOnWriteArrayList()
 
-    private val ownState: AtomicReference<OwnState> = AtomicReference(OwnState.EMPTY)
+    /**
+     * Running own-process totals, replaced atomically on every record, restore or warning
+     * so a reader always sees counts, flags and warned models from the same moment.
+     */
+    private val ownState: AtomicReference<OwnState> = AtomicReference(OwnState())
 
-    private val warnedBridge: MutableSet<String> = object : AbstractMutableSet<String>() {
+    /**
+     * Mutable-[MutableSet] view over `ownState.warnedModels`, kept so the legacy
+     * [UnpricedModelTracker.warnedModels] set still reads and writes the collector's warned models.
+     * Every write goes through a compare-and-set on [ownState]; iteration works on a snapshot.
+     */
+    private val warnedModelsView: MutableSet<String> = object : AbstractMutableSet<String>() {
         override val size: Int
             get() = ownState.get().warnedModels.size
 
@@ -67,9 +78,11 @@ class InvocationCostCollector(
         }
     }
 
+    /** Snapshot of the LLM invocations recorded on this process only (not children). */
     override val llmInvocations: List<LlmInvocation>
         get() = _llmInvocations.toList()
 
+    /** Snapshot of the embedding invocations recorded on this process only (not children). */
     override val embeddingInvocations: List<EmbeddingInvocation>
         get() = _embeddingInvocations.toList()
 
@@ -87,6 +100,9 @@ class InvocationCostCollector(
         _embeddingInvocations.add(invocation)
         ownState.updateAndGet { it.withEmbedding(invocation, cost, unpricedModel) }
     }
+
+    // The overrides below are documented on ProcessBilling.
+    // own* methods read only this process; the unprefixed ones add all descendants.
 
     override fun ownTotals(): BillingTotals = ownState.get().toBillingTotals()
 
@@ -213,17 +229,22 @@ class InvocationCostCollector(
         }
     }
 
+    /** Unpriced LLM models of this process only; used by [UnpricedModelTracker]. */
     internal fun ownUnpricedLlmModels(): Set<String> = ownState.get().unpricedLlmModels
 
+    /** Unpriced embedding models of this process only; used by [UnpricedModelTracker]. */
     internal fun ownUnpricedEmbeddingModels(): Set<String> = ownState.get().unpricedEmbeddingModels
 
+    /** Unpriced LLM and embedding models of this process only; used by [UnpricedModelTracker]. */
     internal fun ownUnpricedModels(): Set<String> {
         val current = ownState.get()
         return combineUnmodifiable(current.unpricedLlmModels, current.unpricedEmbeddingModels)
     }
 
-    internal fun warnedModelSet(): MutableSet<String> = warnedBridge
+    /** The live warned-models set, mutable through [markModelWarned] semantics; see [warnedModelsView]. */
+    internal fun warnedModelSet(): MutableSet<String> = warnedModelsView
 
+    /** Restores unpriced and warned model names from the legacy [UnpricedModelTracker] snapshot, merging with current warnings. */
     internal fun restoreUnpriced(
         llmModels: Set<String>,
         embeddingModels: Set<String>,
@@ -243,60 +264,59 @@ class InvocationCostCollector(
         }
     }
 
+    /**
+     * Folds [own] over this collector and every descendant reachable through [children].
+     * Child collectors are walked directly; other [ProcessBilling] implementations are asked via [foreign].
+     * [shortCircuit] stops the walk early once the accumulated value cannot change.
+     */
     private fun <T> walkSubtree(
         identity: T,
         combine: (T, T) -> T,
         own: (OwnState) -> T,
         foreign: (ProcessBilling) -> T,
         shortCircuit: (T) -> Boolean = { false },
-    ): T {
-        val existing = activePath.get()
-        val ownsPath = existing == null
-        val path = existing ?: HashSet<ProcessBilling>().also { activePath.set(it) }
-        return try {
-            walkSubtree(path, identity, combine, own, foreign, shortCircuit)
-        } finally {
-            if (ownsPath) {
-                activePath.remove()
-            }
-        }
-    }
+    ): T = walkSubtree(activePath.get() ?: emptySet(), identity, combine, own, foreign, shortCircuit)
 
+    /** [path] holds the collectors currently being walked on this thread; revisiting one means a cycle. */
     private fun <T> walkSubtree(
-        path: MutableSet<ProcessBilling>,
+        path: Set<ProcessBilling>,
         identity: T,
         combine: (T, T) -> T,
         own: (OwnState) -> T,
         foreign: (ProcessBilling) -> T,
         shortCircuit: (T) -> Boolean = { false },
     ): T {
-        if (!path.add(this)) return identity
-        return try {
-            var acc = own(ownState.get())
+        if (this in path) return identity
+        val here = path + this
+        var acc = own(ownState.get())
+        if (shortCircuit(acc)) return acc
+        for (child in children()) {
+            val childValue = when (child) {
+                is InvocationCostCollector ->
+                    child.walkSubtree(here, identity, combine, own, foreign, shortCircuit)
+                else -> if (child in here) identity else callForeign(here + child, child, foreign)
+            }
+            acc = combine(acc, childValue)
             if (shortCircuit(acc)) return acc
-            for (child in children()) {
-                val childValue = when (child) {
-                    is InvocationCostCollector ->
-                        child.walkSubtree(path, identity, combine, own, foreign, shortCircuit)
-                    else -> if (path.add(child)) {
-                        try {
-                            foreign(child)
-                        } finally {
-                            path.remove(child)
-                        }
-                    } else {
-                        identity
-                    }
-                }
-                acc = combine(acc, childValue)
-                if (shortCircuit(acc)) return acc
-            }
-            acc
+        }
+        return acc
+    }
+
+    private fun <T> callForeign(
+        path: Set<ProcessBilling>,
+        child: ProcessBilling,
+        foreign: (ProcessBilling) -> T,
+    ): T {
+        val previous = activePath.get()
+        activePath.set(path)
+        try {
+            return foreign(child)
         } finally {
-            path.remove(this)
+            if (previous == null) activePath.remove() else activePath.set(previous)
         }
     }
 
+    /** Union of two name-keyed maps; the first map wins on a duplicate name. */
     private fun <V> mergeFirst(
         first: Map<String, V>,
         second: Map<String, V>,
@@ -309,6 +329,7 @@ class InvocationCostCollector(
         }
     }
 
+    /** Indexes [items] by [nameOf], keeping the first of any duplicates. */
     private fun <V> firstByName(
         items: List<V>,
         nameOf: (V) -> String,
@@ -320,9 +341,10 @@ class InvocationCostCollector(
     }
 
     private companion object {
-        // Active recursion path on the current thread, shared across AgentProcessBillingView callbacks
-        // so cycles containing custom subclasses terminate without blocking sequential view calls.
-        val activePath: ThreadLocal<MutableSet<ProcessBilling>?> = ThreadLocal()
+        // Immutable snapshot of the collectors being walked on this thread. A foreign ProcessBilling
+        // (AgentProcessBillingView) re-enters its own collector from outside the walk; this carries the
+        // path across that call so a parent cycle through a custom subclass still terminates.
+        val activePath: ThreadLocal<Set<ProcessBilling>?> = ThreadLocal()
 
         fun immutableCopy(models: Set<String>): Set<String> =
             if (models.isEmpty()) emptySet() else Collections.unmodifiableSet(LinkedHashSet(models))
@@ -337,6 +359,10 @@ class InvocationCostCollector(
         }
     }
 
+    /**
+     * Immutable own-process billing figures. [restored] carries the baseline from [restore];
+     * the `recorded*` fields accumulate invocations recorded since, and the unprefixed getters sum both.
+     */
     private data class OwnState(
         val recordedLlmCost: Double = 0.0,
         val recordedEmbeddingCost: Double = 0.0,
@@ -414,9 +440,5 @@ class InvocationCostCollector(
                 embeddingModelsByName + (invocation.embeddingMetadata.name to invocation.embeddingMetadata)
             },
         )
-
-        companion object {
-            val EMPTY = OwnState()
-        }
     }
 }
