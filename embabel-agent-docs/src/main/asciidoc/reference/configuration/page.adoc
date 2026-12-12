@@ -1139,9 +1139,9 @@ From `DockerConnectionProperties` and `DockerRetryProperties` - configuration fo
 
 ====== LM Studio
 
-From `LmStudioProperties`. Chat uses the same version rule as Docker Model Runner. A `/v<digits>` already on `base-url` is kept: `http://localhost:1234/v1` stays `http://localhost:1234/v1`, and `http://localhost:1234/v2` stays `http://localhost:1234/v2`. A bare `http://localhost:1234` gets `api-version` appended (`v1` by default), so the chat base is `http://localhost:1234/v1`.
+From `LmStudioProperties`. Chat uses the same version rule as Docker Model Runner. `http://localhost:1234/v1` stays `http://localhost:1234/v1`, and `http://localhost:1234/v2` stays `http://localhost:1234/v2`. A bare `http://localhost:1234` gets `api-version` appended (`v1` by default), so the chat base is `http://localhost:1234/v1`.
 
-`/api` and `/api/v0` are LM Studio's own REST API, not the OpenAI chat path. `http://localhost:1234/api/v0` is not the chat base: `/api/v0` is removed and the chat base is `http://localhost:1234/v1`. Model listing always requests the server root plus `/api/v1/models`, for example `http://localhost:1234/api/v1/models`.
+`/api` and `/api/v<digits>` (for example `/api/v0` and `/api/v1`) are LM Studio's own REST API, not the OpenAI chat path. They are removed before that version rule. `http://localhost:1234/api/v1` ends in `/v1`, but `/api/v1` is removed and the chat base is `http://localhost:1234/v1`. Model listing always requests the server root plus `/api/v1/models`, for example `http://localhost:1234/api/v1/models`.
 
 [cols="3,2,1,4",options="header"]
 |===
@@ -1150,11 +1150,11 @@ From `LmStudioProperties`. Chat uses the same version rule as Docker Model Runne
 |`embabel.agent.platform.models.lmstudio.base-url`
 |String
 |`http://localhost:1234`
-|LM Studio server. A `/v<digits>` on this URL is kept, for example `http://localhost:1234/v1` or `http://localhost:1234/v2`. `/api` and `/api/v0` are LM Studio's own REST API and are not the chat base.
+|LM Studio server. `http://localhost:1234/v1` and `http://localhost:1234/v2` are kept as the chat base. `/api` and `/api/v<digits>` (for example `/api/v0` and `/api/v1`) are LM Studio's own REST API and are removed first, so `http://localhost:1234/api/v1` becomes `http://localhost:1234/v1`.
 
 |`embabel.agent.platform.models.lmstudio.api-version`
 |String
 |`v1`
-|API version segment added to `base-url` when it does not already end in `/v<digits>`. A leading slash is ignored.
+|API version segment added when the chat path does not already end in `/v<digits>`. `/api` and `/api/v<digits>` are removed first, so `http://localhost:1234/api/v1` still gets this segment. A leading slash is ignored.
 
 |===
