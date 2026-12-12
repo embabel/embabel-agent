@@ -39,6 +39,45 @@ data class TestComplexOutput(val field1: String, val field2: Int)
  */
 class FakePromptRunnerTest {
 
+    @Test
+    fun `thinking returns the scripted result without reasoning blocks`() {
+        val context = FakeOperationContext.create()
+        val expected = TestUserIntent("query", "Test question")
+        context.expectResponse(expected)
+        val runner = context.ai().withDefaultLlm()
+
+        val response = runner.thinking().createObject("What is the intent?", TestUserIntent::class.java)
+
+        assertTrue(runner.supportsThinking())
+        assertEquals(expected, response.result)
+        assertTrue(response.thinkingBlocks.isEmpty())
+        assertEquals(Method.CREATE_OBJECT, context.llmInvocations.single().method)
+        assertEquals("What is the intent?", context.llmInvocations.single().prompt)
+    }
+
+    @Test
+    fun `thinking preserves nullable results and normal fake operations`() {
+        val context = FakeOperationContext.create()
+        val runner = context.ai().withDefaultLlm()
+        context.expectResponse(null)
+        context.expectResponse("Answer")
+        val thinking = runner.thinking()
+
+        val missing = thinking.createObjectIfPossible("Unclear", TestUserIntent::class.java)
+        val reply = thinking.respond(listOf(com.embabel.chat.UserMessage("Question")))
+        val condition = thinking.evaluateCondition("Is it true?", "Context")
+
+        assertNull(missing.result)
+        assertEquals("Answer", reply.result?.content)
+        assertEquals(true, condition.result)
+        assertTrue(listOf(missing, reply, condition).all { it.thinkingBlocks.isEmpty() })
+        assertEquals(
+            listOf(Method.CREATE_OBJECT_IF_POSSIBLE, Method.CREATE_OBJECT, Method.EVALUATE_CONDITION),
+            context.llmInvocations.map { it.method },
+        )
+    }
+
+
     @Nested
     inner class WithInteractionIdTests {
 
