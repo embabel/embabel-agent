@@ -155,7 +155,7 @@ class DeepSeekModelsConfig @Autowired constructor(
     private val logger = LoggerFactory.getLogger(DeepSeekModelsConfig::class.java)
 
     private val baseUrl: String? = envBaseUrl ?: properties.baseUrl
-    private val apiKey: String = envApiKey ?: properties.apiKey
+    private val apiKey: String = envApiKey.orEmpty().trim().ifEmpty { properties.apiKey }
     ?: error("DeepSeek API key required: set DEEPSEEK_API_KEY env var or embabel.agent.platform.models.deepseek.api-key")
 
     /** This provider's HTTP clients, with its own transport when it sets a timeout of its own. */
