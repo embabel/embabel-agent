@@ -195,8 +195,8 @@ class ThinkingPromptRunnerOperationsTest {
     }
 
     /**
-     * A custom runner implementing only the members [com.embabel.agent.api.common.streaming.StreamingPromptRunner]
-     * requires, as code outside this project would; it does not override [PromptRunner.withMaxToolIterations].
+     * A custom runner that deliberately does not override [PromptRunner.withMaxToolIterations],
+     * like one written before that method existed, so it inherits the default.
      */
     private fun customStreamingRunner(): com.embabel.agent.api.common.streaming.StreamingPromptRunner {
         return object : com.embabel.agent.api.common.streaming.StreamingPromptRunner {
