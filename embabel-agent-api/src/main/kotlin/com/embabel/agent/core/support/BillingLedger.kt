@@ -21,6 +21,8 @@ import com.embabel.agent.core.BillingTotals
 import com.embabel.agent.core.EmbeddingInvocation
 import com.embabel.agent.core.LlmInvocation
 import com.embabel.agent.core.ProcessBilling
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import javax.annotation.concurrent.ThreadSafe
 
@@ -45,10 +47,21 @@ class BillingLedger(
     private val collectors = ConcurrentHashMap<String, InvocationCostCollector>()
 
     companion object {
-        /** A ledger whose roll-ups follow [repository]'s parent links. */
+        private val byRepository = WeakHashMap<AgentProcessRepository, BillingLedger>()
+
+        /**
+         * The one ledger for [repository], following its parent links. Held weakly by repository, so
+         * the platform services need no extra state and a replaced repository gets its own ledger.
+         */
         @JvmStatic
-        fun over(repository: AgentProcessRepository): BillingLedger =
-            BillingLedger { parentId -> repository.findByParentId(parentId).map { it.id } }
+        fun of(repository: AgentProcessRepository): BillingLedger = synchronized(byRepository) {
+            byRepository.getOrPut(repository) {
+                val weakRepository = WeakReference(repository)
+                BillingLedger { parentId ->
+                    weakRepository.get()?.findByParentId(parentId)?.map { it.id } ?: emptyList()
+                }
+            }
+        }
     }
 
     /** The collector for [processId], created empty on first use. */

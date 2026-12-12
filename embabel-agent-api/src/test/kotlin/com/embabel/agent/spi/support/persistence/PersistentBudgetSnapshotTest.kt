@@ -91,7 +91,7 @@ class PersistentBudgetSnapshotTest {
             val base = dummyPlatformServices()
             services = object : PlatformServices by base {
                 override val agentProcessRepository: AgentProcessRepository = repository
-                override val billingLedger: BillingLedger = BillingLedger.over(repository)
+                override val billingLedger = BillingLedger.of(repository)
             }
         }
 
@@ -176,7 +176,7 @@ class PersistentBudgetSnapshotTest {
         val base = dummyPlatformServices()
         val services = object : PlatformServices by base {
             override val agentProcessRepository: AgentProcessRepository = counting
-            override val billingLedger: BillingLedger = BillingLedger.over(counting)
+            override val billingLedger = BillingLedger.of(counting)
         }
         fun process(id: String, parentId: String?) = SimpleAgentProcess(
             id = id, parentId = parentId, agent = DslWaitingAgent, processOptions = ProcessOptions(),
