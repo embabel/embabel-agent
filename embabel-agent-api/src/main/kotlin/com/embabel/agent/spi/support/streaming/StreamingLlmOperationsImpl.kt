@@ -20,7 +20,6 @@ import com.embabel.agent.api.event.LlmRequestEvent
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.callback.ToolCallInspector
-import com.embabel.agent.api.tool.config.ToolLoopConfiguration
 import com.embabel.agent.core.Action
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.LlmInvocation
@@ -75,7 +74,7 @@ internal class StreamingLlmOperationsImpl(
     private val llmService: LlmService<*>,
     private val toolDecorator: ToolDecorator,
     private val schemaGeneratorCustomizer: SchemaGeneratorCustomizer,
-    private val defaultMaxToolIterations: Int = ToolLoopConfiguration.DEFAULT_MAX_ITERATIONS,
+    private val defaultMaxToolIterations: Int,
 ) : StreamingLlmOperations {
 
     private val logger = LoggerFactory.getLogger(StreamingLlmOperationsImpl::class.java)
