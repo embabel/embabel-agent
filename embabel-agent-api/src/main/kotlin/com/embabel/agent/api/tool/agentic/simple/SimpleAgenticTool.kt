@@ -27,6 +27,8 @@ import com.embabel.agent.api.tool.agentic.DomainToolFactory
 import com.embabel.agent.api.tool.agentic.DomainToolPredicate
 import com.embabel.agent.api.tool.agentic.DomainToolSource
 import com.embabel.agent.api.tool.agentic.DomainToolTracker
+import com.embabel.agent.api.tool.agentic.requirePositiveMaxIterations
+import com.embabel.agent.api.tool.agentic.withMaxToolIterationsIfSet
 import com.embabel.agent.spi.config.spring.executingOperationContextFor
 import com.embabel.agent.spi.loop.ToolChainingInjectionStrategy
 import com.embabel.common.ai.model.LlmOptions
@@ -60,7 +62,8 @@ internal class DomainAwareSink(
  * @param llm LLM to use for orchestration
  * @param tools Sub-tools available for the LLM to orchestrate
  * @param systemPromptCreator Create prompt for the LLM to use, given context and input
- * @param maxIterations Maximum number of tool loop iterations
+ * @param maxIterations Maximum number of tool loop iterations;
+ * null uses `embabel.agent.platform.toolloop.max-iterations`
  * @param captureNestedArtifacts Whether to capture artifacts from nested AgenticTools
  */
 data class SimpleAgenticTool(
@@ -73,9 +76,13 @@ data class SimpleAgenticTool(
     val systemPromptCreator: AgenticSystemPromptCreator = AgenticSystemPromptCreator { _, _ ->
         AgenticTool.defaultSystemPrompt(definition.description)
     },
-    override val maxIterations: Int = AgenticTool.DEFAULT_MAX_ITERATIONS,
+    override val maxIterations: Int? = null,
     val captureNestedArtifacts: Boolean = false,
 ) : AgenticTool<SimpleAgenticTool> {
+
+    init {
+        requirePositiveMaxIterations(maxIterations)
+    }
 
     /**
      * Create a simple agentic tool with name and description.
@@ -159,6 +166,7 @@ data class SimpleAgenticTool(
             .withId("simple-agentic-tool-${definition.name}")
             .withTools(allTools)
             .withSystemPrompt(systemPrompt)
+            .withMaxToolIterationsIfSet(maxIterations)
 
         val runner = if (strategies.isNotEmpty() && ai is DelegatingStreamingPromptRunner) {
             ai.withInjectionStrategies(strategies)

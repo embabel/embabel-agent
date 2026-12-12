@@ -15,15 +15,22 @@
  */
 package com.embabel.agent.api.tool.config
 
+import com.embabel.agent.api.common.Asyncer
 import com.embabel.agent.api.tool.config.ToolLoopConfiguration.ExecutorType
 import com.embabel.agent.api.tool.config.ToolLoopConfiguration.ToolLoopType
+import com.embabel.agent.spi.config.spring.ToolLoopFactoryConfiguration
+import com.embabel.agent.spi.loop.ToolLoopFactory
+import com.embabel.agent.spi.support.ExecutorAsyncer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
 import org.springframework.test.context.TestPropertySource
 import java.time.Duration
+import java.util.concurrent.Executors
 
 /**
  * Spring Boot integration test for [ToolLoopConfiguration] properties binding.
@@ -44,15 +51,31 @@ import java.time.Duration
 class ToolLoopConfigurationIntegrationTest {
 
     @EnableConfigurationProperties(ToolLoopConfiguration::class)
-    class TestConfig
+    @Import(ToolLoopFactoryConfiguration::class)
+    class TestConfig {
+        @Bean
+        fun asyncer(): Asyncer = ExecutorAsyncer(Executors.newSingleThreadExecutor())
+    }
 
     @Autowired
     lateinit var config: ToolLoopConfiguration
+
+    @Autowired
+    lateinit var toolLoopFactory: ToolLoopFactory
 
     @Test
     fun `properties are bound correctly`() {
         assertEquals(ToolLoopType.PARALLEL, config.type)
         assertEquals(15, config.maxIterations)
+    }
+
+    /**
+     * The setting is the cap for every loop whose call sets none; the configuration docs tell
+     * users to raise it for retry headroom.
+     */
+    @Test
+    fun `max-iterations setting is the tool loop factory's default cap`() {
+        assertEquals(15, toolLoopFactory.defaultMaxIterations)
     }
 
     @Test

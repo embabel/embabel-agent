@@ -46,6 +46,13 @@ import tools.jackson.databind.ObjectMapper
 interface ToolLoopFactory {
 
     /**
+     * Iteration cap for a loop whose call sets none of its own.
+     * Callers pass it as `maxIterations` to [create] when the interaction carries no cap.
+     */
+    val defaultMaxIterations: Int
+        get() = ToolLoopConfiguration.DEFAULT_MAX_ITERATIONS
+
+    /**
      * Create a [ToolLoop] instance.
      *
      * @param llmMessageSender message sender for LLM communication
@@ -101,6 +108,9 @@ internal class ConfigurableToolLoopFactory(
     private val defaultToolNotFoundPolicy: ToolNotFoundPolicy,
     private val defaultEmptyResponsePolicy: EmptyResponsePolicy = ExitOnEmptyPolicy,
 ) : ToolLoopFactory {
+
+    override val defaultMaxIterations: Int
+        get() = config.maxIterations
 
     override fun create(
         llmMessageSender: LlmMessageSender,

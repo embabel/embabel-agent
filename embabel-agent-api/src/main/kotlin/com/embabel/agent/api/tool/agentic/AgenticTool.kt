@@ -70,9 +70,10 @@ interface AgenticTool<THIS : AgenticTool<THIS>> : Tool, ToolChaining<THIS> {
     val llm: LlmOptions
 
     /**
-     * Maximum number of tool loop iterations.
+     * Maximum number of iterations of this tool's own tool loop, set with [withMaxIterations].
+     * Null uses `embabel.agent.platform.toolloop.max-iterations` (20 unless set).
      */
-    val maxIterations: Int
+    val maxIterations: Int?
 
     /**
      * Create a copy with different LLM options.
@@ -93,7 +94,8 @@ interface AgenticTool<THIS : AgenticTool<THIS>> : Tool, ToolChaining<THIS> {
         withSystemPrompt { _, _ -> prompt }
 
     /**
-     * Create a copy with a different max iterations limit.
+     * Create a copy with its own max iterations limit, which takes precedence over
+     * `embabel.agent.platform.toolloop.max-iterations`.
      */
     fun withMaxIterations(maxIterations: Int): THIS
 
@@ -110,8 +112,12 @@ interface AgenticTool<THIS : AgenticTool<THIS>> : Tool, ToolChaining<THIS> {
 
     companion object {
         /**
-         * Default max iterations for agentic tools.
+         * Former default max iterations for agentic tools.
          */
+        @Deprecated(
+            "Agentic tools without their own cap use embabel.agent.platform.toolloop.max-iterations",
+            ReplaceWith("ToolLoopConfiguration.DEFAULT_MAX_ITERATIONS", "com.embabel.agent.api.tool.config.ToolLoopConfiguration"),
+        )
         const val DEFAULT_MAX_ITERATIONS = 20
 
         /**

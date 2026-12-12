@@ -34,7 +34,7 @@ Smaller chat models behave differently from frontier models in ways that the fra
 
 - **Silent failures after tool calls.** Weaker open-weights models (e.g. `gpt-oss-20b`, some Qwen variants) sometimes return blank text with no further tool calls when they don't know how to proceed. Without intervention the tool loop exits with empty content. Activate `embabel.agent.platform.toolloop.empty-response.max-retries: 1` to feed a synthetic nudge back to the model and give it one more chance — see <<reference.configuration.empty-response>>.
 - **Tool-name confusion.** Smaller models more frequently call tools by approximate names. The default `AutoCorrectionPolicy` handles this by feeding back a "did you mean X?" suggestion; tune `embabel.agent.platform.toolloop.tool-not-found.max-retries` if your model needs more attempts.
-- **Iteration headroom.** Recovery costs LLM calls. If you enable retry policies, raise `embabel.agent.platform.toolloop.max-iterations` so a turn that needs an extra round trip doesn't run out of budget.
+- **Iteration headroom.** Recovery costs LLM calls. If you enable retry policies, raise `embabel.agent.platform.toolloop.max-iterations` so a turn that needs an extra round trip doesn't run out of budget, or raise the cap for a single call with `PromptRunner.withMaxToolIterations`.
 
 These settings are off-by-default so existing deployments using strong models behave exactly as before.
 Turn them on per-deployment when the model you've picked benefits from them.

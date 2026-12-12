@@ -27,6 +27,7 @@ import com.embabel.agent.core.AgentPlatform
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.ProcessContext
 import com.embabel.agent.core.ToolGroupRequirement
+import com.embabel.agent.core.internal.streaming.StreamingLlmOperations
 import com.embabel.agent.core.support.LlmInteraction
 import com.embabel.agent.spi.support.springai.ChatClientLlmOperations
 import com.embabel.chat.UserMessage
@@ -41,6 +42,7 @@ import io.mockk.verify
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import reactor.core.publisher.Flux
 
 class OperationContextDelegateTest {
 
@@ -353,6 +355,121 @@ class OperationContextDelegateTest {
             ).createObject(listOf(UserMessage("test")), TestResult::class.java)
 
             assertTrue(capturedInteraction.first().toolCallContext.isEmpty)
+        }
+    }
+
+    /**
+     * A per-call cap must reach the tool loop, so an agentic tool's `withMaxIterations` and
+     * `PromptRunner.withMaxToolIterations` change where the loop stops.
+     */
+    @Nested
+    inner class MaxToolIterationsTest {
+
+        private fun createMockedContext(): Pair<ActionContext, ProcessContext> {
+            val mockProcessContext = mockk<ProcessContext>(relaxed = true)
+            val mockAgentProcess = mockk<AgentProcess>(relaxed = true)
+            val mockAgentPlatform = mockk<AgentPlatform>(relaxed = true)
+            every { mockProcessContext.agentProcess } returns mockAgentProcess
+
+            val mockContext = mockk<ActionContext>(relaxed = true)
+            every { mockContext.processContext } returns mockProcessContext
+            every { mockContext.agentProcess } returns mockAgentProcess
+            every { mockContext.agentPlatform() } returns mockAgentPlatform
+            every { mockContext.action } returns mockk(relaxed = true)
+            return mockContext to mockProcessContext
+        }
+
+        private fun delegate(context: OperationContext) = OperationContextDelegate(
+            context = context,
+            llm = LlmOptions(),
+            toolGroups = emptySet(),
+            toolObjects = emptyList(),
+            promptContributors = emptyList(),
+        )
+
+        @Test
+        fun `createObject carries the cap to the LlmInteraction`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObject<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns TestResult("result")
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .createObject(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `createObjectIfPossible carries the cap to the LlmInteraction`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObjectIfPossible<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns Result.success(TestResult("result"))
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .createObjectIfPossible(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `createObjectWithThinking carries the cap to the LlmInteraction`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObjectWithThinking<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns ThinkingResponse(result = TestResult("result"), thinkingBlocks = emptyList())
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .createObjectWithThinking(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `without a cap the LlmInteraction leaves it to the max-iterations setting`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObject<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns TestResult("result")
+
+            delegate(mockContext).createObject(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertNull(captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `generateStream carries the cap to the LlmInteraction`() {
+            val (mockContext, _) = createMockedContext()
+            val llmOperations = mockk<ChatClientLlmOperations>()
+            val streamingOperations = mockk<StreamingLlmOperations>()
+            every { mockContext.agentPlatform().platformServices.llmOperations } returns llmOperations
+            every { llmOperations.createStreamingOperations(any()) } returns streamingOperations
+            val captured = slot<LlmInteraction>()
+            every { streamingOperations.generateStream(any(), capture(captured), any(), any()) } returns Flux.empty()
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .withMessages(listOf(UserMessage("test")))
+                .generateStream()
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `a cap that is not positive is rejected when set`() {
+            val (mockContext, _) = createMockedContext()
+
+            assertThrows(IllegalArgumentException::class.java) {
+                delegate(mockContext).withMaxToolIterations(0)
+            }
         }
     }
 

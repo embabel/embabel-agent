@@ -97,6 +97,7 @@ data class FakePromptRunner(
     val interactionId: InteractionId? = null,
     private val guardRails: List<GuardRail> = emptyList(),
     private val toolCallContext: ToolCallContext = ToolCallContext.EMPTY,
+    private val maxToolIterations: Int? = null,
 ) : PromptRunner {
 
     private val logger = LoggerFactory.getLogger(FakePromptRunner::class.java)
@@ -223,6 +224,9 @@ data class FakePromptRunner(
             ).DelegateAdapter()
 
         override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptExecutionDelegate = this
+
+        override fun withMaxToolIterations(maxToolIterations: Int): PromptExecutionDelegate =
+            this@FakePromptRunner.withCap(maxToolIterations).DelegateAdapter()
 
         override val domainToolSources: List<DomainToolSource<*>>
             get() = emptyList()
@@ -419,6 +423,7 @@ data class FakePromptRunner(
             id = interactionId ?: InteractionId(MobyNameGenerator.generateName()),
             generateExamples = generateExamples,
             toolCallContext = toolCallContext,
+            maxToolIterations = maxToolIterations,
         )
 
     override fun rendering(templateName: String): PromptRunner.Rendering {
@@ -455,6 +460,13 @@ data class FakePromptRunner(
         copy(toolCallContext = this.toolCallContext.merge(context))
 
     override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptRunner = this
+
+    override fun withMaxToolIterations(maxToolIterations: Int): PromptRunner = withCap(maxToolIterations)
+
+    private fun withCap(maxToolIterations: Int): FakePromptRunner {
+        require(maxToolIterations > 0) { "maxToolIterations must be positive, was $maxToolIterations" }
+        return copy(maxToolIterations = maxToolIterations)
+    }
 
     override fun <T : Any> withToolChainingFrom(
         type: Class<T>,

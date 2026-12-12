@@ -83,6 +83,7 @@ internal data class OperationContextDelegate(
     private val toolCallInspectors: List<ToolCallInspector> = emptyList(),
     private val toolCallContext: ToolCallContext = ToolCallContext.EMPTY,
     private val toolNotFoundPolicy: ToolNotFoundPolicy? = null,
+    private val maxToolIterations: Int? = null,
     override val domainToolSources: List<DomainToolSource<*>> = emptyList(),
     override val autoDiscovery: Boolean = false,
     override val injectionStrategies: List<ToolInjectionStrategy> = emptyList(),
@@ -155,6 +156,11 @@ internal data class OperationContextDelegate(
 
     override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptExecutionDelegate =
         copy(toolNotFoundPolicy = policy)
+
+    override fun withMaxToolIterations(maxToolIterations: Int): PromptExecutionDelegate {
+        require(maxToolIterations > 0) { "maxToolIterations must be positive, was $maxToolIterations" }
+        return copy(maxToolIterations = maxToolIterations)
+    }
 
     override fun <T : Any> withToolChainingFrom(
         type: Class<T>,
@@ -235,6 +241,7 @@ internal data class OperationContextDelegate(
                 toolLoopTransformers = toolLoopTransformers,
                 toolCallInspectors = toolCallInspectors,
                 toolCallContext = toolCallContext,
+                maxToolIterations = maxToolIterations,
                 toolNotFoundPolicy = toolNotFoundPolicy,
             ),
             outputClass = outputClass,
@@ -270,6 +277,7 @@ internal data class OperationContextDelegate(
                 toolLoopTransformers = toolLoopTransformers,
                 toolCallInspectors = toolCallInspectors,
                 toolCallContext = toolCallContext,
+                maxToolIterations = maxToolIterations,
                 toolNotFoundPolicy = toolNotFoundPolicy,
             ),
             outputClass = outputClass,
@@ -402,6 +410,7 @@ internal data class OperationContextDelegate(
             toolLoopTransformers = emptyList(),
             toolCallInspectors = toolCallInspectors,
             toolCallContext = toolCallContext,
+            maxToolIterations = maxToolIterations,
         )
     }
 
@@ -563,6 +572,7 @@ internal data class OperationContextDelegate(
             toolLoopTransformers = toolLoopTransformers,
             toolCallInspectors = toolCallInspectors,
             toolCallContext = toolCallContext,
+            maxToolIterations = maxToolIterations,
         )
     }
 
