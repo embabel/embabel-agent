@@ -45,31 +45,15 @@ import java.time.Instant
 /**
  * Unit tests for parent/child AgentProcess cost and token aggregation.
  *
- * Strategy: the parent remains a REAL [SimpleAgentProcess] so its real `cost()` /
- * `usage()` / `modelsUsed()` / `costInfoString()` implementations are exercised.
- * Children are instances of [FixedCostAgentProcess], a test-only subclass that
- * overrides the aggregation methods to return fixed values. This decouples the
- * aggregation-under-test from the `LlmInvocation` → `PricingModel.costOf()` chain
- * (that chain is covered separately by `LlmInvocationHistoryTest`).
- *
- * Why this works end-to-end:
- *   - Before the fix, the default `LlmInvocationHistory.cost()` on the parent sums
- *     only its local `llmInvocations` and never calls `child.cost()` — so the stub
- *     override is irrelevant and the parent returns its own local cost (= 0 in
- *     these tests, since the parent has no recorded invocations). Tests fail.
- *   - After the fix, the parent's overridden `cost()` walks children via
- *     `platformServices.agentProcessRepository.findByParentId(id)` and calls
- *     `child.cost()` on each — which returns the stub's fixed value. Tests pass.
- *
- * The recursion is genuinely exercised at the parent level: the test does not
- * mock `findByParentId` or `PlatformServices`; it uses a real
- * `InMemoryAgentProcessRepository` (via `dummyPlatformServices()`) and real save().
- * Only the leaf value `child.cost()` is stubbed.
+ * Strategy: the parent remains a REAL [SimpleAgentProcess]. Children are [FixedCostAgentProcess]
+ * instances that each record one call costing a fixed amount, which decouples the aggregation under
+ * test from the `LlmInvocation` -> `PricingModel.costOf()` chain (covered by `LlmInvocationHistoryTest`).
+ * The parent's roll-up reads the children's ledger entries, found through the repository.
  *
  * Fixture:
  *   parent (real SimpleAgentProcess, own cost = 0)
- *     ├── child1 (FixedCostAgentProcess, fixedCost = 0.20, 300 prompt / 400 completion)
- *     └── child2 (FixedCostAgentProcess, fixedCost = 0.30, 500 prompt / 600 completion)
+ *     ├── child1 (FixedCostAgentProcess, one call costing = 0.20, 300 prompt / 400 completion)
+ *     └── child2 (FixedCostAgentProcess, one call costing = 0.30, 500 prompt / 600 completion)
  *
  * Expected totals after fix: cost = 0.50, prompt = 800, completion = 1000,
  * totalTokens = 1800, models = [child1-llm, child2-llm].
@@ -383,9 +367,9 @@ class AgentProcessCostAggregationTest {
         platformServices = platformServices,
         plannerFactory = DefaultPlannerFactory,
     ) {
-        override fun cost(): Double = fixedCost
-        override fun usage(): Usage = fixedUsage
-        override fun modelsUsed(): List<LlmMetadata> = fixedModels
+        init {
+            recordFixedBilling(fixedCost, fixedUsage, fixedModels.firstOrNull()?.name ?: "fixed-cost-llm")
+        }
     }
 
     private fun mockLlmMetadata(modelName: String): LlmMetadata {

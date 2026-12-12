@@ -116,6 +116,7 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
         val listener = EventSavingAgenticEventListener()
         val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
             override val agentProcessRepository = repository
+            override val billingLedger = BillingLedger.over(repository)
         }
         val process = TestProcess(ProcessOptions(ephemeral = true), services)
         process.forceStatus(AgentProcessStatusCode.WAITING)

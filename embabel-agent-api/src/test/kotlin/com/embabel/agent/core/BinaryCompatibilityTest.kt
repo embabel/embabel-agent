@@ -104,9 +104,8 @@ class BinaryCompatibilityTest {
     }
 
     @Test
-    fun `AgentProcess exposes billing while keeping its released cost and invocation methods`() {
+    fun `AgentProcess keeps its released cost and invocation methods`() {
         val process = AgentProcess::class.java
-        assertEquals(ProcessBilling::class.java, process.getMethod("getBilling").returnType)
         assertEquals(Double::class.javaPrimitiveType, process.getMethod("ownCost").returnType)
         assertEquals(Usage::class.java, process.getMethod("ownUsage").returnType)
         assertEquals(List::class.java, process.getMethod("ownModelsUsed").returnType)

@@ -181,8 +181,12 @@ abstract class AbstractAgentProcess(
     //
     // Billing state lives in the platform's BillingLedger, keyed by process id. The cost and usage
     // methods below stay for existing callers and only read it; new code should use
-    // platformServices.billingLedger. Roll-ups include child processes found through the
-    // repository, as ledger collectors, so a subclass overriding cost() is not seen by its parent.
+    // platformServices.billingLedger. Roll-ups read each child's ledger collector, found through the
+    // repository, so a child subclass overriding cost(), usage(), counts or flags is not seen by its
+    // parent; such a subclass must record into the ledger instead.
+
+    /** Drops this process's ledger entry; the repository calls it when it deletes or evicts the process. */
+    internal fun forgetBilling() = platformServices.billingLedger.remove(id)
 
     internal val unpricedModelTracker = UnpricedModelTracker { costCollector }
 

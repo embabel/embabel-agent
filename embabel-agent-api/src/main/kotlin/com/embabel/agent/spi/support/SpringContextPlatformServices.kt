@@ -62,9 +62,7 @@ data class SpringContextPlatformServices(
     override val templateRenderer: TemplateRenderer,
     val customLogicalExpressionParser: LogicalExpressionParser? = null,
     private val applicationContext: ApplicationContext?,
-    override val billingLedger: BillingLedger = BillingLedger { parentId ->
-        agentProcessRepository.findByParentId(parentId).map { it.id }
-    },
+    override val billingLedger: BillingLedger = BillingLedger.over(agentProcessRepository),
 ) : PlatformServices {
 
     override val objectMapper: ObjectMapper = embabelObjectMapperHolder.get()
