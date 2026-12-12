@@ -37,7 +37,7 @@ class InMemoryAgentProcessRepository(
     private val map: ConcurrentHashMap<String, AgentProcess> = ConcurrentHashMap()
     private val accessOrder: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()
     private val lock = ReentrantReadWriteLock()
-    private val evictionPolicy = HierarchyAwareEvictionPolicy(properties.windowSize) { BillingLedger.of(this).remove(it) }
+    private val evictionPolicy = HierarchyAwareEvictionPolicy(properties.windowSize) { retireBilling(it) }
 
     override fun findById(id: String): AgentProcess? = lock.read {
         map[id]
@@ -75,10 +75,18 @@ class InMemoryAgentProcessRepository(
     override fun delete(agentProcess: AgentProcess) {
         lock.write {
             val processId = agentProcess.id
-            map.remove(processId)
-            BillingLedger.of(this).remove(processId)
+            retireBilling(map.remove(processId) ?: agentProcess)
             accessOrder.remove(processId)
         }
+    }
+
+    /**
+     * Removes the process's entry from this repository's ledger and from the ledger it records into,
+     * which differs when a persistent repository wraps this one.
+     */
+    private fun retireBilling(process: AgentProcess) {
+        BillingLedger.of(this).remove(process.id)
+        (process as? AbstractAgentProcess)?.retireBilling()
     }
 
     /**
@@ -90,8 +98,7 @@ class InMemoryAgentProcessRepository(
      * Clear all entries from the repository for testing purposes.
      */
     fun clear() = lock.write {
-        val ledger = BillingLedger.of(this)
-        map.keys.forEach(ledger::remove)
+        map.values.forEach(::retireBilling)
         map.clear()
         accessOrder.clear()
     }

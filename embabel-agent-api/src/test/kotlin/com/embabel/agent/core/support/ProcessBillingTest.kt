@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.core.support
 
+import com.embabel.agent.api.common.billingLedger
 import com.embabel.agent.api.common.PlatformServices
 import com.embabel.agent.api.common.ToolsStats
 import com.embabel.agent.api.event.ProcessKilledEvent
@@ -121,7 +122,6 @@ class ProcessBillingTest {
         val base = dummyPlatformServices()
         platformServices = object : PlatformServices by base {
             override val agentProcessRepository: AgentProcessRepository = countingRepository
-            override val billingLedger = BillingLedger.of(countingRepository)
         }
     }
 
@@ -509,6 +509,73 @@ class ProcessBillingTest {
 
             assertEquals(2, services.billingLedger.totals("shared").llmInvocationCount)
             assertEquals(2, process.llmInvocationCount())
+        }
+
+        @Test
+        fun `a staged ledger write survives the process being saved and is not counted twice`() {
+            val repository = InMemoryAgentProcessRepository()
+            val services = lifecycleServices(repository)
+            services.billingLedger.record("staged", llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+            val process = lifecycleProcess("staged", services)
+
+            repository.save(process)
+
+            assertEquals(1, services.billingLedger.totals("staged").llmInvocationCount)
+            assertEquals(1, process.llmInvocationCount())
+        }
+
+        @Test
+        fun `reading the cost of a process nothing saved or wrote to leaves the ledger empty`() {
+            val services = lifecycleServices(InMemoryAgentProcessRepository())
+            val process = lifecycleProcess("read-only", services)
+
+            assertEquals(0.0, process.cost())
+            assertEquals(0, process.llmInvocationCount())
+            assertEquals(0, services.billingLedger.size)
+        }
+
+        @Test
+        fun `totals of an unregistered parent still sum its registered children without creating an entry`() {
+            val repository = InMemoryAgentProcessRepository()
+            val services = lifecycleServices(repository)
+            val child = lifecycleProcess("child-of-unseen", services, parentId = "unseen-parent")
+            repository.save(child)
+            child.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+
+            assertEquals(1, services.billingLedger.totals("unseen-parent").llmInvocationCount)
+            assertEquals(1, services.billingLedger.size)
+        }
+
+        @Test
+        fun `a services wrapper that swaps the repository reads the ledger its processes write to`() {
+            val inner = InMemoryAgentProcessRepository()
+            val swapped = InMemoryAgentProcessRepository()
+            val base = lifecycleServices(inner)
+            val wrapper = object : PlatformServices by base {
+                override val agentProcessRepository: AgentProcessRepository = swapped
+            }
+            val process = lifecycleProcess("swapped", wrapper)
+            swapped.save(process)
+            process.recordLlmInvocation(llmCall(pricedLlm))
+
+            assertEquals(1, wrapper.billingLedger.totals("swapped").llmInvocationCount)
+            assertEquals(0, base.billingLedger.size)
+        }
+
+        @Test
+        fun `deleting through a persistent wrapper retires the entry the process recorded into`() {
+            val runtime = InMemoryAgentProcessRepository()
+            val outer = object : AgentProcessRepository by runtime {}
+            val services = (dummyPlatformServices() as SpringContextPlatformServices).copy(agentProcessRepository = outer)
+            val process = lifecycleProcess("wrapped", services)
+            runtime.save(process)
+            process.recordLlmInvocation(llmCall(pricedLlm))
+            assertEquals(1, services.billingLedger.size)
+
+            outer.delete(process)
+
+            assertEquals(0, services.billingLedger.size)
+            assertEquals(1, process.llmInvocationCount())
         }
 
         @Test

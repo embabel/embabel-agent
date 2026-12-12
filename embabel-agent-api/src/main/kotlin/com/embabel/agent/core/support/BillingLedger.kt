@@ -78,6 +78,9 @@ class BillingLedger(
     internal fun newCollector(processId: String): InvocationCostCollector =
         InvocationCostCollector(children = { childIds(processId).mapNotNull(collectors::get) })
 
+    /** The entry for [processId], if any; never creates one. */
+    internal fun peek(processId: String): InvocationCostCollector? = collectors[processId]
+
     /** The entry for [processId], which is [candidate] when the id has none yet; never replaces an entry. */
     internal fun adopt(processId: String, candidate: InvocationCostCollector): InvocationCostCollector =
         collectors.putIfAbsent(processId, candidate) ?: candidate
@@ -90,8 +93,12 @@ class BillingLedger(
     fun record(processId: String, invocation: EmbeddingInvocation) =
         collector(processId).recordEmbeddingInvocation(invocation)
 
-    /** Totals for [processId] and all its registered descendants; empty when it has no entry. */
-    fun totals(processId: String): BillingTotals = collectors[processId]?.totals() ?: BillingTotals.ZERO
+    /**
+     * Totals for [processId] and all its registered descendants. An id with no entry of its own still
+     * sums its children, through a collector that is not kept.
+     */
+    fun totals(processId: String): BillingTotals =
+        (collectors[processId] ?: newCollector(processId)).totals()
 
     /** Totals for [processId] alone; empty when it has no entry. */
     fun ownTotals(processId: String): BillingTotals = collectors[processId]?.ownTotals() ?: BillingTotals.ZERO

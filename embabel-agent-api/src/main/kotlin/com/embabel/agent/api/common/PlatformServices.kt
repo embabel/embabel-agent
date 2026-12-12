@@ -65,13 +65,6 @@ interface PlatformServices {
     val agentProcessRepository: AgentProcessRepository
 
     /**
-     * What every process of this platform has spent, keyed by process id.
-     * By default the ledger of [agentProcessRepository], so its roll-ups follow the same parent links.
-     */
-    val billingLedger: BillingLedger
-        get() = BillingLedger.of(agentProcessRepository)
-
-    /**
      * Asyncer for async operations
      */
     val asyncer: Asyncer
@@ -125,3 +118,11 @@ interface PlatformServices {
      */
     fun actionQosProperties(): AgentPlatformProperties.ActionQosProperties
 }
+
+/**
+ * What every process of this platform has spent, keyed by process id: the ledger of the receiving
+ * services' own [PlatformServices.agentProcessRepository], so a wrapper that swaps the repository
+ * reads the ledger its processes write to.
+ */
+val PlatformServices.billingLedger: BillingLedger
+    get() = BillingLedger.of(agentProcessRepository)

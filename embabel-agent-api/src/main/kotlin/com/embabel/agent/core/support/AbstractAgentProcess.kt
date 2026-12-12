@@ -163,26 +163,35 @@ abstract class AbstractAgentProcess(
     // The ledger of the repository this process is saved to, not of whatever services wrap it.
     private val ledger: BillingLedger get() = BillingLedger.of(platformServices.agentProcessRepository)
 
-    // Adopts the ledger's entry for this id so a write through the ledger and one through the process
-    // reach the same collector. An ephemeral process is never kept by a repository, so it owns a private
-    // collector and leaves nothing in the ledger; one retained after eviction still reports its own spend.
-    private val costCollector: InvocationCostCollector by lazy {
-        val own = ledger.newCollector(id)
-        if (processOptions.ephemeral) own else ledger.adopt(id, own)
-    }
+    private val ownCollector: InvocationCostCollector by lazy { ledger.newCollector(id) }
+
+    @Volatile
+    private var adoptedCollector: InvocationCostCollector? = null
+
+    // Writes adopt the ledger's entry for this id, so a write through the ledger and one through the
+    // process reach the same collector. An ephemeral process is never kept by a repository, so it owns a
+    // private collector and leaves nothing in the ledger; one retained after eviction still reports its
+    // own spend.
+    private val writeCollector: InvocationCostCollector
+        get() = adoptedCollector ?: (if (processOptions.ephemeral) ownCollector else ledger.adopt(id, ownCollector))
+            .also { adoptedCollector = it }
+
+    // Reads never put anything in the ledger, so a process nothing ever saved or wrote to is not retained.
+    private val costCollector: InvocationCostCollector
+        get() = adoptedCollector ?: (if (processOptions.ephemeral) null else ledger.peek(id)) ?: ownCollector
 
     override val llmInvocations: List<LlmInvocation>
         get() = costCollector.llmInvocations
 
     override fun recordLlmInvocation(llmInvocation: LlmInvocation) {
-        costCollector.recordLlmInvocation(llmInvocation)
+        writeCollector.recordLlmInvocation(llmInvocation)
     }
 
     override val embeddingInvocations: List<EmbeddingInvocation>
         get() = costCollector.embeddingInvocations
 
     override fun recordEmbeddingInvocation(invocation: EmbeddingInvocation) {
-        costCollector.recordEmbeddingInvocation(invocation)
+        writeCollector.recordEmbeddingInvocation(invocation)
     }
 
     // --- Billing ----------------------------------------------------------------
@@ -194,9 +203,12 @@ abstract class AbstractAgentProcess(
     // parent; such a subclass must record into the ledger instead.
 
     /** Makes this process's collector the ledger entry for its id; the repository calls it when it saves the process. */
-    internal fun registerBilling() { costCollector }
+    internal fun registerBilling() { writeCollector }
 
-    internal val unpricedModelTracker = UnpricedModelTracker { costCollector }
+    /** Removes this process's entry from the ledger it records into; a reference you hold keeps reporting its spend. */
+    internal fun retireBilling() = ledger.remove(id)
+
+    internal val unpricedModelTracker = UnpricedModelTracker(read = { costCollector }, write = { writeCollector })
 
     override fun ownCost(): Double = costCollector.ownCost()
 

@@ -16,21 +16,22 @@
 package com.embabel.agent.core.support
 
 /** Internal bridge exposing unpriced-model state from one process's [InvocationCostCollector]. */
-internal class UnpricedModelTracker(private val collectorOf: () -> InvocationCostCollector) {
-
-    private val collector: InvocationCostCollector get() = collectorOf()
+internal class UnpricedModelTracker(
+    private val read: () -> InvocationCostCollector,
+    private val write: () -> InvocationCostCollector,
+) {
 
     /** Unpriced models this process already logged; saved in snapshots. */
     val warnedModels: MutableSet<String>
-        get() = collector.warnedModelSet()
+        get() = write().warnedModelSet()
 
-    fun ownLlmModels(): Set<String> = collector.ownUnpricedLlmModels()
+    fun ownLlmModels(): Set<String> = read().ownUnpricedLlmModels()
 
-    fun ownEmbeddingModels(): Set<String> = collector.ownUnpricedEmbeddingModels()
+    fun ownEmbeddingModels(): Set<String> = read().ownUnpricedEmbeddingModels()
 
-    fun ownModels(): Set<String> = collector.ownUnpricedModels()
+    fun ownModels(): Set<String> = read().ownUnpricedModels()
 
     fun restore(llmModels: Set<String>, embeddingModels: Set<String>, warned: Set<String>) {
-        collector.restoreUnpriced(llmModels, embeddingModels, warned)
+        write().restoreUnpriced(llmModels, embeddingModels, warned)
     }
 }

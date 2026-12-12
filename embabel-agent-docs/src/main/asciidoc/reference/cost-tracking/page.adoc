@@ -24,7 +24,7 @@ Each event exposes:
 
 ==== Reading a process's cost
 
-`PlatformServices.billingLedger` records what each agent process has spent, keyed by process id.
+The `billingLedger` extension property of `PlatformServices` (Java: `PlatformServicesKt.getBillingLedger(services)`) reads the ledger of the services' own repository. It records what each agent process has spent, keyed by process id.
 Read it with `billingLedger.totals(processId)`, which sums the process and its child processes, or `ownTotals(processId)` for the process alone.
 `BillingTotals` carries cost, usage, invocation counts, whether any cost is an estimate, and the unpriced models.
 `billingLedger.state(processId)` returns the serializable own state.
@@ -33,10 +33,10 @@ The cost methods on `AgentProcess`, such as `cost()`, `totalCost()` and `unprice
 
 Entries follow the process repository, not the process:
 
-- A process enters the ledger when it first records or reads its own spend, under its id. Writing through the ledger and through the process reach the same entry.
+- A process enters the ledger when it first records spend, under its id. Writing through the ledger and through the process reach the same entry, and reading a process that never recorded anything adds nothing.
 - An ephemeral process is never kept by a repository, so it never enters the ledger. It still reports its own spend through its own methods.
 - The repository removes the entry by id when it deletes or evicts the process, including every process in an evicted hierarchy. A reference you kept to that process still reports its own spend, but a parent no longer sees it.
-- Reading an id with no entry returns empty figures and adds nothing.
+- Reading an id with no entry adds nothing. `totals` still sums that id's registered children, and `ownTotals` and `state` return empty figures.
 - A child process that does not record into the ledger, such as a custom `AgentProcess` overriding `cost()`, is not included in its parent's totals.
 
 ==== Thinking and cache tokens

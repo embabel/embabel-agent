@@ -37,7 +37,7 @@ import java.util.*
  */
 internal class HierarchyAwareEvictionPolicy(
     private val windowSize: Int,
-    private val onEvicted: (String) -> Unit = {},
+    private val onEvicted: (AgentProcess) -> Unit = {},
 ) {
 
     /**
@@ -82,8 +82,7 @@ internal class HierarchyAwareEvictionPolicy(
         findChildrenOf(processId, map).forEach { child ->
             evictHierarchy(child.id, map, accessOrder)
         }
-        map.remove(processId)
-        onEvicted(processId)
+        map.remove(processId)?.let(onEvicted)
         accessOrder.remove(processId)
     }
 
