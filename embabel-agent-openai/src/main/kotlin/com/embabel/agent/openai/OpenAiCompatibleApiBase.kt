@@ -21,17 +21,28 @@ private val EXPLICIT_API_VERSION = Regex("/v[0-9]+$")
  * Base URL the openai-java SDK should use for a local OpenAI-compatible runner.
  *
  * The SDK appends `/chat/completions` and `/embeddings` to this base, so the base
- * must end at the API version. An explicit `/v<digits>` suffix is preserved.
- * Otherwise [apiVersion] is appended. A leading `/` on [apiVersion] is ignored,
- * so a configured `"/v1"` is the same as `"v1"`.
+ * must end at the API version. An explicit `/v<digits>` suffix is kept.
+ * Otherwise [apiVersion] is appended.
  *
- * Docker Model Runner and LM Studio share this rule. Other OpenAI-compatible
- * providers pass their base URL through unchanged.
+ * `trimStart('/')` drops a leading slash on [apiVersion] after `trim()`,
+ * so the path is not `//v1`:
+ * - `"/v1"` -> segment `v1`
+ * - `"v1"` -> segment `v1`
+ * - `" /v1"` -> `trim()` gives `"/v1"`, then `trimStart('/')` gives `v1`
  *
- * - `http://localhost:12434/engines`, `v1`    -> `http://localhost:12434/engines/v1`
- * - `http://localhost:12434/engines/`, `v5`   -> `http://localhost:12434/engines/v5`
+ * Docker Model Runner and LM Studio share this rule. This function does not
+ * remove an `/api` path; the LM Studio caller does that first. Other
+ * OpenAI-compatible providers pass their base URL through unchanged.
+ *
+ * Docker Model Runner:
+ * - `http://localhost:12434/engines`, `v1` -> `http://localhost:12434/engines/v1`
+ * - `http://localhost:12434/engines/`, `v5` -> `http://localhost:12434/engines/v5`
  * - `http://localhost:12434/engines/v3`, `v1` -> `http://localhost:12434/engines/v3`
- * - `http://localhost:1234`, `/v1`            -> `http://localhost:1234/v1`
+ *
+ * LM Studio:
+ * - `http://localhost:1234`, `v1` -> `http://localhost:1234/v1`
+ * - `http://localhost:1234`, `/v1` -> `http://localhost:1234/v1`
+ * - `http://localhost:1234/v2`, `v1` -> `http://localhost:1234/v2`
  */
 fun openAiCompatibleApiBase(baseUrl: String, apiVersion: String): String {
     val trimmed = baseUrl.trimEnd('/')

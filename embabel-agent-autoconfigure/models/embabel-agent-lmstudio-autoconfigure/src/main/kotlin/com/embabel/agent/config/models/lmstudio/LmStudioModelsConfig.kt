@@ -140,7 +140,7 @@ class LmStudioModelsConfig(
     private val discoveryFailures = DiscoveryFailureReporter(log)
 
     companion object {
-        // LM Studio's native REST path (`/api` or `/api/v<number>`), not an OpenAI `/v<number>`.
+        // `/api` or `/api/v<number>`: LM Studio's own REST API, not an OpenAI `/v<number>`.
         private val NATIVE_API_SUFFIX = Regex("/api(/v\\d+)?$")
 
         // Any trailing API path on the configured address: `/api`, `/v<number>` or `/api/v<number>`.
@@ -150,11 +150,15 @@ class LmStudioModelsConfig(
             baseUrl.trimEnd('/').replace(API_SUFFIX, "")
 
         /**
-         * The URL the OpenAI SDK should treat as its API root.
+         * OpenAI chat root for the SDK.
          *
-         * A native REST path (`/api` or `/api/v<number>`) is removed once, then
-         * [openAiCompatibleApiBase] keeps an explicit `/v<digits>` or appends [apiVersion]
+         * `/api` and `/api/v<number>` are LM Studio's own REST paths. They are
+         * removed once. [openAiCompatibleApiBase] then keeps an explicit
+         * `/v<digits>` or appends [apiVersion]
          * (`embabel.agent.platform.models.lmstudio.api-version`).
+         *
+         * `http://localhost:1234/api/v0` with `v1` becomes `http://localhost:1234/v1`.
+         * `http://localhost:1234/v2` stays `http://localhost:1234/v2`.
          */
         internal fun chatBaseUrl(baseUrl: String, apiVersion: String): String {
             val withoutNativeApi = baseUrl.trimEnd('/').replace(NATIVE_API_SUFFIX, "")
@@ -162,9 +166,14 @@ class LmStudioModelsConfig(
         }
 
         /**
-         * The URL for LM Studio's native model discovery endpoint (`/api/v1/models`),
-         * derived from the server root so a configured `/v1`, `/api`, or `/api/v1` suffix
-         * never ends up in the path twice, as in `/v1/api/v1/models`.
+         * Always `<server root>/api/v1/models`.
+         *
+         * That `v1` is LM Studio's list endpoint (`GET /api/v1/models`), not the
+         * chat `api-version`. The response is `models[].key` and `models[].type`.
+         * A chat base of `/v2` must not turn this into `/api/v2/models`.
+         *
+         * Example: `http://localhost:1234/v2` lists models at
+         * `http://localhost:1234/api/v1/models`, not `/v2/api/v1/models`.
          */
         internal fun modelsDiscoveryUrl(baseUrl: String): String =
             "${serverRootUrl(baseUrl)}/api/v1/models"
@@ -253,9 +262,8 @@ class LmStudioModelsConfig(
                 .requestFactory(requestFactory)
                 .build()
 
-            // modelsDiscoveryUrl reads the configured address and requests LM Studio's
-            // native list at <server root>/api/v1/models. The inherited baseUrl is the
-            // OpenAI chat root (it may end in /v2), so it is not the discovery URL.
+            // List models at <server root>/api/v1/models.
+            // The chat base can end in /v2, so it is not this URL.
             val url = modelsDiscoveryUrl(lmStudioProperties.baseUrl)
 
             log.debug("Attempting to fetch models from: {}", url)
