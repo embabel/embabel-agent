@@ -194,8 +194,16 @@ abstract class AbstractAgentProcess(
     private fun childProcesses(): List<AgentProcess> =
         platformServices.agentProcessRepository.findByParentId(id)
 
-    // Standard concrete processes delegate directly through their collector (single-pass);
-    // custom subclasses or foreign implementations may override cost()/usage()/modelsUsed().
+    /**
+     * Picks how a child process is rolled up into this process's totals.
+     *
+     * [SimpleAgentProcess] and [ConcurrentAgentProcess] are the only classes known not to override
+     * cost(), usage() or modelsUsed(), so their collector is read directly in one pass.
+     * Any other implementation (a subclass, or a foreign [AgentProcess]) may override those methods,
+     * so it is wrapped in [AgentProcessBillingView], which calls them. The exact-class check is
+     * deliberate: `is` would also match subclasses. A new process type that does not override them
+     * can be added to this check to get the fast path; omitting it is always correct, only slower.
+     */
     private fun childBillingOf(child: AgentProcess): ProcessBilling =
         if (child.javaClass == SimpleAgentProcess::class.java ||
             child.javaClass == ConcurrentAgentProcess::class.java
