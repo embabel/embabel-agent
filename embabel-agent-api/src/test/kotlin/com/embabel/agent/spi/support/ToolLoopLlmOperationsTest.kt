@@ -29,6 +29,7 @@ import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.config.ToolLoopConfiguration
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.Blackboard
+import com.embabel.agent.core.NonRetryable
 import com.embabel.agent.core.ProcessContext
 import com.embabel.agent.core.ProcessOptions
 import com.embabel.agent.core.ReplanRequestedException
@@ -36,6 +37,7 @@ import com.embabel.agent.core.Usage
 import com.embabel.agent.core.support.LlmInteraction
 import com.embabel.agent.spi.AutoLlmSelectionCriteriaResolver
 import com.embabel.agent.spi.LlmService
+import com.embabel.agent.spi.OperationScheduler
 import com.embabel.agent.spi.ToolDecorator
 import com.embabel.agent.spi.loop.AutoCorrectionPolicy
 import com.embabel.agent.spi.loop.LlmMessageRequest
@@ -280,6 +282,44 @@ class ToolLoopLlmOperationsTest {
 
     @Nested
     inner class DoTransformTests {
+
+        @Test
+        fun `createObject does not repeat the tool loop when the model call fails with NonRetryable`() {
+            class Refused : RuntimeException("refused"), NonRetryable
+
+            var modelCalls = 0
+            var toolCalls = 0
+            val tool = TestTool(name = "lookup", description = "Looks something up", onCall = {
+                toolCalls++
+                Tool.Result.text("found")
+            })
+            every { mockAgentProcess.id } returns "test-process"
+            every { mockProcessContext.platformServices.operationScheduler } returns OperationScheduler.PRONTO
+            val messageSender = object : LlmMessageSender {
+                override fun call(messages: List<Message>, tools: List<Tool>): LlmMessageResponse {
+                    modelCalls++
+                    // Each pass through the tool loop asks for the tool, then fails
+                    if (messages.last() is UserMessage) {
+                        return toolCallResponse("call_1", "lookup", "{}")
+                    }
+                    throw Refused()
+                }
+            }
+            val operations = createTestableOperations(messageSender)
+
+            assertThrows<Refused> {
+                operations.createObject(
+                    messages = listOf(UserMessage("Look it up")),
+                    interaction = createInteraction(tools = listOf(tool)),
+                    outputClass = String::class.java,
+                    agentProcess = mockAgentProcess,
+                    action = null,
+                )
+            }
+
+            assertEquals(2, modelCalls)
+            assertEquals(1, toolCalls)
+        }
 
         @Test
         fun `doTransform returns parsed result from LLM response`() {
