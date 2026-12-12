@@ -66,6 +66,7 @@ interface PlatformServices {
 
     /**
      * What every process of this platform has spent, keyed by process id.
+     * Its roll-ups must follow the same [agentProcessRepository], as [BillingLedger.over] does.
      */
     val billingLedger: BillingLedger
 

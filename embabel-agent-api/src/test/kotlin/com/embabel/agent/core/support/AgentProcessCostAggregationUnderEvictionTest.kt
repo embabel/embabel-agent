@@ -52,6 +52,7 @@ class AgentProcessCostAggregationUnderEvictionTest {
         val repo = InMemoryAgentProcessRepository(ProcessRepositoryProperties(windowSize = 1))
         val services = (dummyPlatformServices() as SpringContextPlatformServices).copy(
             agentProcessRepository = repo,
+            billingLedger = BillingLedger.over(repo),
         )
         return services to repo
     }
@@ -82,9 +83,9 @@ class AgentProcessCostAggregationUnderEvictionTest {
         private val fixedUsage: Usage = Usage(0, 0, null),
         private val fixedModels: List<LlmMetadata> = emptyList(),
     ) : StatusControllableProcess(id, parentId, platformServices) {
-        override fun cost(): Double = fixedCost
-        override fun usage(): Usage = fixedUsage
-        override fun modelsUsed(): List<LlmMetadata> = fixedModels
+        init {
+            recordFixedBilling(fixedCost, fixedUsage, fixedModels.firstOrNull()?.name ?: "fixed-cost-llm")
+        }
     }
 
     // ---- Invariants 1, 2, 3 — active hierarchy protected, aggregation correct --------------

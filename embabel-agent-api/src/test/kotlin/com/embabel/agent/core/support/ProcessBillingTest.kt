@@ -29,9 +29,11 @@ import com.embabel.agent.core.Blackboard
 import com.embabel.agent.core.Budget
 import com.embabel.agent.core.EmbeddingInvocation
 import com.embabel.agent.core.LlmInvocation
+import com.embabel.agent.core.ProcessBilling
 import com.embabel.agent.core.ProcessContext
 import com.embabel.agent.core.ProcessOptions
 import com.embabel.agent.core.Usage
+import com.embabel.agent.spi.support.SpringContextPlatformServices
 import com.embabel.agent.spi.support.DefaultPlannerFactory
 import com.embabel.agent.spi.support.InMemoryAgentProcessRepository
 import com.embabel.agent.support.SimpleTestAgent
@@ -66,7 +68,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * Tests for [com.embabel.agent.core.ProcessBilling], [InvocationCostCollector], [BillingState],
  * [BillingTotals], and delegation from [AgentProcess] / [AbstractAgentProcess].
  *
- * Covers ownership (`agentProcess.billing`), invocation recording, single-pass roll-up totals,
+ * Covers ownership (`platformServices.billingLedger`), invocation recording, single-pass roll-up totals,
  * unpriced and estimated flags, warned models, `state()` / `restore()`, and compatibility for
  * custom [AgentProcess] implementations.
  */
@@ -111,8 +113,13 @@ class ProcessBillingTest {
         val base = dummyPlatformServices()
         platformServices = object : PlatformServices by base {
             override val agentProcessRepository: AgentProcessRepository = countingRepository
+            override val billingLedger: BillingLedger =
+                BillingLedger.over(countingRepository)
         }
     }
+
+    private val AgentProcess.billing: ProcessBilling
+        get() = platformServices.billingLedger.billing(id)
 
     private fun newProcess(
         id: String,
@@ -183,7 +190,7 @@ class ProcessBillingTest {
     inner class OwnershipAndInvocations {
 
         @Test
-        fun `each process owns one stable InvocationCostCollector exposed as billing`() {
+        fun `the ledger holds one stable InvocationCostCollector per process`() {
             val simple = newProcess("simple")
             val concurrent = newConcurrentProcess("concurrent")
 
@@ -358,31 +365,45 @@ class ProcessBillingTest {
         }
 
         @Test
-        fun `parent billing respects child subclass overrides of cost, usage and modelsUsed`() {
-            val parent = newProcess("override-parent")
-            val stubChild = object : SimpleAgentProcess(
-                id = "override-child",
-                parentId = "override-parent",
+        fun `a child lookup that reads the same totals again does not recurse`() {
+            lateinit var ledger: BillingLedger
+            ledger = BillingLedger { id ->
+                if (id == "reentrant") ledger.totals("reentrant")
+                emptyList()
+            }
+            ledger.record("reentrant", llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+
+            // 1,000 tokens at $2/1M = $0.002; the nested read returns zero instead of overflowing the stack.
+            assertEquals(0.002, ledger.totals("reentrant").llmCost, 1e-12)
+        }
+
+        @Test
+        fun `deleting a process from the repository removes its ledger entry`() {
+            val repository = com.embabel.agent.spi.support.InMemoryAgentProcessRepository(
+                com.embabel.agent.spi.config.spring.ProcessRepositoryProperties(),
+            )
+            val ledger = BillingLedger()
+            val services = (dummyPlatformServices() as SpringContextPlatformServices).copy(
+                agentProcessRepository = repository,
+                billingLedger = ledger,
+            )
+            val process = SimpleAgentProcess(
+                id = "to-delete",
+                parentId = null,
                 agent = SimpleTestAgent,
                 processOptions = ProcessOptions(),
                 blackboard = InMemoryBlackboard(),
-                platformServices = platformServices,
+                platformServices = services,
                 plannerFactory = DefaultPlannerFactory,
-            ) {
-                override fun cost(): Double = 0.42
-                override fun usage(): Usage = Usage(120, 80, null)
-                override fun modelsUsed(): List<LlmMetadata> = listOf(pricedLlm)
-            }
-            countingRepository.save(stubChild)
+            )
+            repository.save(process)
+            ledger.record("to-delete", llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+            assertEquals(1, ledger.totals("to-delete").llmInvocationCount)
 
-            val totals = parent.billing.totals()
-            assertEquals(0.42, totals.llmCost, 1e-12)
-            assertEquals(0.42, parent.cost(), 1e-12)
-            assertEquals(0.42, parent.totalCost(), 1e-12)
-            assertEquals(0.42, stubChild.totalCost(), 1e-12)
-            assertEquals(120, totals.llmUsage.promptTokens)
-            assertEquals(80, totals.llmUsage.completionTokens)
-            assertEquals(listOf("gpt-test"), parent.billing.modelsUsed().map { it.name })
+            repository.delete(process)
+
+            assertEquals(0, ledger.totals("to-delete").llmInvocationCount)
+            assertEquals(1, process.llmInvocationCount())
         }
 
         @Test
@@ -688,40 +709,6 @@ class ProcessBillingTest {
         }
     }
 
-    @Nested
-    inner class CustomAgentProcessCompatibility {
-
-        @Test
-        fun `a custom AgentProcess not overriding billing gets a working default billing view`() {
-            val custom = CustomAgentProcess(
-                id = "custom-1",
-                blackboard = InMemoryBlackboard(),
-            )
-            custom.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 500))
-            custom.recordLlmInvocation(llmCall(unpricedLlm))
-            custom.recordEmbeddingInvocation(embeddingCall(pricedEmbedding, promptTokens = 1_000_000))
-
-            val billing = custom.billing
-            assertEquals(2, billing.llmInvocations.size)
-            assertEquals(1, billing.embeddingInvocations.size)
-            assertEquals(0.007, billing.cost(), 1e-12)
-            assertEquals(0.02, billing.embeddingCost(), 1e-12)
-            assertEquals(0.027, billing.totalCost(), 1e-12)
-            assertEquals(0.027, billing.totals().totalCost, 1e-12)
-            assertEquals(setOf("local-llm"), billing.unpricedModels())
-            assertTrue(billing.hasUnpricedModels())
-            assertTrue(custom.billing.markModelWarned("local-llm"))
-            assertFalse(custom.billing.markModelWarned("local-llm"))
-            assertEquals(setOf("local-llm"), custom.billing.warnedModels)
-            assertEquals(setOf("local-llm"), custom.billing.state().warnedModels)
-            assertEquals(0.007, billing.state().llmCost, 1e-12)
-            assertEquals(0.02, billing.state().embeddingCost, 1e-12)
-            assertThrows(UnsupportedOperationException::class.java) {
-                billing.restore(BillingState.EMPTY)
-            }
-        }
-    }
-
     private class CountingRepository(
         private val delegate: InMemoryAgentProcessRepository = InMemoryAgentProcessRepository(),
     ) : AgentProcessRepository by delegate {
@@ -730,42 +717,5 @@ class ProcessBillingTest {
             findByParentIdCalls++
             return delegate.findByParentId(parentId)
         }
-    }
-
-    private class CustomAgentProcess(
-        override val id: String,
-        override val blackboard: Blackboard,
-    ) : AgentProcess, Blackboard by blackboard {
-        private val llms = mutableListOf<LlmInvocation>()
-        private val embeddings = mutableListOf<EmbeddingInvocation>()
-
-        override val parentId: String? = null
-        override val processOptions: ProcessOptions = ProcessOptions()
-        override val planner: Planner<*, *, *> = mockk(relaxed = true)
-        override val history: List<ActionInvocation> = emptyList()
-        override val goal: Goal? = null
-        override val failureInfo: Any? = null
-        override val lastWorldState: WorldState? = null
-        override val processContext: ProcessContext = mockk(relaxed = true)
-        override val agent: Agent = SimpleTestAgent
-        override val timestamp: Instant = Instant.now()
-        override val status: AgentProcessStatusCode = AgentProcessStatusCode.NOT_STARTED
-        override val toolsStats: ToolsStats = mockk(relaxed = true)
-        override val llmInvocations: List<LlmInvocation> get() = llms.toList()
-        override val embeddingInvocations: List<EmbeddingInvocation> get() = embeddings.toList()
-
-        override fun recordLlmInvocation(llmInvocation: LlmInvocation) {
-            llms += llmInvocation
-        }
-
-        override fun recordEmbeddingInvocation(invocation: EmbeddingInvocation) {
-            embeddings += invocation
-        }
-
-        override fun kill(): ProcessKilledEvent? = null
-        override fun terminateAgent(reason: String) {}
-        override fun terminateAction(reason: String) {}
-        override fun tick(): AgentProcess = this
-        override fun run(): AgentProcess = this
     }
 }

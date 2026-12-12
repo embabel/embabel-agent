@@ -322,6 +322,7 @@ class UnpricedModelBudgetTest {
             every { parentId } returns null
             every { unpricedModels() } returns setOf("unpriced-other")
             every { totalCost() } returns 0.0
+            every { processContext.platformServices.billingLedger } returns BillingLedger()
         }
         val policy = Budget().earlyTerminationPolicy()
         assertNull(policy.shouldTerminate(other))

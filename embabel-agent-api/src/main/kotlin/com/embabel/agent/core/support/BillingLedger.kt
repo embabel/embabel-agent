@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.core.support
 
+import com.embabel.agent.core.AgentProcessRepository
 import com.embabel.agent.core.BillingState
 import com.embabel.agent.core.BillingTotals
 import com.embabel.agent.core.EmbeddingInvocation
@@ -42,6 +43,13 @@ class BillingLedger(
 ) {
 
     private val collectors = ConcurrentHashMap<String, InvocationCostCollector>()
+
+    companion object {
+        /** A ledger whose roll-ups follow [repository]'s parent links. */
+        @JvmStatic
+        fun over(repository: AgentProcessRepository): BillingLedger =
+            BillingLedger { parentId -> repository.findByParentId(parentId).map { it.id } }
+    }
 
     /** The collector for [processId], created empty on first use. */
     fun billing(processId: String): ProcessBilling = collector(processId)

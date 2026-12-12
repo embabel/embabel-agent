@@ -16,6 +16,7 @@
 package com.embabel.agent.spi.support
 
 import com.embabel.agent.core.AgentProcess
+import com.embabel.agent.core.support.AbstractAgentProcess
 import java.util.*
 
 /**
@@ -78,7 +79,7 @@ internal class HierarchyAwareEvictionPolicy(private val windowSize: Int) {
         findChildrenOf(processId, map).forEach { child ->
             evictHierarchy(child.id, map, accessOrder)
         }
-        map.remove(processId)?.processContext?.platformServices?.billingLedger?.remove(processId)
+        (map.remove(processId) as? AbstractAgentProcess)?.forgetBilling()
         accessOrder.remove(processId)
     }
 

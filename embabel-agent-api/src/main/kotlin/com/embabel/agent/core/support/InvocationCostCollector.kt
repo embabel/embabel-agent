@@ -261,31 +261,56 @@ class InvocationCostCollector(
     /**
      * Folds [own] over this collector and every descendant reachable through [children].
      * [shortCircuit] stops the walk early once the accumulated value cannot change.
+     *
+     * The walk's visited collectors are kept on the calling thread for the whole traversal, child
+     * lookup included, so a parent cycle ends, and a [children] supplier that reads these totals
+     * again gets the identity instead of recursing.
      */
     private fun <T> walkSubtree(
         identity: T,
         combine: (T, T) -> T,
         own: (OwnState) -> T,
         shortCircuit: (T) -> Boolean = { false },
-    ): T = walkSubtree(emptySet(), identity, combine, own, shortCircuit)
+    ): T {
+        val existing = activeWalk.get()
+        val walk = existing ?: WalkPath().also { activeWalk.set(it) }
+        try {
+            return walkSubtree(walk, identity, combine, own, shortCircuit)
+        } finally {
+            if (existing == null) activeWalk.remove()
+        }
+    }
 
-    /** [path] holds the collectors being walked above this one; revisiting one means a parent cycle. */
     private fun <T> walkSubtree(
-        path: Set<InvocationCostCollector>,
+        walk: WalkPath,
         identity: T,
         combine: (T, T) -> T,
         own: (OwnState) -> T,
         shortCircuit: (T) -> Boolean,
     ): T {
-        if (this in path) return identity
-        val here = path + this
-        var acc = own(ownState.get())
-        if (shortCircuit(acc)) return acc
-        for (child in children()) {
-            acc = combine(acc, child.walkSubtree(here, identity, combine, own, shortCircuit))
+        if (!walk.enter(this)) return identity
+        try {
+            var acc = own(ownState.get())
             if (shortCircuit(acc)) return acc
+            for (child in children()) {
+                acc = combine(acc, child.walkSubtree(walk, identity, combine, own, shortCircuit))
+                if (shortCircuit(acc)) return acc
+            }
+            return acc
+        } finally {
+            walk.leave(this)
         }
-        return acc
+    }
+
+    /** Collectors on the current walk's path; one thread's walk is the only user, so it needs no locking. */
+    private class WalkPath {
+        private val visiting = HashSet<InvocationCostCollector>()
+
+        fun enter(collector: InvocationCostCollector): Boolean = visiting.add(collector)
+
+        fun leave(collector: InvocationCostCollector) {
+            visiting.remove(collector)
+        }
     }
 
     /** Union of two name-keyed maps; the first map wins on a duplicate name. */
@@ -302,6 +327,8 @@ class InvocationCostCollector(
     }
 
     private companion object {
+        val activeWalk: ThreadLocal<WalkPath?> = ThreadLocal()
+
         fun immutableCopy(models: Set<String>): Set<String> =
             if (models.isEmpty()) emptySet() else Collections.unmodifiableSet(LinkedHashSet(models))
 
@@ -316,8 +343,9 @@ class InvocationCostCollector(
     }
 
     /**
-     * Immutable own-process billing figures. [restored] carries the baseline from [restore];
-     * the `recorded*` fields accumulate invocations recorded since, and the unprefixed getters sum both.
+     * Immutable own-process billing figures. [restored] carries the spend, estimated flag and unpriced
+     * models brought back by [restore]; usage, models used and invocation counts are not restored, so
+     * they cover only invocations recorded since. The cost, estimated and unpriced getters sum both.
      */
     private data class OwnState(
         val recordedLlmCost: Double = 0.0,
