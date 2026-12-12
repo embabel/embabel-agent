@@ -22,6 +22,23 @@ Each event exposes:
 - `interactionId` — identifier of the originating interaction
 - `agentProcess` — the agent process that triggered the call (use `agentProcess.id` to group, `agentProcess.agent.name` to label)
 
+==== Reading a process's cost
+
+`PlatformServices.billingLedger` records what each agent process has spent, keyed by process id.
+Read it with `billingLedger.totals(processId)`, which sums the process and its child processes, or `ownTotals(processId)` for the process alone.
+`BillingTotals` carries cost, usage, invocation counts, whether any cost is an estimate, and the unpriced models.
+`billingLedger.state(processId)` returns the serializable own state.
+
+The cost methods on `AgentProcess`, such as `cost()`, `totalCost()` and `unpricedModels()`, still work and read the same figures.
+
+Entries follow the process repository, not the process:
+
+- A process enters the ledger when the repository saves it.
+- An ephemeral process is never saved, so it never enters the ledger. It still reports its own spend through its own methods.
+- The repository removes the entry when it deletes or evicts the process. A reference you kept to that process still reports its own spend, but a parent no longer sees it.
+- Reading an id with no entry returns empty figures and adds nothing.
+- A child process that does not record into the ledger, such as a custom `AgentProcess` overriding `cost()`, is not included in its parent's totals.
+
 ==== Thinking and cache tokens
 
 - Thinking counts as output. `Usage.completionTokens` includes it, and `Usage.billableUsage.thinkingTokens` reports it on its own when the provider reports it.

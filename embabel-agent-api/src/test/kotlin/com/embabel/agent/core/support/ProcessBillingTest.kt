@@ -48,6 +48,8 @@ import com.embabel.plan.Goal
 import com.embabel.plan.Planner
 import com.embabel.plan.WorldState
 import io.mockk.mockk
+import com.embabel.agent.spi.config.spring.ProcessRepositoryProperties
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotSame
@@ -118,7 +120,7 @@ class ProcessBillingTest {
     }
 
     private val AgentProcess.billing: ProcessBilling
-        get() = platformServices.billingLedger.billing(id)
+        get() = platformServices.billingLedger.collector(id)
 
     private fun newProcess(
         id: String,
@@ -376,32 +378,108 @@ class ProcessBillingTest {
             assertEquals(0.002, ledger.totals("reentrant").llmCost, 1e-12)
         }
 
+        private fun lifecycleServices(
+            repository: InMemoryAgentProcessRepository,
+        ): PlatformServices =
+            (dummyPlatformServices() as SpringContextPlatformServices).copy(agentProcessRepository = repository)
+
+        private fun lifecycleProcess(
+            id: String,
+            services: PlatformServices,
+            options: ProcessOptions = ProcessOptions(),
+        ) = SimpleAgentProcess(
+            id = id,
+            parentId = null,
+            agent = SimpleTestAgent,
+            processOptions = options,
+            blackboard = InMemoryBlackboard(),
+            platformServices = services,
+            plannerFactory = DefaultPlannerFactory,
+        )
+
         @Test
-        fun `deleting a process from the repository removes its ledger entry`() {
-            val repository = com.embabel.agent.spi.support.InMemoryAgentProcessRepository(
-                com.embabel.agent.spi.config.spring.ProcessRepositoryProperties(),
-            )
-            val services = (dummyPlatformServices() as SpringContextPlatformServices).copy(
-                agentProcessRepository = repository,
-            )
-            val ledger = services.billingLedger
-            val process = SimpleAgentProcess(
-                id = "to-delete",
+        fun `deleting a process retires its ledger entry while the process keeps its own spend`() {
+            val repository = InMemoryAgentProcessRepository()
+            val services = lifecycleServices(repository)
+            val process = lifecycleProcess("to-delete", services)
+            repository.save(process)
+            process.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+            assertEquals(1, services.billingLedger.totals("to-delete").llmInvocationCount)
+
+            repository.delete(process)
+
+            assertEquals(0, services.billingLedger.totals("to-delete").llmInvocationCount)
+            assertEquals(0, services.billingLedger.size)
+            assertEquals(1, process.llmInvocationCount())
+        }
+
+        @Test
+        fun `evicting a hierarchy retires every ledger entry in it`() {
+            val repository = InMemoryAgentProcessRepository(ProcessRepositoryProperties(windowSize = 1))
+            val services = lifecycleServices(repository)
+            val first = object : SimpleAgentProcess(
+                id = "evicted",
                 parentId = null,
                 agent = SimpleTestAgent,
                 processOptions = ProcessOptions(),
                 blackboard = InMemoryBlackboard(),
                 platformServices = services,
                 plannerFactory = DefaultPlannerFactory,
-            )
+            ) {
+                fun finish() = setStatus(AgentProcessStatusCode.COMPLETED)
+            }
+            repository.save(first)
+            first.recordLlmInvocation(llmCall(pricedLlm))
+            first.finish()
+            repository.save(lifecycleProcess("kept", services))
+
+            assertNull(repository.findById("evicted"))
+            assertEquals(BillingTotals.ZERO, services.billingLedger.totals("evicted"))
+            assertEquals(1, first.llmInvocationCount())
+        }
+
+        @Test
+        fun `clearing the repository retires every ledger entry`() {
+            val repository = InMemoryAgentProcessRepository()
+            val services = lifecycleServices(repository)
+            repository.save(lifecycleProcess("cleared", services))
+
+            repository.clear()
+
+            assertEquals(0, services.billingLedger.size)
+        }
+
+        @Test
+        fun `an ephemeral process is never retained by the ledger yet reports its own spend`() {
+            val repository = InMemoryAgentProcessRepository()
+            val services = lifecycleServices(repository)
+            val process = lifecycleProcess("ephemeral", services, ProcessOptions(ephemeral = true))
             repository.save(process)
             process.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
-            assertEquals(1, ledger.totals("to-delete").llmInvocationCount)
 
-            repository.delete(process)
-
-            assertEquals(0, ledger.totals("to-delete").llmInvocationCount)
+            assertEquals(0, services.billingLedger.size)
             assertEquals(1, process.llmInvocationCount())
+            assertEquals(0.002, process.cost(), 1e-12)
+        }
+
+        @Test
+        fun `reading an unknown id returns empty figures without creating an entry`() {
+            val ledger = BillingLedger()
+
+            assertEquals(BillingTotals.ZERO, ledger.totals("nobody"))
+            assertEquals(BillingTotals.ZERO, ledger.ownTotals("nobody"))
+            assertEquals(BillingState.EMPTY, ledger.state("nobody"))
+            assertEquals(emptySet<String>(), ledger.warnedModels("nobody"))
+            assertEquals(0, ledger.size)
+        }
+
+        @Test
+        fun `two repositories get separate ledgers even when they compare equal`() {
+            val one = InMemoryAgentProcessRepository()
+            val two = InMemoryAgentProcessRepository()
+
+            assertSame(BillingLedger.of(one), BillingLedger.of(one))
+            assertNotSame(BillingLedger.of(one), BillingLedger.of(two))
         }
 
         @Test

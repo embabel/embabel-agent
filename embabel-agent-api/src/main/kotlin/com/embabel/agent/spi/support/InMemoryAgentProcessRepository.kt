@@ -55,6 +55,7 @@ class InMemoryAgentProcessRepository(
         }
 
         map[processId] = agentProcess
+        (agentProcess as? AbstractAgentProcess)?.registerBilling()
 
         // Only track root processes for eviction.
         // Child processes are evicted together with their parent hierarchy.
@@ -73,10 +74,9 @@ class InMemoryAgentProcessRepository(
     override fun delete(agentProcess: AgentProcess) {
         lock.write {
             val processId = agentProcess.id
-            map.remove(processId)
+            (map.remove(processId) as? AbstractAgentProcess)?.forgetBilling()
             accessOrder.remove(processId)
         }
-        (agentProcess as? AbstractAgentProcess)?.forgetBilling()
     }
 
     /**
@@ -88,6 +88,7 @@ class InMemoryAgentProcessRepository(
      * Clear all entries from the repository for testing purposes.
      */
     fun clear() = lock.write {
+        map.values.forEach { (it as? AbstractAgentProcess)?.forgetBilling() }
         map.clear()
         accessOrder.clear()
     }

@@ -223,7 +223,7 @@ internal data object ProcessBudgetEarlyTerminationPolicy : EarlyTerminationPolic
 /** True the first time [model] is recorded as warned for [agentProcess], in the ledger of its own platform. */
 private fun markWarned(agentProcess: AgentProcess, model: String): Boolean =
     (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels?.add(model)
-        ?: agentProcess.processContext.platformServices.billingLedger.billing(agentProcess.id).markModelWarned(model)
+        ?: agentProcess.processContext.platformServices.billingLedger.markModelWarned(agentProcess.id, model)
 
 private data class FirstOfEarlyTerminationPolicy(
     private val earlyTerminationPolicies: List<EarlyTerminationPolicy>,
