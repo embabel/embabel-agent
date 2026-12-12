@@ -411,8 +411,15 @@ interface PromptRunner : LlmUse, PromptRunnerOperations, ToolChaining<PromptRunn
      *
      * @param maxToolIterations maximum LLM calls in the tool loop; must be positive
      * @return PromptRunner instance with the specified cap
+     * @throws UnsupportedOperationException if this runner cannot cap its tool loop.
+     * The default throws rather than ignoring the cap, so implementations written
+     * before this method existed keep compiling without silently running past it.
      */
-    fun withMaxToolIterations(maxToolIterations: Int): PromptRunner
+    fun withMaxToolIterations(maxToolIterations: Int): PromptRunner {
+        throw UnsupportedOperationException(
+            "${javaClass.name} does not support a per-call tool loop iteration cap"
+        )
+    }
 
     /**
      * Returns a mode for creating strongly-typed objects.
