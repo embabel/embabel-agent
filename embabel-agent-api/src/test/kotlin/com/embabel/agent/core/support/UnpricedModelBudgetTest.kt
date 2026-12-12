@@ -37,6 +37,7 @@ import com.embabel.common.ai.model.NativeUsage
 import com.embabel.common.ai.model.PerTokenPricingModel
 import com.embabel.common.ai.model.PricingModel
 import com.embabel.common.util.EmbabelObjectMapperHolder
+import com.embabel.agent.spi.support.InMemoryAgentProcessRepository
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.AfterEach
@@ -322,7 +323,7 @@ class UnpricedModelBudgetTest {
             every { parentId } returns null
             every { unpricedModels() } returns setOf("unpriced-other")
             every { totalCost() } returns 0.0
-            every { processContext.platformServices.billingLedger } returns BillingLedger()
+            every { processContext.platformServices.agentProcessRepository } returns InMemoryAgentProcessRepository()
         }
         val policy = Budget().earlyTerminationPolicy()
         assertNull(policy.shouldTerminate(other))

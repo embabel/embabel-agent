@@ -66,6 +66,12 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
+/** Compares equal to every other instance, as a data-class repository would. */
+private class AlwaysEqualRepository(delegate: AgentProcessRepository) : AgentProcessRepository by delegate {
+    override fun equals(other: Any?) = other is AlwaysEqualRepository
+    override fun hashCode() = 0
+}
+
 /**
  * Tests for [com.embabel.agent.core.ProcessBilling], [InvocationCostCollector], [BillingState],
  * [BillingTotals], and delegation from [AgentProcess] / [AbstractAgentProcess].
@@ -387,15 +393,18 @@ class ProcessBillingTest {
             id: String,
             services: PlatformServices,
             options: ProcessOptions = ProcessOptions(),
-        ) = SimpleAgentProcess(
+            parentId: String? = null,
+        ) = object : SimpleAgentProcess(
             id = id,
-            parentId = null,
+            parentId = parentId,
             agent = SimpleTestAgent,
             processOptions = options,
             blackboard = InMemoryBlackboard(),
             platformServices = services,
             plannerFactory = DefaultPlannerFactory,
-        )
+        ) {
+            fun finish() = setStatus(AgentProcessStatusCode.COMPLETED)
+        }
 
         @Test
         fun `deleting a process retires its ledger entry while the process keeps its own spend`() {
@@ -429,12 +438,18 @@ class ProcessBillingTest {
                 fun finish() = setStatus(AgentProcessStatusCode.COMPLETED)
             }
             repository.save(first)
+            val child = lifecycleProcess("evicted-child", services, parentId = "evicted")
+            repository.save(child)
+            child.recordLlmInvocation(llmCall(pricedLlm))
             first.recordLlmInvocation(llmCall(pricedLlm))
             first.finish()
+            child.finish()
             repository.save(lifecycleProcess("kept", services))
 
             assertNull(repository.findById("evicted"))
             assertEquals(BillingTotals.ZERO, services.billingLedger.totals("evicted"))
+            assertEquals(BillingTotals.ZERO, services.billingLedger.totals("evicted-child"))
+            assertEquals(1, services.billingLedger.size)
             assertEquals(1, first.llmInvocationCount())
         }
 
@@ -475,11 +490,37 @@ class ProcessBillingTest {
 
         @Test
         fun `two repositories get separate ledgers even when they compare equal`() {
-            val one = InMemoryAgentProcessRepository()
-            val two = InMemoryAgentProcessRepository()
+            val one = AlwaysEqualRepository(InMemoryAgentProcessRepository())
+            val two = AlwaysEqualRepository(InMemoryAgentProcessRepository())
+            assertEquals(one, two)
 
             assertSame(BillingLedger.of(one), BillingLedger.of(one))
             assertNotSame(BillingLedger.of(one), BillingLedger.of(two))
+        }
+
+        @Test
+        fun `a write through the ledger and one through the process reach the same collector`() {
+            val repository = InMemoryAgentProcessRepository()
+            val services = lifecycleServices(repository)
+            services.billingLedger.record("shared", llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+            val process = lifecycleProcess("shared", services)
+            repository.save(process)
+            process.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+
+            assertEquals(2, services.billingLedger.totals("shared").llmInvocationCount)
+            assertEquals(2, process.llmInvocationCount())
+        }
+
+        @Test
+        fun `deleting a process retires the entry for its id even when the process was never saved`() {
+            val repository = InMemoryAgentProcessRepository()
+            val services = lifecycleServices(repository)
+            val unsaved = lifecycleProcess("unsaved", services)
+            services.billingLedger.record("unsaved", llmCall(pricedLlm))
+
+            repository.delete(unsaved)
+
+            assertEquals(0, services.billingLedger.size)
         }
 
         @Test

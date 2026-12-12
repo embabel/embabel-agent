@@ -35,7 +35,10 @@ import java.util.*
  *
  * @param windowSize Maximum number of root processes to retain
  */
-internal class HierarchyAwareEvictionPolicy(private val windowSize: Int) {
+internal class HierarchyAwareEvictionPolicy(
+    private val windowSize: Int,
+    private val onEvicted: (String) -> Unit = {},
+) {
 
     /**
      * Evict oldest finished hierarchies if accessOrder exceeds windowSize.
@@ -79,7 +82,8 @@ internal class HierarchyAwareEvictionPolicy(private val windowSize: Int) {
         findChildrenOf(processId, map).forEach { child ->
             evictHierarchy(child.id, map, accessOrder)
         }
-        (map.remove(processId) as? AbstractAgentProcess)?.forgetBilling()
+        map.remove(processId)
+        onEvicted(processId)
         accessOrder.remove(processId)
     }
 

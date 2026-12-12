@@ -18,6 +18,7 @@ package com.embabel.agent.spi.support
 import com.embabel.agent.core.AbstractAgentProcessRepository
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.support.AbstractAgentProcess
+import com.embabel.agent.core.support.BillingLedger
 import com.embabel.agent.spi.config.spring.ProcessRepositoryProperties
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -36,7 +37,7 @@ class InMemoryAgentProcessRepository(
     private val map: ConcurrentHashMap<String, AgentProcess> = ConcurrentHashMap()
     private val accessOrder: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()
     private val lock = ReentrantReadWriteLock()
-    private val evictionPolicy = HierarchyAwareEvictionPolicy(properties.windowSize)
+    private val evictionPolicy = HierarchyAwareEvictionPolicy(properties.windowSize) { BillingLedger.of(this).remove(it) }
 
     override fun findById(id: String): AgentProcess? = lock.read {
         map[id]
@@ -74,7 +75,8 @@ class InMemoryAgentProcessRepository(
     override fun delete(agentProcess: AgentProcess) {
         lock.write {
             val processId = agentProcess.id
-            (map.remove(processId) as? AbstractAgentProcess)?.forgetBilling()
+            map.remove(processId)
+            BillingLedger.of(this).remove(processId)
             accessOrder.remove(processId)
         }
     }
@@ -88,7 +90,8 @@ class InMemoryAgentProcessRepository(
      * Clear all entries from the repository for testing purposes.
      */
     fun clear() = lock.write {
-        map.values.forEach { (it as? AbstractAgentProcess)?.forgetBilling() }
+        val ledger = BillingLedger.of(this)
+        map.keys.forEach(ledger::remove)
         map.clear()
         accessOrder.clear()
     }

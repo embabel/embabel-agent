@@ -33,9 +33,9 @@ import javax.annotation.concurrent.ThreadSafe
  * methods; writers call [record] and readers call [totals]. Roll-ups follow [childIds], normally the
  * agent process repository's children of an id.
  *
- * Lifetime: a process registers its collector when the repository saves it, so processes the
- * repository never keeps (ephemeral ones) are never retained here, and the repository removes the
- * entry when it deletes or evicts the process. A process still holding its collector after that keeps
+ * Lifetime: a process that is not ephemeral adopts the entry for its id when it first needs
+ * a collector, so processes the repository never keeps (ephemeral ones) are never retained here. The
+ * repository removes the entry by id when it deletes or evicts the process. A process still holding its collector after that keeps
  * reporting its own spend. Reads for an id with no entry return empty figures and create nothing.
  *
  * @param childIds ids of the direct child processes of a process id, resolved on every roll-up
@@ -78,15 +78,9 @@ class BillingLedger(
     internal fun newCollector(processId: String): InvocationCostCollector =
         InvocationCostCollector(children = { childIds(processId).mapNotNull(collectors::get) })
 
-    /** Makes [collector] the entry for [processId]; called when the repository saves the process. */
-    internal fun register(processId: String, collector: InvocationCostCollector) {
-        collectors[processId] = collector
-    }
-
-    /** Removes the entry for [processId] only while it is still [collector], never a replacement. */
-    internal fun forget(processId: String, collector: InvocationCostCollector) {
-        collectors.remove(processId, collector)
-    }
+    /** The entry for [processId], which is [candidate] when the id has none yet; never replaces an entry. */
+    internal fun adopt(processId: String, candidate: InvocationCostCollector): InvocationCostCollector =
+        collectors.putIfAbsent(processId, candidate) ?: candidate
 
     internal val size: Int get() = collectors.size
 
@@ -119,7 +113,7 @@ class BillingLedger(
     fun markModelWarned(processId: String, modelName: String): Boolean =
         collector(processId).markModelWarned(modelName)
 
-    /** Forgets [processId]. Prefer the repository's delete or eviction, which retire the exact entry. */
+    /** Forgets [processId]; the repository calls it when it deletes or evicts the process. */
     fun remove(processId: String) {
         collectors.remove(processId)
     }

@@ -18,6 +18,7 @@ package com.embabel.agent.core
 import com.embabel.agent.api.event.AbstractAgentProcessEvent
 import com.embabel.agent.core.EarlyTerminationPolicy.Companion.maxActions
 import com.embabel.agent.core.support.AbstractAgentProcess
+import com.embabel.agent.core.support.BillingLedger
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
@@ -223,7 +224,7 @@ internal data object ProcessBudgetEarlyTerminationPolicy : EarlyTerminationPolic
 /** True the first time [model] is recorded as warned for [agentProcess], in the ledger of its own platform. */
 private fun markWarned(agentProcess: AgentProcess, model: String): Boolean =
     (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels?.add(model)
-        ?: agentProcess.processContext.platformServices.billingLedger.markModelWarned(agentProcess.id, model)
+        ?: agentProcess.processContext.platformServices.agentProcessRepository.let { BillingLedger.of(it) }.markModelWarned(agentProcess.id, model)
 
 private data class FirstOfEarlyTerminationPolicy(
     private val earlyTerminationPolicies: List<EarlyTerminationPolicy>,

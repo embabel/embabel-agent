@@ -35,7 +35,7 @@ import javax.annotation.concurrent.ThreadSafe
  * child collectors resolved by [children] on demand. Obtained from a [BillingLedger].
  */
 @ThreadSafe
-class InvocationCostCollector(
+internal class InvocationCostCollector(
     private val children: () -> List<InvocationCostCollector> = { emptyList() },
 ) : ProcessBilling {
 

@@ -163,9 +163,13 @@ abstract class AbstractAgentProcess(
     // The ledger of the repository this process is saved to, not of whatever services wrap it.
     private val ledger: BillingLedger get() = BillingLedger.of(platformServices.agentProcessRepository)
 
-    // Owned by the process, so a process the repository never keeps (ephemeral) leaves nothing behind,
-    // and one retained after eviction still reports its own spend.
-    private val costCollector: InvocationCostCollector by lazy { ledger.newCollector(id) }
+    // Adopts the ledger's entry for this id so a write through the ledger and one through the process
+    // reach the same collector. An ephemeral process is never kept by a repository, so it owns a private
+    // collector and leaves nothing in the ledger; one retained after eviction still reports its own spend.
+    private val costCollector: InvocationCostCollector by lazy {
+        val own = ledger.newCollector(id)
+        if (processOptions.ephemeral) own else ledger.adopt(id, own)
+    }
 
     override val llmInvocations: List<LlmInvocation>
         get() = costCollector.llmInvocations
@@ -189,11 +193,8 @@ abstract class AbstractAgentProcess(
     // repository, so a child subclass overriding cost(), usage(), counts or flags is not seen by its
     // parent; such a subclass must record into the ledger instead.
 
-    /** Puts this process's collector in the ledger; the repository calls it when it saves the process. */
-    internal fun registerBilling() = ledger.register(id, costCollector)
-
-    /** Removes this process's ledger entry; the repository calls it when it deletes or evicts the process. */
-    internal fun forgetBilling() = ledger.forget(id, costCollector)
+    /** Makes this process's collector the ledger entry for its id; the repository calls it when it saves the process. */
+    internal fun registerBilling() { costCollector }
 
     internal val unpricedModelTracker = UnpricedModelTracker { costCollector }
 

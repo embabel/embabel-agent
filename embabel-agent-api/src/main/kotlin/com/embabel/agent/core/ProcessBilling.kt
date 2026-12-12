@@ -125,7 +125,7 @@ data class BillingTotals(
  * unpriced and estimated cost flags, warned unpriced models, and snapshot [state]/[restore]
  * support.
  */
-interface ProcessBilling {
+internal interface ProcessBilling {
 
     val llmInvocations: List<LlmInvocation>
 
