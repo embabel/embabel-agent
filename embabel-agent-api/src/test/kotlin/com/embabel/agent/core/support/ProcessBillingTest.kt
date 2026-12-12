@@ -113,8 +113,7 @@ class ProcessBillingTest {
         val base = dummyPlatformServices()
         platformServices = object : PlatformServices by base {
             override val agentProcessRepository: AgentProcessRepository = countingRepository
-            override val billingLedger: BillingLedger =
-                BillingLedger.over(countingRepository)
+            override val billingLedger = BillingLedger.of(countingRepository)
         }
     }
 
@@ -382,11 +381,10 @@ class ProcessBillingTest {
             val repository = com.embabel.agent.spi.support.InMemoryAgentProcessRepository(
                 com.embabel.agent.spi.config.spring.ProcessRepositoryProperties(),
             )
-            val ledger = BillingLedger()
             val services = (dummyPlatformServices() as SpringContextPlatformServices).copy(
                 agentProcessRepository = repository,
-                billingLedger = ledger,
             )
+            val ledger = services.billingLedger
             val process = SimpleAgentProcess(
                 id = "to-delete",
                 parentId = null,

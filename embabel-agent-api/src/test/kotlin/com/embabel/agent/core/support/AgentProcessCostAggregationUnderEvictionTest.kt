@@ -52,7 +52,6 @@ class AgentProcessCostAggregationUnderEvictionTest {
         val repo = InMemoryAgentProcessRepository(ProcessRepositoryProperties(windowSize = 1))
         val services = (dummyPlatformServices() as SpringContextPlatformServices).copy(
             agentProcessRepository = repo,
-            billingLedger = BillingLedger.over(repo),
         )
         return services to repo
     }

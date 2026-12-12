@@ -66,9 +66,10 @@ interface PlatformServices {
 
     /**
      * What every process of this platform has spent, keyed by process id.
-     * Its roll-ups must follow the same [agentProcessRepository], as [BillingLedger.over] does.
+     * By default the ledger of [agentProcessRepository], so its roll-ups follow the same parent links.
      */
     val billingLedger: BillingLedger
+        get() = BillingLedger.of(agentProcessRepository)
 
     /**
      * Asyncer for async operations
