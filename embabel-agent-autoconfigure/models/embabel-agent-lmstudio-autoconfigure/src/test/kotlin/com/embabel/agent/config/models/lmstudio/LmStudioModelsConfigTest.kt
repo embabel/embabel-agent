@@ -64,6 +64,7 @@ class LmStudioModelsConfigTest {
 
         // Mock basic dependencies
         every { mockLmStudioProperties.baseUrl } returns "http://127.0.0.1:1234"
+        every { mockLmStudioProperties.apiVersion } returns "v1"
         every { mockLmStudioProperties.apiKey } returns null
         every { mockLmStudioProperties.clientTimeouts() } returns OpenAiClientTimeouts.DEFAULT
         every { mockLmStudioProperties.retryTemplate(any()) } returns mockk(relaxed = true)
@@ -328,24 +329,131 @@ class LmStudioModelsConfigTest {
 
 
     // -----------------------------------------------------------------------
-    // The chat base URL. Discovery appends `/v1/models` to the configured value
-    // while the OpenAI SDK appends `/chat/completions` to it, so one of the two
-    // has to normalise — and getting this wrong is silent: models list fine and
+    // The chat base URL. Discovery requests <server root>/api/v1/models while the
+    // OpenAI SDK appends `/chat/completions` to the chat root, so the two URLs
+    // are built separately. Getting that wrong is silent: models list fine and
     // every completion 404s as "`choices` is not set".
     // -----------------------------------------------------------------------
 
     @Test
     fun `chat base url gains the v1 the SDK expects`() {
-        assertEquals("${LmStudioProperties.DEFAULT_BASE_URL}/v1", LmStudioModelsConfig.chatBaseUrl(LmStudioProperties.DEFAULT_BASE_URL))
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            LmStudioModelsConfig.chatBaseUrl(LmStudioProperties.DEFAULT_BASE_URL, "v1"),
+        )
     }
 
     @Test
     fun `a trailing slash does not produce a double slash`() {
-        assertEquals("${LmStudioProperties.DEFAULT_BASE_URL}/v1", LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/"))
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/", "v1"),
+        )
     }
 
     @Test
     fun `an operator who already wrote v1 is not given two`() {
-        assertEquals("http://host.docker.internal:${LmStudioProperties.DEFAULT_PORT}/v1", LmStudioModelsConfig.chatBaseUrl("http://host.docker.internal:${LmStudioProperties.DEFAULT_PORT}/v1"))
+        assertEquals(
+            "http://host.docker.internal:${LmStudioProperties.DEFAULT_PORT}/v1",
+            LmStudioModelsConfig.chatBaseUrl("http://host.docker.internal:${LmStudioProperties.DEFAULT_PORT}/v1", "v1"),
+        )
+    }
+
+    @Test
+    fun `chat base url replaces api suffixes with v1`() {
+        // `/api` paths belong to LM Studio's native REST API (`/api/v0` is the older one),
+        // so they are swapped for the OpenAI-compatible one, e.g. `<root>/api/v1` -> `<root>/v1`
+        listOf("/api", "/api/v0", "/api/v1", "/api/v1/").forEach { suffix ->
+            assertEquals(
+                "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+                LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}$suffix", "v1"),
+                "baseUrl suffix: $suffix",
+            )
+        }
+    }
+
+    @Test
+    fun `chat base url preserves an explicit version`() {
+        // e.g. `<root>/v2` stays `<root>/v2`, a trailing slash is dropped, even if apiVersion differs
+        mapOf("/v1/" to "/v1", "/v2" to "/v2", "/v2/" to "/v2").forEach { (configured, expected) ->
+            assertEquals(
+                "${LmStudioProperties.DEFAULT_BASE_URL}$expected",
+                LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}$configured", "v5"),
+                "baseUrl suffix: $configured",
+            )
+        }
+    }
+
+    @Test
+    fun `a configured api version is appended instead of v1`() {
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v5",
+            LmStudioModelsConfig.chatBaseUrl(LmStudioProperties.DEFAULT_BASE_URL, "v5"),
+        )
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v5",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/", "v5"),
+        )
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v5",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api", "v5"),
+        )
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v5",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api/v0", "v5"),
+        )
+    }
+
+    @Test
+    fun `a leading slash on the api version is ignored`() {
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            LmStudioModelsConfig.chatBaseUrl(LmStudioProperties.DEFAULT_BASE_URL, "/v1"),
+        )
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v5",
+            LmStudioModelsConfig.chatBaseUrl("${LmStudioProperties.DEFAULT_BASE_URL}/api/v0", "/v5"),
+        )
+    }
+
+    @Test
+    fun `constructor wires the chat base url`() {
+        every { mockLmStudioProperties.baseUrl } returns "${LmStudioProperties.DEFAULT_BASE_URL}/api/v1"
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            createConfig().baseUrl,
+            "baseUrl suffix: /api/v1",
+        )
+        every { mockLmStudioProperties.baseUrl } returns "${LmStudioProperties.DEFAULT_BASE_URL}/v1/"
+        assertEquals(
+            "${LmStudioProperties.DEFAULT_BASE_URL}/v1",
+            createConfig().baseUrl,
+            "baseUrl suffix: /v1/",
+        )
+    }
+
+    @Test
+    fun `discovery url does not duplicate v1 when base url already ends in v1`() {
+        val serverRoot = "http://127.0.0.1:1234"
+        every { mockLmStudioProperties.baseUrl } returns "$serverRoot/v1"
+        every { mockResponseSpec.body(String::class.java) } returns """{"models": []}"""
+
+        createConfig().lmStudioModelsInitializer()
+
+        // e.g. a configured http://127.0.0.1:1234/v1 is discovered at
+        // http://127.0.0.1:1234/api/v1/models, not .../v1/api/v1/models
+        verify { mockRequestHeadersUriSpec.uri("$serverRoot/api/v1/models") }
+    }
+
+    @Test
+    fun `discovery url normalizes trailing slash and api suffixes`() {
+        val serverRoot = "http://127.0.0.1:1234"
+        listOf("/v1/", "/api", "/api/v1", "/api/v1/", "/v2", "/api/v0").forEach { suffix ->
+            assertEquals(
+                "$serverRoot/api/v1/models",
+                LmStudioModelsConfig.modelsDiscoveryUrl("$serverRoot$suffix"),
+                "baseUrl suffix: $suffix",
+            )
+        }
     }
 }
