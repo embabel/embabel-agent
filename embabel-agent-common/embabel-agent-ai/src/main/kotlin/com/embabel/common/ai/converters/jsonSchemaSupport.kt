@@ -31,6 +31,7 @@ import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.Metadata
 import kotlin.reflect.KProperty1
+import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
 
@@ -107,10 +108,11 @@ fun JsonNode.itemsNode(): JsonNode? = get("items")
  * Kotlin nullability, explicit `@JsonProperty(required = true)`, bean validation
  * `@NotNull`, and Java primitives.
  *
- * A Kotlin `T?` property without a constructor default is required too when its schema admits
+ * A Kotlin `T?` primary-constructor property without a default is required too when its schema admits
  * `null`, as the schema generator renders it for a [JacksonOutputConverter]: native structured
  * output needs every property required, and the model then answers `null` instead of omitting
- * the property. A `T?` with a default stays optional unless annotated, so the default applies.
+ * the property. A `T?` with a default, or declared in the class body, stays optional unless
+ * annotated, so the default applies.
  */
 fun JsonNode.normalizeRequiredFields(type: java.lang.reflect.Type, objectMapper: ObjectMapper): JsonNode =
     apply {
@@ -188,10 +190,11 @@ private fun normalizeObjectSchema(
         val property = propertiesByName[propertyName] ?: return@forEach
 
         // Kotlin puts nullability in the type: a non-null `T` is already in property.required. A `T?`
-        // without a default is required too, since native output needs every property and the model
-        // can answer null for it. admitsNull first checks the generator really rendered it nullable,
-        // so the model is never made to send a value it has no way to leave empty.
-        if (property.required || (property.kotlinNullable && propertySchema.admitsNull(rootSchemaNode))) {
+        // primary-constructor parameter without a default is required too, since native output needs
+        // every property and the model can answer null for it. admitsNull first checks the generator
+        // really rendered it nullable, so the model is never made to send a value it has no way to
+        // leave empty.
+        if (property.required || (property.kotlinNullableWithoutDefault && propertySchema.admitsNull(rootSchemaNode))) {
             required.add(propertyName)
         }
 
@@ -304,7 +307,7 @@ private fun BeanPropertyDefinition.toSchemaPropertyMetadata(
         childType = primaryMember?.type?.let { type ->
             if (type.isReferenceType) type.referencedType ?: type.containedType(0) else type
         },
-        kotlinNullable = kotlinProperty?.let { isKotlinNullableWithoutDefault(ownerType, it.name) } == true,
+        kotlinNullableWithoutDefault = kotlinProperty?.let { isKotlinNullableWithoutDefault(ownerType, it.name) } == true,
     )
 }
 
@@ -328,13 +331,17 @@ private fun hasTrustedRequiredAnnotation(member: tools.jackson.databind.introspe
 }
 
 /**
- * True when [propertyName] is a Kotlin property of [ownerType] declared as `T?` without a
- * constructor default value. Such a property is rendered required and nullable.
+ * True when [propertyName] is a Kotlin `T?` primary-constructor parameter of [ownerType] without
+ * a default value. Such a property is rendered required and nullable.
  * False for Java classes and for names that are not Kotlin properties.
  *
  * A `T?` with a default, such as `val retries: Int? = 3`, keeps the plain optional schema:
  * a required property would make a native model answer `null`, and Jackson's Kotlin module
  * binds that `null` over the default, which it applies only to a missing property.
+ * Any other `T?`, such as one declared in the class body (`var retries: Int? = 3`), is not known
+ * to lack a default, so it keeps the plain optional schema too. An inherited property is judged
+ * by the primary constructor of the class declaring it, unless [ownerType]'s own primary
+ * constructor gives a parameter of that name a default.
  */
 internal fun isKotlinNullableWithoutDefault(ownerType: Class<*>, propertyName: String): Boolean =
     propertyName in kotlinNullableWithoutDefaultNames(ownerType)
@@ -351,9 +358,22 @@ private fun kotlinNullableWithoutDefaultNames(ownerType: Class<*>): Set<String> 
             ?.mapNotNullTo(HashSet()) { it.name }
             .orEmpty()
         type.kotlin.memberProperties
-            .filter { it.returnType.isMarkedNullable && it.name !in parametersWithDefault }
+            .filter { property ->
+                property.returnType.isMarkedNullable &&
+                    property.name !in parametersWithDefault &&
+                    declaringKotlinClass(type, property.name)
+                        ?.hasPrimaryConstructorParameterWithoutDefault(property.name) == true
+            }
             .mapTo(HashSet()) { it.name }
     }
+
+private fun declaringKotlinClass(type: Class<*>, propertyName: String): Class<*>? =
+    generateSequence(type) { it.superclass }
+        .filter { it.isAnnotationPresent(Metadata::class.java) }
+        .firstOrNull { owner -> owner.kotlin.declaredMemberProperties.any { it.name == propertyName } }
+
+private fun Class<*>.hasPrimaryConstructorParameterWithoutDefault(name: String): Boolean =
+    kotlin.primaryConstructor?.parameters?.any { it.name == name && !it.isOptional } == true
 
 private fun findKotlinProperty(ownerType: Class<*>, propertyName: String): KProperty1<*, *>? {
     if (!ownerType.isAnnotationPresent(Metadata::class.java)) {
@@ -380,7 +400,7 @@ private fun JsonNode.admitsNull(rootSchemaNode: JsonNode): Boolean {
 private data class SchemaPropertyMetadata(
     val required: Boolean,
     val childType: JavaType?,
-    val kotlinNullable: Boolean = false,
+    val kotlinNullableWithoutDefault: Boolean = false,
 )
 
 /**

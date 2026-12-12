@@ -108,6 +108,15 @@
                 </configuration>
                 <executions>
                     <execution>
+                        <id>test-compile</id>
+                        <configuration>
+                            <sourceDirs>
+                                <source>src/test/java</source>
+                                <source>src/test/kotlin</source>
+                            </sourceDirs>
+                        </configuration>
+                    </execution>
+                    <execution>
                         <id>kapt</id>
                         <goals>
                             <goal>kapt</goal>
