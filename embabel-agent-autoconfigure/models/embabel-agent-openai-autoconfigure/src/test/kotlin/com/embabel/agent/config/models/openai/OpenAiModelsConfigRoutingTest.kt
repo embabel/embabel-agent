@@ -34,12 +34,15 @@ import org.junit.jupiter.api.Test
 import org.springframework.ai.openai.OpenAiChatModel
 import org.springframework.ai.openai.OpenAiChatOptions
 import org.springframework.beans.factory.config.ConfigurableBeanFactory
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.boot.test.context.runner.ApplicationContextRunner
+import org.springframework.context.annotation.Configuration
 import org.springframework.core.io.ByteArrayResource
 import org.springframework.core.io.ResourceLoader
 
 /**
  * The catalog decides the transport; this is where that decision reaches production wiring.
- * The tests below drive the real registration path — no Spring context, no network — so a
+ * The tests below drive the real registration path without network calls, so a
  * regression in either direction shows up here rather than as a 404 in front of a user.
  *
  * @see <a href="https://github.com/embabel/embabel-agent/issues/1758">Issue 1758</a>
@@ -78,6 +81,29 @@ class OpenAiModelsConfigRoutingTest {
             "Rerouting a working model onto the adapter changes its behaviour for no reason",
         )
     }
+
+    @Test
+    fun `configured response storage is applied to catalog Responses models`() {
+        for (store in listOf(false, true)) {
+            ApplicationContextRunner()
+                .withUserConfiguration(OpenAiPropertiesBinding::class.java)
+                .withPropertyValues("embabel.agent.platform.models.openai.responses-store=$store")
+                .run { context ->
+                    val properties = context.getBean(OpenAiProperties::class.java)
+                    assertEquals(store, properties.responsesStore)
+
+                    val llms = registeredLlms(properties = properties)
+                    val responsesOptions = llms.getValue("proModel").chatModel.defaultOptions as OpenAiChatOptions
+                    val chatOptions = llms.getValue("chatModel").chatModel.defaultOptions as OpenAiChatOptions
+                    assertEquals(store, responsesOptions.extraBody?.get(OpenAiResponsesOptions.STORE))
+                    assertEquals(null, chatOptions.extraBody?.get(OpenAiResponsesOptions.STORE))
+                }
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableConfigurationProperties(OpenAiProperties::class)
+    class OpenAiPropertiesBinding
 
     @Test
     fun `a model transport can be overridden for application compatibility`() {

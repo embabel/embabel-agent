@@ -535,6 +535,11 @@ From `AgentPlatformProperties.ModelsConfig` - model provider integration configu
 |`{}`
 |Overrides the bundled API format for one model. Values are `CHAT_COMPLETIONS` or `RESPONSES`
 
+|`embabel.agent.platform.models.openai.responses-store`
+|Boolean
+|_unset_
+|Controls storage for auto-configured OpenAI Responses API models. When unset, OpenAI uses its default of storing responses. Set to `false` to disable storage. Responses created with storage disabled are unavailable for continuation by response ID.
+
 |===
 
 For example, keep GPT-5.4 Mini on Chat Completions when an application requires streaming:

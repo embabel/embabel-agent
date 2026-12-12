@@ -71,6 +71,9 @@ import com.openai.models.responses.Response as OpenAiResponse
 object OpenAiResponsesOptions {
     /** Key used in [OpenAiChatOptions.extraBody] to continue a stored conversation. */
     const val PREVIOUS_RESPONSE_ID = "previous_response_id"
+
+    /** Boolean key in [OpenAiChatOptions.extraBody] controlling response storage. */
+    const val STORE = "store"
 }
 
 /**
@@ -157,6 +160,10 @@ class OpenAiResponsesChatModel(
             builder.replaceAdditionalHeaders(name, value)
         }
         previousResponseIdOf(options)?.let(builder::previousResponseId)
+        val requestStore = (options as? OpenAiChatOptions)?.extraBody?.get(OpenAiResponsesOptions.STORE)
+        val store = (requestStore?.takeIf { it is Boolean }
+            ?: defaultOptions.extraBody?.get(OpenAiResponsesOptions.STORE)) as? Boolean
+        store?.let { builder.store(it) }
         maxOutputTokensOf(options)?.let { builder.maxOutputTokens(it.toLong()) }
         ((options as? OpenAiChatOptions)?.reasoningEffort ?: defaultOptions.reasoningEffort)?.let {
             builder.reasoning(Reasoning.builder().effort(ReasoningEffort.of(it)).build())
