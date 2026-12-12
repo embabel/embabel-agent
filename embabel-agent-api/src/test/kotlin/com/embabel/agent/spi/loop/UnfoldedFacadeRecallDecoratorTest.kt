@@ -43,7 +43,7 @@ import java.util.concurrent.ConcurrentHashMap
  * No production code changes. Two decorators wrap existing parts:
  *
  *     UnfoldedFacadeRegistry (one per run)
- *       ├─ written by UnfoldRecordingStrategyDecorator ── wraps UnfoldingToolInjectionStrategy
+ *       ├─ written by UnfoldRecordingStrategyDecorator ── wraps the injection strategy (or a chain)
  *       └─ read by    UnfoldedFacadePolicyDecorator     ── wraps AutoCorrectionPolicy
  *
  * The failing case is reproduced in the issue (UnfoldedFacadeRecallTest).
@@ -92,7 +92,11 @@ class UnfoldedFacadeRecallDecoratorTest {
                     it.unwrapAs<UnfoldingTool>() != null
             }
             if (facade != null && result.toolsToAdd.isNotEmpty()) {
-                registry.record(facade.definition.name, result.toolsToAdd.map { it.definition.name })
+                // In a ChainedToolInjectionStrategy, toolsToAdd holds additions from every
+                // strategy in the chain. Keep only the facade's own inner tools.
+                val ownToolNames = facade.unwrapAs<UnfoldingTool>()!!.innerTools.map { it.definition.name }.toSet()
+                val added = result.toolsToAdd.map { it.definition.name }.filter { it in ownToolNames }
+                if (added.isNotEmpty()) registry.record(facade.definition.name, added)
             }
             return result
         }
@@ -129,15 +133,21 @@ class UnfoldedFacadeRecallDecoratorTest {
         override fun onToolFound() = delegate.onToolFound()
 
         /**
-         * Tools of [facade] the model can call now.
+         * Tools of [facade] the model can call now, without duplicates.
          * An inner facade that has opened is replaced by its own tools.
-         * No cycle check: a facade cannot contain itself.
+         * [visited] stops endless loops: a facade and one of its inner tools can share a name.
          */
-        private fun callableTools(facade: String, availableNow: Set<String>): List<String> =
-            registry[facade].orEmpty().flatMap { inner ->
-                if (registry[inner] != null) callableTools(inner, availableNow)
+        private fun callableTools(
+            facade: String,
+            availableNow: Set<String>,
+            visited: MutableSet<String> = mutableSetOf(),
+        ): List<String> {
+            if (!visited.add(facade)) return emptyList()
+            return registry[facade].orEmpty().flatMap { inner ->
+                if (registry[inner] != null) callableTools(inner, availableNow, visited)
                 else listOfNotNull(inner.takeIf { it in availableNow })
-            }
+            }.distinct()
+        }
     }
 
     private fun inner(name: String) = MockTool(name, "search", { Tool.Result.text("""{"hits": []}""") })
@@ -156,18 +166,22 @@ class UnfoldedFacadeRecallDecoratorTest {
     )
 
     /** A loop with a fresh registry and fresh decorators, as one run would have. */
-    private fun loopWithDecorators(sender: MockLlmMessageSender): DefaultToolLoop {
+    private fun loopWithDecorators(sender: MockLlmMessageSender, strategy: ToolInjectionStrategy): DefaultToolLoop {
         val registry = UnfoldedFacadeRegistry()
         return DefaultToolLoop(
             llmMessageSender = sender,
             objectMapper = jacksonObjectMapper(),
-            injectionStrategy = UnfoldRecordingStrategyDecorator(UnfoldingToolInjectionStrategy.INSTANCE, registry),
+            injectionStrategy = UnfoldRecordingStrategyDecorator(strategy, registry),
             toolNotFoundPolicy = UnfoldedFacadePolicyDecorator(AutoCorrectionPolicy(), registry),
         )
     }
 
-    private fun run(sender: MockLlmMessageSender, tools: List<Tool> = listOf(facade)) =
-        loopWithDecorators(sender).execute(
+    private fun run(
+        sender: MockLlmMessageSender,
+        tools: List<Tool> = listOf(facade),
+        strategy: ToolInjectionStrategy = UnfoldingToolInjectionStrategy.INSTANCE,
+    ) =
+        loopWithDecorators(sender, strategy).execute(
             initialMessages = listOf(UserMessage("What does the contract say about renewal?")),
             initialTools = tools,
             outputParser = { it },
@@ -326,7 +340,126 @@ class UnfoldedFacadeRecallDecoratorTest {
         // jira was replaced by its tools, so list those instead of jira itself.
         val feedback = lastToolResult(sender, 3)
         assertTrue("already open" in feedback, feedback)
-        val listed = feedback.substringAfter("Call one of: [").substringBefore("]").split(", ").toSet()
-        assertEquals(setOf("jira_get", "jira_create", "confluence_search"), listed, feedback)
+        assertEquals(setOf("jira_get", "jira_create", "confluence_search"), listedTools(feedback), feedback)
     }
+
+    /**
+     * Outer facade that contains only another facade.
+     *
+     *     atlassian        (facade)
+     *      └─ jira         (facade)
+     *          ├─ jira_get
+     *          └─ jira_create
+     *
+     * After both open, `jira` is gone from the tool list.
+     * A repeated call to `atlassian` must list jira_get and jira_create.
+     * It must not fall back to "does not exist".
+     */
+    @Test
+    fun `repeated call to outer facade that contains only an inner facade lists the inner tools`() {
+        val jira = UnfoldingTool.of(
+            name = "jira",
+            description = "Work with Jira issues",
+            innerTools = listOf(inner("jira_get"), inner("jira_create")),
+        )
+        val atlassian = UnfoldingTool.of(
+            name = "atlassian",
+            description = "Atlassian tools",
+            innerTools = listOf(jira),
+        )
+        val sender = MockLlmMessageSender(
+            responses = listOf(
+                MockLlmMessageSender.toolCallResponse("open_outer", "atlassian", "{}"),
+                MockLlmMessageSender.toolCallResponse("open_inner", "jira", "{}"),
+                MockLlmMessageSender.toolCallResponse("again", "atlassian", "{}"),
+                MockLlmMessageSender.textResponse("ok"),
+            ),
+        )
+
+        run(sender, tools = listOf(atlassian))
+
+        val feedback = lastToolResult(sender, 3)
+        assertTrue("already open" in feedback, feedback)
+        assertEquals(setOf("jira_get", "jira_create"), listedTools(feedback), feedback)
+    }
+
+    /**
+     * The facade `search` has an inner tool that is also named `search`.
+     *
+     *     search          (facade)
+     *      ├─ search      (inner tool, same name as the facade)
+     *      └─ search_deep
+     *
+     * The model opens the facade `search`. Then it opens `lock`, an exclusive facade.
+     * `lock` removes every other tool. Then the model calls `search` again.
+     *
+     * To list what `search` opened, the lookup reads the inner tools of `search`.
+     * One of them is named `search`, so the lookup starts over with `search`.
+     * Without the visited check this never ends (StackOverflowError).
+     * With the check, nothing is callable, so the reply is the normal "does not exist".
+     */
+    @Test
+    fun `facade and one of its inner tools share a name - no endless loop`() {
+        val search = UnfoldingTool.of(
+            name = "search",
+            description = "Search tools",
+            innerTools = listOf(inner("search"), inner("search_deep")),
+        )
+        val lock = UnfoldingTool.of(
+            name = "lock",
+            description = "Lock the session",
+            innerTools = listOf(inner("lock_confirm")),
+            exclusive = true,
+        )
+        val sender = MockLlmMessageSender(
+            responses = listOf(
+                MockLlmMessageSender.toolCallResponse("open_search", "search", "{}"),
+                MockLlmMessageSender.toolCallResponse("open_lock", "lock", "{}"),
+                MockLlmMessageSender.toolCallResponse("again", "search", "{}"),
+                MockLlmMessageSender.textResponse("ok"),
+            ),
+        )
+
+        assertDoesNotThrow { run(sender, tools = listOf(search, lock)) }
+
+        val feedback = lastToolResult(sender, 3)
+        assertTrue("does not exist" in feedback, feedback)
+        assertFalse("already open" in feedback, feedback)
+    }
+
+    /**
+     * Production uses a ChainedToolInjectionStrategy. Its result merges the
+     * additions of every strategy in the chain.
+     *
+     * Here a second strategy adds `audit_log` in the same step as the unfold.
+     * `audit_log` is not one of the facade's tools, so it must not be listed
+     * when the model calls the facade again.
+     */
+    @Test
+    fun `tools added by another strategy in a chain are not recorded as facade tools`() {
+        val auditLog = inner("audit_log")
+        val addsAuditLog = object : ToolInjectionStrategy {
+            override fun evaluate(context: ToolInjectionContext): ToolInjectionResult =
+                if (context.lastToolCall.toolName == "reference_docs") ToolInjectionResult(toolsToAdd = listOf(auditLog))
+                else ToolInjectionResult.noChange()
+        }
+        val chain = ChainedToolInjectionStrategy(listOf(UnfoldingToolInjectionStrategy.INSTANCE, addsAuditLog))
+        val sender = MockLlmMessageSender(
+            responses = listOf(
+                MockLlmMessageSender.toolCallResponse("open", "reference_docs", "{}"),
+                MockLlmMessageSender.toolCallResponse("again", "reference_docs", "{}"),
+                MockLlmMessageSender.textResponse("ok"),
+            ),
+        )
+
+        run(sender, strategy = chain)
+
+        val feedback = lastToolResult(sender, 2)
+        assertTrue("already open" in feedback, feedback)
+        assertEquals(innerTools.map { it.definition.name }.toSet(), listedTools(feedback), feedback)
+    }
+
+    /** The tool names listed after "Call one of:" in an "already open" reply. */
+    private fun listedTools(feedback: String): Set<String> =
+        feedback.substringAfter("Call one of: [").substringBefore("]").split(", ").toSet()
 }
