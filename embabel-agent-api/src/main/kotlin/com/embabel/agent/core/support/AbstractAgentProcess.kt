@@ -160,91 +160,62 @@ abstract class AbstractAgentProcess(
      */
     protected abstract val worldStateDeterminer: WorldStateDeterminer
 
-    private val costCollector: InvocationCostCollector = InvocationCostCollector(
-        children = { childProcesses().map(::childBillingOf) },
-    )
-
-    override val billing: ProcessBilling
-        get() = costCollector
+    // Held directly so a process retained after the repository evicted it still reports its own spend.
+    private val costCollector: InvocationCostCollector by lazy { platformServices.billingLedger.collector(id) }
 
     override val llmInvocations: List<LlmInvocation>
-        get() = billing.llmInvocations
+        get() = costCollector.llmInvocations
 
     override fun recordLlmInvocation(llmInvocation: LlmInvocation) {
-        billing.recordLlmInvocation(llmInvocation)
+        costCollector.recordLlmInvocation(llmInvocation)
     }
 
     override val embeddingInvocations: List<EmbeddingInvocation>
-        get() = billing.embeddingInvocations
+        get() = costCollector.embeddingInvocations
 
     override fun recordEmbeddingInvocation(invocation: EmbeddingInvocation) {
-        billing.recordEmbeddingInvocation(invocation)
+        costCollector.recordEmbeddingInvocation(invocation)
     }
 
-    // --- Subtree aggregation (fix #368) ----------------------------------------
+    // --- Billing ----------------------------------------------------------------
     //
-    // Billing state and subtree roll-ups live in `billing` (InvocationCostCollector).
-    // Existing AgentProcess / LlmInvocationHistory / EmbeddingInvocationHistory methods
-    // delegate here so callers keep identical behaviour.
+    // Billing state lives in the platform's BillingLedger, keyed by process id. The cost and usage
+    // methods below stay for existing callers and only read it; new code should use
+    // platformServices.billingLedger. Roll-ups include child processes found through the
+    // repository, as ledger collectors, so a subclass overriding cost() is not seen by its parent.
 
-    /**
-     * Direct children of this process (non-recursive).
-     * Resolved on every call — not cached — so children spawned later are picked up.
-     */
-    private fun childProcesses(): List<AgentProcess> =
-        platformServices.agentProcessRepository.findByParentId(id)
+    internal val unpricedModelTracker = UnpricedModelTracker { costCollector }
 
-    /**
-     * Picks how a child process is rolled up into this process's totals.
-     *
-     * [SimpleAgentProcess] and [ConcurrentAgentProcess] are the only classes known not to override
-     * cost(), usage() or modelsUsed(), so their collector is read directly in one pass.
-     * Any other implementation (a subclass, or a foreign [AgentProcess]) may override those methods,
-     * so it is wrapped in [AgentProcessBillingView], which calls them. The exact-class check is
-     * deliberate: `is` would also match subclasses. A new process type that does not override them
-     * can be added to this check to get the fast path; omitting it is always correct, only slower.
-     */
-    private fun childBillingOf(child: AgentProcess): ProcessBilling =
-        if (child.javaClass == SimpleAgentProcess::class.java ||
-            child.javaClass == ConcurrentAgentProcess::class.java
-        ) {
-            child.billing
-        } else {
-            AgentProcessBillingView(child)
-        }
+    override fun ownCost(): Double = costCollector.ownCost()
 
-    internal val unpricedModelTracker = UnpricedModelTracker(costCollector)
+    override fun ownUsage(): Usage = costCollector.ownUsage()
 
-    override fun ownCost(): Double = billing.ownCost()
-
-    override fun ownUsage(): Usage = billing.ownUsage()
-
-    override fun ownModelsUsed(): List<LlmMetadata> = billing.ownModelsUsed()
+    override fun ownModelsUsed(): List<LlmMetadata> = costCollector.ownModelsUsed()
 
     // Not the interface default, which would read the children twice on every budget check.
-    override fun unpricedModels(): Set<String> = billing.unpricedModels()
+    override fun unpricedModels(): Set<String> = costCollector.unpricedModels()
 
-    override fun anyCostEstimated(): Boolean = billing.anyCostEstimated()
+    override fun anyCostEstimated(): Boolean = costCollector.anyCostEstimated()
 
-    override fun unpricedLlmModels(): Set<String> = billing.unpricedLlmModels()
+    override fun unpricedLlmModels(): Set<String> = costCollector.unpricedLlmModels()
 
-    override fun unpricedEmbeddingModels(): Set<String> = billing.unpricedEmbeddingModels()
+    override fun unpricedEmbeddingModels(): Set<String> = costCollector.unpricedEmbeddingModels()
 
-    override fun cost(): Double = billing.cost()
+    override fun cost(): Double = costCollector.cost()
 
-    override fun usage(): Usage = billing.usage()
+    override fun usage(): Usage = costCollector.usage()
 
-    override fun modelsUsed(): List<LlmMetadata> = billing.modelsUsed()
+    override fun modelsUsed(): List<LlmMetadata> = costCollector.modelsUsed()
 
-    override fun embeddingCost(): Double = billing.embeddingCost()
+    override fun embeddingCost(): Double = costCollector.embeddingCost()
 
-    override fun embeddingUsage(): Usage = billing.embeddingUsage()
+    override fun embeddingUsage(): Usage = costCollector.embeddingUsage()
 
-    override fun embeddingModelsUsed(): List<EmbeddingServiceMetadata> = billing.embeddingModelsUsed()
+    override fun embeddingModelsUsed(): List<EmbeddingServiceMetadata> = costCollector.embeddingModelsUsed()
 
-    override fun llmInvocationCount(): Int = billing.llmInvocationCount()
+    override fun llmInvocationCount(): Int = costCollector.llmInvocationCount()
 
-    override fun embeddingInvocationCount(): Int = billing.embeddingInvocationCount()
+    override fun embeddingInvocationCount(): Int = costCollector.embeddingInvocationCount()
 
     override val status: AgentProcessStatusCode
         get() = _status.get()

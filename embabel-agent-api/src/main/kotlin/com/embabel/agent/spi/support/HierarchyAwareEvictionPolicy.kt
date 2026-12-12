@@ -78,7 +78,7 @@ internal class HierarchyAwareEvictionPolicy(private val windowSize: Int) {
         findChildrenOf(processId, map).forEach { child ->
             evictHierarchy(child.id, map, accessOrder)
         }
-        map.remove(processId)
+        map.remove(processId)?.processContext?.platformServices?.billingLedger?.remove(processId)
         accessOrder.remove(processId)
     }
 

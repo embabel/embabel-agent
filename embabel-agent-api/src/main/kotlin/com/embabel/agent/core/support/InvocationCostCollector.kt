@@ -32,11 +32,11 @@ import javax.annotation.concurrent.ThreadSafe
  * Thread-safe [ProcessBilling] implementation owned by an [com.embabel.agent.core.AgentProcess].
  *
  * Maintains incremental own-process totals as invocations are recorded and rolls up
- * child processes resolved by [children] on demand.
+ * child collectors resolved by [children] on demand. Obtained from a [BillingLedger].
  */
 @ThreadSafe
 class InvocationCostCollector(
-    private val children: () -> List<ProcessBilling> = { emptyList() },
+    private val children: () -> List<InvocationCostCollector> = { emptyList() },
 ) : ProcessBilling {
 
     /** Every LLM invocation recorded on this process, in order; copy-on-write so readers never block recording. */
@@ -107,7 +107,7 @@ class InvocationCostCollector(
     override fun ownTotals(): BillingTotals = ownState.get().toBillingTotals()
 
     override fun totals(): BillingTotals =
-        walkSubtree(BillingTotals.ZERO, BillingTotals::plus, { it.toBillingTotals() }, ProcessBilling::totals)
+        walkSubtree(BillingTotals.ZERO, BillingTotals::plus, { it.toBillingTotals() })
 
     override fun ownCost(): Double = ownState.get().llmCost
 
@@ -117,21 +117,20 @@ class InvocationCostCollector(
         ownState.get().llmModelsByName.values.sortedBy { it.name }
 
     override fun cost(): Double =
-        walkSubtree(0.0, Double::plus, { it.llmCost }, ProcessBilling::cost)
+        walkSubtree(0.0, Double::plus, { it.llmCost })
 
     override fun usage(): Usage =
-        walkSubtree(Usage(0, 0, null), Usage::plus, { it.llmUsage }, ProcessBilling::usage)
+        walkSubtree(Usage(0, 0, null), Usage::plus, { it.llmUsage })
 
     override fun modelsUsed(): List<LlmMetadata> =
         walkSubtree(
             emptyMap(),
             ::mergeFirst,
             { it.llmModelsByName },
-            { firstByName(it.modelsUsed(), LlmMetadata::name) },
         ).values.sortedBy { it.name }
 
     override fun embeddingCost(): Double =
-        walkSubtree(0.0, Double::plus, { it.embeddingCost }, ProcessBilling::embeddingCost)
+        walkSubtree(0.0, Double::plus, { it.embeddingCost })
 
     override fun embeddingUsage(): Usage =
         Usage(
@@ -139,7 +138,6 @@ class InvocationCostCollector(
                 0,
                 Int::plus,
                 { it.embeddingPromptTokens },
-                { it.embeddingUsage().promptTokens ?: 0 },
             ),
             null,
             null,
@@ -150,33 +148,30 @@ class InvocationCostCollector(
             emptyMap(),
             ::mergeFirst,
             { it.embeddingModelsByName },
-            { firstByName(it.embeddingModelsUsed(), EmbeddingServiceMetadata::name) },
         ).values.sortedBy { it.name }
 
     override fun llmInvocationCount(): Int =
-        walkSubtree(0, Int::plus, { it.llmInvocationCount }, ProcessBilling::llmInvocationCount)
+        walkSubtree(0, Int::plus, { it.llmInvocationCount })
 
     override fun embeddingInvocationCount(): Int =
-        walkSubtree(0, Int::plus, { it.embeddingInvocationCount }, ProcessBilling::embeddingInvocationCount)
+        walkSubtree(0, Int::plus, { it.embeddingInvocationCount })
 
     override fun anyCostEstimated(): Boolean =
         walkSubtree(
             false,
             Boolean::or,
             { it.costEstimated },
-            ProcessBilling::anyCostEstimated,
             shortCircuit = { it },
         )
 
     override fun unpricedLlmModels(): Set<String> =
-        walkSubtree(emptySet(), Set<String>::plus, { it.unpricedLlmModels }, ProcessBilling::unpricedLlmModels)
+        walkSubtree(emptySet(), Set<String>::plus, { it.unpricedLlmModels })
 
     override fun unpricedEmbeddingModels(): Set<String> =
         walkSubtree(
             emptySet(),
             Set<String>::plus,
             { it.unpricedEmbeddingModels },
-            ProcessBilling::unpricedEmbeddingModels,
         )
 
     override fun unpricedModels(): Set<String> =
@@ -184,7 +179,6 @@ class InvocationCostCollector(
             emptySet(),
             Set<String>::plus,
             { it.unpricedLlmModels + it.unpricedEmbeddingModels },
-            ProcessBilling::unpricedModels,
         )
 
     override val warnedModels: Set<String>
@@ -266,54 +260,32 @@ class InvocationCostCollector(
 
     /**
      * Folds [own] over this collector and every descendant reachable through [children].
-     * Child collectors are walked directly; other [ProcessBilling] implementations are asked via [foreign].
      * [shortCircuit] stops the walk early once the accumulated value cannot change.
      */
     private fun <T> walkSubtree(
         identity: T,
         combine: (T, T) -> T,
         own: (OwnState) -> T,
-        foreign: (ProcessBilling) -> T,
         shortCircuit: (T) -> Boolean = { false },
-    ): T = walkSubtree(activePath.get() ?: emptySet(), identity, combine, own, foreign, shortCircuit)
+    ): T = walkSubtree(emptySet(), identity, combine, own, shortCircuit)
 
-    /** [path] holds the collectors currently being walked on this thread; revisiting one means a cycle. */
+    /** [path] holds the collectors being walked above this one; revisiting one means a parent cycle. */
     private fun <T> walkSubtree(
-        path: Set<ProcessBilling>,
+        path: Set<InvocationCostCollector>,
         identity: T,
         combine: (T, T) -> T,
         own: (OwnState) -> T,
-        foreign: (ProcessBilling) -> T,
-        shortCircuit: (T) -> Boolean = { false },
+        shortCircuit: (T) -> Boolean,
     ): T {
         if (this in path) return identity
         val here = path + this
         var acc = own(ownState.get())
         if (shortCircuit(acc)) return acc
         for (child in children()) {
-            val childValue = when (child) {
-                is InvocationCostCollector ->
-                    child.walkSubtree(here, identity, combine, own, foreign, shortCircuit)
-                else -> if (child in here) identity else callForeign(here + child, child, foreign)
-            }
-            acc = combine(acc, childValue)
+            acc = combine(acc, child.walkSubtree(here, identity, combine, own, shortCircuit))
             if (shortCircuit(acc)) return acc
         }
         return acc
-    }
-
-    private fun <T> callForeign(
-        path: Set<ProcessBilling>,
-        child: ProcessBilling,
-        foreign: (ProcessBilling) -> T,
-    ): T {
-        val previous = activePath.get()
-        activePath.set(path)
-        try {
-            return foreign(child)
-        } finally {
-            if (previous == null) activePath.remove() else activePath.set(previous)
-        }
     }
 
     /** Union of two name-keyed maps; the first map wins on a duplicate name. */
@@ -329,23 +301,7 @@ class InvocationCostCollector(
         }
     }
 
-    /** Indexes [items] by [nameOf], keeping the first of any duplicates. */
-    private fun <V> firstByName(
-        items: List<V>,
-        nameOf: (V) -> String,
-    ): Map<String, V> {
-        if (items.isEmpty()) return emptyMap()
-        return LinkedHashMap<String, V>(items.size).apply {
-            items.forEach { item -> putIfAbsent(nameOf(item), item) }
-        }
-    }
-
     private companion object {
-        // Immutable snapshot of the collectors being walked on this thread. A foreign ProcessBilling
-        // (AgentProcessBillingView) re-enters its own collector from outside the walk; this carries the
-        // path across that call so a parent cycle through a custom subclass still terminates.
-        val activePath: ThreadLocal<Set<ProcessBilling>?> = ThreadLocal()
-
         fun immutableCopy(models: Set<String>): Set<String> =
             if (models.isEmpty()) emptySet() else Collections.unmodifiableSet(LinkedHashSet(models))
 
