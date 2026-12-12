@@ -27,8 +27,8 @@ import com.embabel.agent.api.tool.agentic.DomainToolFactory
 import com.embabel.agent.api.tool.agentic.DomainToolPredicate
 import com.embabel.agent.api.tool.agentic.DomainToolSource
 import com.embabel.agent.api.tool.agentic.DomainToolTracker
-import com.embabel.agent.api.tool.agentic.requirePositiveMaxIterations
 import com.embabel.agent.api.tool.agentic.withMaxToolIterationsIfSet
+import com.embabel.agent.api.tool.config.requirePositiveIterationCap
 import com.embabel.agent.spi.config.spring.executingOperationContextFor
 import com.embabel.agent.spi.loop.ToolChainingInjectionStrategy
 import com.embabel.common.ai.model.LlmOptions
@@ -81,7 +81,7 @@ data class SimpleAgenticTool(
 ) : AgenticTool<SimpleAgenticTool> {
 
     init {
-        requirePositiveMaxIterations(maxIterations)
+        requirePositiveIterationCap(maxIterations, "maxIterations")
     }
 
     /**

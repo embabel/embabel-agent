@@ -64,9 +64,7 @@ data class ToolLoopConfiguration(
 ) {
 
     init {
-        require(maxIterations > 0) {
-            "embabel.agent.platform.toolloop.max-iterations must be positive, was $maxIterations"
-        }
+        requirePositiveIterationCap(maxIterations, "embabel.agent.platform.toolloop.max-iterations")
     }
 
     companion object {
@@ -201,4 +199,12 @@ data class ToolLoopConfiguration(
                 "either call a tool to gather what you still need, or write the answer using the information you already have. " +
                 "Do not stay silent.",
     )
+}
+
+/**
+ * Reject an iteration cap of zero or less when one is set: such a loop would stop before any model call.
+ * Every place that accepts a cap checks it here, so they all report it the same way.
+ */
+internal fun requirePositiveIterationCap(cap: Int?, name: String) {
+    require(cap == null || cap > 0) { "$name must be positive, was $cap" }
 }

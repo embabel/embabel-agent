@@ -30,6 +30,7 @@ import com.embabel.agent.api.tool.agentic.simple.DomainAwareSink
 import com.embabel.agent.api.tool.callback.ToolCallInspector
 import com.embabel.agent.api.tool.callback.ToolLoopInspector
 import com.embabel.agent.api.tool.callback.ToolLoopTransformer
+import com.embabel.agent.api.tool.config.requirePositiveIterationCap
 import com.embabel.agent.api.validation.guardrails.GuardRail
 import com.embabel.agent.core.ToolGroup
 import com.embabel.agent.core.ToolGroupRequirement
@@ -158,7 +159,7 @@ internal data class OperationContextDelegate(
         copy(toolNotFoundPolicy = policy)
 
     override fun withMaxToolIterations(maxToolIterations: Int): PromptExecutionDelegate {
-        require(maxToolIterations > 0) { "maxToolIterations must be positive, was $maxToolIterations" }
+        requirePositiveIterationCap(maxToolIterations, "maxToolIterations")
         return copy(maxToolIterations = maxToolIterations)
     }
 

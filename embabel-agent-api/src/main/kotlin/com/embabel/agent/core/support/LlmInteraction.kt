@@ -22,6 +22,7 @@ import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.callback.ToolCallInspector
 import com.embabel.agent.api.tool.callback.ToolLoopInspector
 import com.embabel.agent.api.tool.callback.ToolLoopTransformer
+import com.embabel.agent.api.tool.config.requirePositiveIterationCap
 import com.embabel.agent.core.ToolConsumer
 import com.embabel.agent.core.ToolGroupConsumer
 import com.embabel.agent.core.ToolGroupRequirement
@@ -137,9 +138,7 @@ data class LlmInteraction(
 ) : LlmCall {
 
     init {
-        require(maxToolIterations == null || maxToolIterations > 0) {
-            "maxToolIterations must be positive, was $maxToolIterations"
-        }
+        requirePositiveIterationCap(maxToolIterations, "maxToolIterations")
     }
 
     override val name: String = id.value

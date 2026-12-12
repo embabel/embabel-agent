@@ -27,6 +27,7 @@ import com.embabel.agent.api.tool.agentic.DomainToolSource
 import com.embabel.agent.api.tool.callback.ToolCallInspector
 import com.embabel.agent.api.tool.callback.ToolLoopInspector
 import com.embabel.agent.api.tool.callback.ToolLoopTransformer
+import com.embabel.agent.api.tool.config.requirePositiveIterationCap
 import com.embabel.agent.api.validation.guardrails.GuardRail
 import com.embabel.agent.core.ToolGroup
 import com.embabel.agent.core.ToolGroupRequirement
@@ -464,7 +465,7 @@ data class FakePromptRunner(
     override fun withMaxToolIterations(maxToolIterations: Int): PromptRunner = withCap(maxToolIterations)
 
     private fun withCap(maxToolIterations: Int): FakePromptRunner {
-        require(maxToolIterations > 0) { "maxToolIterations must be positive, was $maxToolIterations" }
+        requirePositiveIterationCap(maxToolIterations, "maxToolIterations")
         return copy(maxToolIterations = maxToolIterations)
     }
 

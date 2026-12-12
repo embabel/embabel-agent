@@ -17,6 +17,7 @@ package com.embabel.agent.api.tool.agentic
 
 import com.embabel.agent.api.common.PromptRunner
 import com.embabel.agent.api.tool.Tool
+import com.embabel.agent.api.tool.config.requirePositiveIterationCap
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.spi.config.spring.executingOperationContextFor
 import com.embabel.common.ai.model.LlmOptions
@@ -33,7 +34,7 @@ data class AgenticExecutionConfig(
     val maxIterations: Int? = null,
 ) {
     init {
-        requirePositiveMaxIterations(maxIterations)
+        requirePositiveIterationCap(maxIterations, "maxIterations")
     }
 }
 
@@ -117,12 +118,3 @@ class ArtifactCollector {
  */
 internal fun PromptRunner.withMaxToolIterationsIfSet(maxIterations: Int?): PromptRunner =
     if (maxIterations == null) this else withMaxToolIterations(maxIterations)
-
-/**
- * Reject a cap of zero or less when it is set: such a loop would stop before any model call.
- */
-internal fun requirePositiveMaxIterations(maxIterations: Int?) {
-    require(maxIterations == null || maxIterations > 0) {
-        "maxIterations must be positive, was $maxIterations"
-    }
-}
