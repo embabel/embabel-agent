@@ -41,7 +41,6 @@ class ActionValidationExceptionTest {
                 ),
             )
         ),
-        consecutiveFailures = 2,
     )
 
     @Test

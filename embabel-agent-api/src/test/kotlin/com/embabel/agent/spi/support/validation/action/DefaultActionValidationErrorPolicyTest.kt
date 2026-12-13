@@ -24,7 +24,6 @@ import com.embabel.common.core.validation.ValidationResult
 import com.embabel.common.core.validation.ValidationSeverity
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import kotlin.test.assertEquals
@@ -41,12 +40,10 @@ class DefaultActionValidationErrorPolicyTest {
     private fun failure(
         phase: ActionValidationPhase,
         vararg results: ValidationResult,
-        consecutiveFailures: Int = 1,
     ) = ActionValidationFailure(
         actionName = "action",
         phase = phase,
         results = results.toList(),
-        consecutiveFailures = consecutiveFailures,
     )
 
     @Nested
@@ -99,73 +96,6 @@ class DefaultActionValidationErrorPolicyTest {
                 )
             )
             assertEquals(ActionValidationOutcome.TerminateAgent, outcome)
-        }
-    }
-
-    @Nested
-    inner class RepeatedFailures {
-
-        @Test
-        fun `second consecutive ERROR fails instead of replanning`() {
-            val outcome = policy.onValidationFailure(
-                failure(ActionValidationPhase.INPUT, result(ValidationSeverity.ERROR), consecutiveFailures = 2)
-            )
-            assertEquals(ActionValidationOutcome.Fail, outcome)
-        }
-
-        @Test
-        fun `maxReplans is configurable`() {
-            val lenient = DefaultActionValidationErrorPolicy(maxReplans = 3)
-            val error = result(ValidationSeverity.ERROR)
-            assertEquals(
-                ActionValidationOutcome.Replan(),
-                lenient.onValidationFailure(failure(ActionValidationPhase.OUTPUT, error, consecutiveFailures = 3)),
-            )
-            assertEquals(
-                ActionValidationOutcome.Fail,
-                lenient.onValidationFailure(failure(ActionValidationPhase.OUTPUT, error, consecutiveFailures = 4)),
-            )
-        }
-
-        @Test
-        fun `maxReplans of zero fails on the first ERROR`() {
-            val strict = DefaultActionValidationErrorPolicy(maxReplans = 0)
-            assertEquals(
-                ActionValidationOutcome.Fail,
-                strict.onValidationFailure(failure(ActionValidationPhase.INPUT, result(ValidationSeverity.ERROR))),
-            )
-        }
-
-        @Test
-        fun `repeated CRITICAL still terminates`() {
-            val outcome = policy.onValidationFailure(
-                failure(ActionValidationPhase.INPUT, result(ValidationSeverity.CRITICAL), consecutiveFailures = 5)
-            )
-            assertEquals(ActionValidationOutcome.TerminateAgent, outcome)
-        }
-
-        @Test
-        fun `repeated WARNING still continues`() {
-            val outcome = policy.onValidationFailure(
-                failure(ActionValidationPhase.INPUT, result(ValidationSeverity.WARNING), consecutiveFailures = 5)
-            )
-            assertEquals(ActionValidationOutcome.Continue, outcome)
-        }
-    }
-
-    @Nested
-    inner class Arguments {
-
-        @Test
-        fun `negative maxReplans is rejected`() {
-            assertThrows<IllegalArgumentException> { DefaultActionValidationErrorPolicy(maxReplans = -1) }
-        }
-
-        @Test
-        fun `consecutiveFailures below one is rejected`() {
-            assertThrows<IllegalArgumentException> {
-                failure(ActionValidationPhase.INPUT, result(ValidationSeverity.ERROR), consecutiveFailures = 0)
-            }
         }
     }
 

@@ -30,27 +30,16 @@ import com.embabel.common.core.validation.ValidationSeverity
  * | ERROR                   | [ActionValidationOutcome.Replan], output not published |
  * | CRITICAL                | [ActionValidationOutcome.TerminateAgent]      |
  *
- * An ERROR that repeats more than [maxReplans] times in a row for the same action
- * and phase becomes [ActionValidationOutcome.Fail]. Without this cap, an action that
- * is the only way to reach the goal would be replanned forever.
- *
- * @param maxReplans how many consecutive ERROR failures replan before failing
+ * The policy keeps no state. An action that keeps failing validation is replanned
+ * until the process's [com.embabel.agent.core.EarlyTerminationPolicy] stops it. To fail
+ * sooner, provide a policy that returns [ActionValidationOutcome.Fail] for ERROR.
  */
-class DefaultActionValidationErrorPolicy @JvmOverloads constructor(
-    private val maxReplans: Int = DEFAULT_MAX_REPLANS,
-) : ActionValidationErrorPolicy {
-
-    init {
-        require(maxReplans >= 0) { "maxReplans must not be negative" }
-    }
+class DefaultActionValidationErrorPolicy : ActionValidationErrorPolicy {
 
     override fun onValidationFailure(failure: ActionValidationFailure): ActionValidationOutcome =
         when (highestSeverity(failure)) {
             null, ValidationSeverity.INFO, ValidationSeverity.WARNING -> ActionValidationOutcome.Continue
-            ValidationSeverity.ERROR ->
-                if (failure.consecutiveFailures > maxReplans) ActionValidationOutcome.Fail
-                else ActionValidationOutcome.Replan(publishOutput = false)
-
+            ValidationSeverity.ERROR -> ActionValidationOutcome.Replan(publishOutput = false)
             ValidationSeverity.CRITICAL -> ActionValidationOutcome.TerminateAgent
         }
 
@@ -59,9 +48,7 @@ class DefaultActionValidationErrorPolicy @JvmOverloads constructor(
             .mapNotNull { it.getHighestSeverity() }
             .maxByOrNull { SEVERITY_RANK.getValue(it) }
 
-    companion object {
-
-        const val DEFAULT_MAX_REPLANS = 1
+    private companion object {
 
         private val SEVERITY_RANK = mapOf(
             ValidationSeverity.INFO to 1,

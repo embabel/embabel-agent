@@ -31,20 +31,12 @@ enum class ActionValidationPhase {
  * @param actionName name of the action whose inputs or output failed validation
  * @param phase whether the inputs or the output failed
  * @param results results of all validators that ran in this phase
- * @param consecutiveFailures how many times in a row this action has failed
- * validation in this phase, including this failure (1 for the first failure)
  */
 data class ActionValidationFailure(
     val actionName: String,
     val phase: ActionValidationPhase,
     val results: List<ValidationResult>,
-    val consecutiveFailures: Int,
-) {
-
-    init {
-        require(consecutiveFailures >= 1) { "consecutiveFailures must be at least 1" }
-    }
-}
+)
 
 /**
  * What the agent process does after an action fails validation.
