@@ -20,6 +20,7 @@ package com.embabel.agent.spi.support
 import com.embabel.agent.api.common.InteractionId
 import com.embabel.agent.api.event.observation.InternalObservabilityApi
 import com.embabel.agent.api.tool.Tool
+import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.agentic.DomainBoundTool
 import com.embabel.agent.api.tool.agentic.DomainToolTracker
 import com.embabel.agent.api.tool.config.ToolLoopConfiguration
@@ -47,6 +48,7 @@ import io.mockk.every
 import io.mockk.mockk
 import jakarta.validation.constraints.NotBlank
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
@@ -60,9 +62,11 @@ import tools.jackson.module.kotlin.jacksonObjectMapper
 import tools.jackson.module.kotlin.readValue
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class CompletedToolCallsTest {
 
@@ -306,6 +310,119 @@ class CompletedToolCallsTest {
             assertEquals(1, runs.get())
             assertEquals(1, eventsLogged.size)
         }
+
+        @Test
+        fun `retry waits no longer than the LLM timeout for a hung tool`() {
+            val release = CountDownLatch(1)
+            val runs = AtomicInteger()
+            val hungEmail = TestTool("send_email", "Sends an email") {
+                runs.incrementAndGet()
+                release.await()
+                Tool.Result.text("""{"sent": true}""")
+            }
+            val sender = scriptedSender(
+                { toolCalls("send_email", "log_event") },
+                { throw TransientAiException("503 from provider") },
+                { toolCalls("send_email", "log_event") },
+                { text("done") },
+            )
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val call = executor.submit<String> {
+                    createObject(
+                        sender, String::class.java, listOf(hungEmail, logEvent),
+                        parallel = true, perToolTimeout = Duration.ofMillis(50),
+                        llmTimeout = Duration.ofSeconds(1),
+                    )
+                }
+                // Without a bound the retry would wait for the hung tool forever
+                assertEquals("done", call.get(10, TimeUnit.SECONDS))
+                // The hung call was still running, so the retry ran it again
+                assertEquals(2, runs.get())
+            } finally {
+                release.countDown()
+                executor.shutdownNow()
+            }
+        }
+    }
+
+    @Nested
+    inner class InterruptedWait {
+
+        @Test
+        fun `interrupt while waiting ends the call without another attempt`() {
+            val release = CountDownLatch(1)
+            val hungEmail = TestTool("send_email", "Sends an email") {
+                release.await()
+                Tool.Result.text("""{"sent": true}""")
+            }
+            val modelCalls = AtomicInteger()
+            val failedOnce = CountDownLatch(1)
+            val sender = LlmMessageSender { _, _ ->
+                when (modelCalls.incrementAndGet()) {
+                    1 -> toolCalls("send_email", "log_event")
+                    2 -> {
+                        failedOnce.countDown()
+                        throw TransientAiException("503 from provider")
+                    }
+                    else -> text("done")
+                }
+            }
+            val executor = Executors.newSingleThreadExecutor()
+            try {
+                val caller = AtomicReference<Thread>()
+                val call = executor.submit<Pair<Throwable?, Boolean>> {
+                    caller.set(Thread.currentThread())
+                    val thrown = runCatching {
+                        createObject(
+                            sender, String::class.java, listOf(hungEmail, logEvent),
+                            parallel = true, perToolTimeout = Duration.ofMillis(50),
+                            llmTimeout = Duration.ofSeconds(30),
+                        )
+                    }.exceptionOrNull()
+                    thrown to Thread.interrupted()
+                }
+                assertTrue(failedOnce.await(10, TimeUnit.SECONDS))
+                // Give the retry time to reach the wait for the hung tool
+                Thread.sleep(300)
+                caller.get().interrupt()
+                val (thrown, interrupted) = call.get(10, TimeUnit.SECONDS)
+                assertInstanceOf(IllegalStateException::class.java, thrown, "the wait's exception, not a retry's")
+                assertEquals(2, modelCalls.get(), "no attempt after the interrupt")
+                assertTrue(interrupted, "the interrupt flag is restored")
+            } finally {
+                release.countDown()
+                executor.shutdownNow()
+            }
+        }
+
+        @Test
+        fun `interrupted wait throws and keeps the interrupt flag`() {
+            val completedToolCalls = CompletedToolCalls()
+            val started = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val hung = completedToolCalls.guard(TestTool("send_email", "Sends an email") {
+                started.countDown()
+                release.await()
+                Tool.Result.text("""{"sent": true}""")
+            })
+            val executor = Executors.newFixedThreadPool(2)
+            try {
+                executor.submit { hung.call("{}", ToolCallContext.EMPTY) }
+                assertTrue(started.await(10, TimeUnit.SECONDS))
+                val outcome = executor.submit<Pair<Throwable?, Boolean>> {
+                    Thread.currentThread().interrupt()
+                    val thrown = runCatching { completedToolCalls.startAttempt(Duration.ofSeconds(30)) }.exceptionOrNull()
+                    thrown to Thread.interrupted()
+                }.get(10, TimeUnit.SECONDS)
+                val (thrown, interrupted) = outcome
+                assertInstanceOf(IllegalStateException::class.java, thrown)
+                assertTrue(interrupted, "the interrupt flag is restored")
+            } finally {
+                release.countDown()
+                executor.shutdownNow()
+            }
+        }
     }
 
     @Nested
@@ -360,16 +477,15 @@ class CompletedToolCallsTest {
             val messages = listOf(UserMessage("Email the customer once"))
             val interaction = interaction(listOf(sendEmail))
             val agentProcess = agentProcess()
-            runCatching {
-                when (method) {
-                    CreateMethod.IF_POSSIBLE -> operations.createObjectIfPossible(
-                        messages, interaction, String::class.java, agentProcess, null,
-                    )
-                    CreateMethod.WITH_THINKING -> operations.createObjectWithThinking(
-                        messages, interaction, String::class.java, agentProcess, null,
-                    )
-                }
+            val output = when (method) {
+                CreateMethod.IF_POSSIBLE -> operations.createObjectIfPossible(
+                    messages, interaction, String::class.java, agentProcess, null,
+                ).getOrThrow()
+                CreateMethod.WITH_THINKING -> operations.createObjectWithThinking(
+                    messages, interaction, String::class.java, agentProcess, null,
+                ).result
             }
+            assertEquals("done", output)
             assertTrue(retried, "the model call was retried")
             assertEquals(1, emailsSent.size)
         }
@@ -428,18 +544,19 @@ class CompletedToolCallsTest {
         tools: List<Tool> = listOf(sendEmail),
         parallel: Boolean = false,
         perToolTimeout: Duration = Duration.ofSeconds(30),
+        llmTimeout: Duration? = null,
     ): O = operations(sender, outputClass, parallel, perToolTimeout).createObject(
         messages = listOf(UserMessage("Email the customer once")),
-        interaction = interaction(tools),
+        interaction = interaction(tools, llmTimeout),
         outputClass = outputClass,
         agentProcess = agentProcess(),
         action = null,
     )
 
-    private fun interaction(tools: List<Tool>) = LlmInteraction(
+    private fun interaction(tools: List<Tool>, llmTimeout: Duration? = null) = LlmInteraction(
         id = InteractionId("completed-tool-calls"),
         tools = tools,
-        llm = LlmOptions(),
+        llm = LlmOptions(timeout = llmTimeout),
     )
 
     private fun operations(

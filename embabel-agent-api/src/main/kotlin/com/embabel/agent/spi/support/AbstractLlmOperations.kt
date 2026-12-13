@@ -205,7 +205,7 @@ abstract class AbstractLlmOperations(
                             )
                         )
                     }
-                    completedToolCalls.startAttempt()
+                    completedToolCalls.startAttempt(Duration.ofMillis(getTimeoutMillis(interaction.llm)))
                     made++
                     val attemptStarted = Instant.now()
                     try {

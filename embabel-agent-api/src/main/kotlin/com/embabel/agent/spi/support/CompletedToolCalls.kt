@@ -21,7 +21,7 @@ import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.agentic.DomainBoundTool
 import com.embabel.agent.api.tool.hitl.ToolArgumentsCanonicalizer
 import org.slf4j.LoggerFactory
-import java.util.concurrent.TimeUnit
+import java.time.Duration
 import java.util.concurrent.locks.ReentrantLock
 import javax.annotation.concurrent.GuardedBy
 import javax.annotation.concurrent.ThreadSafe
@@ -44,9 +44,11 @@ import kotlin.concurrent.withLock
  * Guards the undecorated tool, so it sees exceptions before they are turned into text,
  * on whichever thread the tool runs.
  *
- * A new attempt waits until every tool call of the previous attempt has returned. A parallel
- * tool loop reports a tool that exceeds its timeout to the model, but the tool keeps running on
- * its worker; waiting means its result is known before the retry decides what to run again.
+ * A new attempt waits for the tool calls of the previous attempt to return, for at most the
+ * LLM call's timeout. A parallel tool loop reports a tool that exceeds its timeout to the model,
+ * but the tool keeps running on its worker; waiting means its result is known before the retry
+ * decides what to run again. If a call is still running when the wait ends, the retry goes
+ * ahead and may run that call a second time.
  */
 @ThreadSafe
 internal class CompletedToolCalls {
@@ -67,21 +69,38 @@ internal class CompletedToolCalls {
     private var runningCalls = 0
 
     /**
-     * Waits for the tool calls of the previous attempt to return, then makes their
-     * results available to this attempt.
+     * Waits up to [maxWait] for the tool calls of the previous attempt to return, then makes
+     * their results available to this attempt.
+     *
+     * @throws IllegalStateException if the thread is interrupted while waiting. The interrupt
+     * flag is restored, and the exception is not retried.
      */
-    fun startAttempt() = lock.withLock {
-        awaitRunningCalls()
+    fun startAttempt(maxWait: Duration) = lock.withLock {
+        awaitRunningCalls(maxWait)
         reusable = executed
             .groupBy({ it.first }, { it.second })
             .mapValuesTo(mutableMapOf()) { ArrayDeque(it.value) }
     }
 
     @GuardedBy("lock")
-    private fun awaitRunningCalls() {
+    private fun awaitRunningCalls(maxWait: Duration) {
+        if (runningCalls == 0) return
+        logger.info("Waiting up to {} ms for {} tool call(s) from the previous attempt to finish", maxWait.toMillis(), runningCalls)
+        var remaining = maxWait.toNanos()
         while (runningCalls > 0) {
-            if (!noCallsRunning.await(WAIT_LOG_INTERVAL_SECONDS, TimeUnit.SECONDS)) {
-                logger.info("Waiting for {} tool call(s) from the previous attempt to finish before retrying", runningCalls)
+            if (remaining <= 0) {
+                logger.warn(
+                    "{} tool call(s) from the previous attempt still running after {} ms; retrying without them",
+                    runningCalls,
+                    maxWait.toMillis(),
+                )
+                return
+            }
+            try {
+                remaining = noCallsRunning.awaitNanos(remaining)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IllegalStateException("Interrupted while waiting for tool calls of the previous attempt", e)
             }
         }
     }
@@ -125,9 +144,4 @@ internal class CompletedToolCalls {
     }
 
     private data class CallKey(val toolName: String, val arguments: String)
-
-    private companion object {
-
-        const val WAIT_LOG_INTERVAL_SECONDS = 10L
-    }
 }
