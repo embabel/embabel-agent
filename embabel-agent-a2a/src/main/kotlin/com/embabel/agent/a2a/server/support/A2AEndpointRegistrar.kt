@@ -17,6 +17,7 @@ package com.embabel.agent.a2a.server.support
 
 import com.embabel.agent.a2a.server.AgentCardHandler
 import com.fasterxml.jackson.core.JsonProcessingException
+import com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.NullNode
 import com.fasterxml.jackson.databind.node.ObjectNode
@@ -201,7 +202,7 @@ private class AgentCardHandlerWebFacade(
 
     private fun readTree(body: String): ObjectNode {
         val request = try {
-            Utils.OBJECT_MAPPER.readTree(body)
+            Utils.OBJECT_MAPPER.reader().with(USE_BIG_DECIMAL_FOR_FLOATS).readTree(body)
         } catch (e: JsonProcessingException) {
             throw JSONParseError(e.originalMessage)
         }
