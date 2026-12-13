@@ -51,9 +51,12 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.ai.retry.TransientAiException
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import tools.jackson.module.kotlin.readValue
+import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -258,13 +261,37 @@ class CompletedToolCallsTest {
             assertEquals(1, emailsSent.size)
             assertEquals(1, eventsLogged.size)
         }
+
+        @Test
+        fun `retry waits for a timed-out parallel tool and does not run it again`() {
+            val runs = AtomicInteger()
+            val slowEmail = TestTool("send_email", "Sends an email") {
+                runs.incrementAndGet()
+                Thread.sleep(500)
+                Tool.Result.text("""{"sent": true}""")
+            }
+            // Two calls, so the parallel loop runs them on workers with the per-tool timeout.
+            val sender = scriptedSender(
+                { toolCalls("send_email", "log_event") },
+                { throw TransientAiException("503 from provider") },
+                { toolCalls("send_email", "log_event") },
+                { text("done") },
+            )
+            createObject(
+                sender, String::class.java, listOf(slowEmail, logEvent),
+                parallel = true, perToolTimeout = Duration.ofMillis(50),
+            )
+            assertEquals(1, runs.get())
+            assertEquals(1, eventsLogged.size)
+        }
     }
 
     @Nested
     inner class ConcurrentCalls {
 
-        @Test
-        fun `concurrent calls sharing a tool keep their own results`() {
+        @ParameterizedTest(name = "parallel tool loop: {0}")
+        @ValueSource(booleans = [false, true])
+        fun `concurrent calls sharing a tool keep their own results`(parallel: Boolean) {
             val sent = ConcurrentHashMap<String, AtomicInteger>()
             val sharedEmail = TestTool("send_email", "Sends an email") { args ->
                 sent.computeIfAbsent(args) { AtomicInteger() }.incrementAndGet()
@@ -281,7 +308,7 @@ class CompletedToolCallsTest {
                             { toolCall("call_2", to) },
                             { text("done") },
                         )
-                        createObject(sender, String::class.java, listOf(sharedEmail))
+                        createObject(sender, String::class.java, listOf(sharedEmail), parallel = parallel)
                     }
                 }
                 calls.forEach { it.get(30, TimeUnit.SECONDS) }
@@ -339,6 +366,7 @@ class CompletedToolCallsTest {
         outputClass: Class<O>,
         tools: List<Tool> = listOf(sendEmail),
         parallel: Boolean = false,
+        perToolTimeout: Duration = Duration.ofSeconds(30),
     ): O {
         val modelProvider = mockk<ModelProvider>()
         every { modelProvider.getLlm(any()) } returns
@@ -349,7 +377,7 @@ class CompletedToolCallsTest {
             objectMapper = objectMapper,
             messageSender = sender,
             outputConverter = if (outputClass == Reply::class.java) replyConverter() else null,
-            toolLoopFactory = toolLoopFactory(parallel),
+            toolLoopFactory = toolLoopFactory(parallel, perToolTimeout),
         )
         return operations.createObject(
             messages = listOf(UserMessage("Email the customer once")),
@@ -364,9 +392,10 @@ class CompletedToolCallsTest {
         )
     }
 
-    private fun toolLoopFactory(parallel: Boolean): ToolLoopFactory = ToolLoopFactory.create(
+    private fun toolLoopFactory(parallel: Boolean, perToolTimeout: Duration): ToolLoopFactory = ToolLoopFactory.create(
         ToolLoopConfiguration(
             type = if (parallel) ToolLoopConfiguration.ToolLoopType.PARALLEL else ToolLoopConfiguration.ToolLoopType.DEFAULT,
+            parallel = ToolLoopConfiguration.ParallelModeProperties(perToolTimeout = perToolTimeout),
         ),
         ExecutorAsyncer(Executors.newCachedThreadPool()),
         AutoCorrectionPolicy(),

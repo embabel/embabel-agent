@@ -21,6 +21,11 @@ import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.agentic.DomainBoundTool
 import org.slf4j.LoggerFactory
 import tools.jackson.module.kotlin.jacksonObjectMapper
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import javax.annotation.concurrent.GuardedBy
+import javax.annotation.concurrent.ThreadSafe
+import kotlin.concurrent.withLock
 
 /**
  * Remembers the tool calls made during one logical LLM call, so a retry of that call
@@ -38,30 +43,62 @@ import tools.jackson.module.kotlin.jacksonObjectMapper
  *
  * Guards the undecorated tool, so it sees exceptions before they are turned into text,
  * on whichever thread the tool runs.
+ *
+ * A new attempt waits until every tool call of the previous attempt has returned. A parallel
+ * tool loop reports a tool that exceeds its timeout to the model, but the tool keeps running on
+ * its worker; waiting means its result is known before the retry decides what to run again.
  */
+@ThreadSafe
 internal class CompletedToolCalls {
 
     private val logger = LoggerFactory.getLogger(CompletedToolCalls::class.java)
 
+    private val lock = ReentrantLock()
+
+    private val noCallsRunning = lock.newCondition()
+
+    @GuardedBy("lock")
     private val executed = mutableListOf<Pair<CallKey, Tool.Result>>()
 
+    @GuardedBy("lock")
     private var reusable = mutableMapOf<CallKey, ArrayDeque<Tool.Result>>()
 
-    @Synchronized
-    fun startAttempt() {
+    @GuardedBy("lock")
+    private var runningCalls = 0
+
+    /**
+     * Waits for the tool calls of the previous attempt to return, then makes their
+     * results available to this attempt.
+     */
+    fun startAttempt() = lock.withLock {
+        awaitRunningCalls()
         reusable = executed
             .groupBy({ it.first }, { it.second })
             .mapValuesTo(mutableMapOf()) { ArrayDeque(it.value) }
     }
 
+    @GuardedBy("lock")
+    private fun awaitRunningCalls() {
+        while (runningCalls > 0) {
+            if (!noCallsRunning.await(WAIT_LOG_INTERVAL_SECONDS, TimeUnit.SECONDS)) {
+                logger.info("Waiting for {} tool call(s) from the previous attempt to finish before retrying", runningCalls)
+            }
+        }
+    }
+
     fun guard(tool: Tool): Tool = if (tool.unwrapAs<DomainBoundTool>() != null) tool else ReusingTool(tool)
 
-    @Synchronized
-    private fun takeReusable(key: CallKey): Tool.Result? = reusable[key]?.removeFirstOrNull()
+    /** Takes a result to reuse, or registers the call as running if there is none. */
+    private fun takeReusableOrStart(key: CallKey): Tool.Result? = lock.withLock {
+        reusable[key]?.removeFirstOrNull() ?: run {
+            runningCalls++
+            null
+        }
+    }
 
-    @Synchronized
-    private fun record(key: CallKey, result: Tool.Result) {
-        executed += key to result
+    private fun finish(key: CallKey, result: Tool.Result?) = lock.withLock {
+        if (result is Tool.Result.Text) executed += key to result
+        if (--runningCalls == 0) noCallsRunning.signalAll()
     }
 
     private inner class ReusingTool(
@@ -73,12 +110,16 @@ internal class CompletedToolCalls {
 
         override fun call(input: String, context: ToolCallContext): Tool.Result {
             val key = CallKey(definition.name, normalized(input))
-            takeReusable(key)?.let {
+            takeReusableOrStart(key)?.let {
                 logger.info("Reusing result of tool {} from an earlier attempt instead of running it again", definition.name)
                 return it
             }
-            return delegate.call(input, context).also {
-                if (it is Tool.Result.Text) record(key, it)
+            var result: Tool.Result? = null
+            try {
+                result = delegate.call(input, context)
+                return result
+            } finally {
+                finish(key, result)
             }
         }
     }
@@ -86,6 +127,8 @@ internal class CompletedToolCalls {
     private data class CallKey(val toolName: String, val arguments: Any)
 
     private companion object {
+
+        const val WAIT_LOG_INTERVAL_SECONDS = 10L
 
         private val objectMapper = jacksonObjectMapper()
 
