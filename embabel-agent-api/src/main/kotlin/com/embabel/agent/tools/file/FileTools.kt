@@ -17,6 +17,13 @@ package com.embabel.agent.tools.file
 
 import com.embabel.common.util.StringTransformer
 
+/**
+ * Snapshot of the read and change logs for one [FileTools] instance.
+ *
+ * @property numberOfChanges Number of entries in the deduplicated change log.
+ * @property bytesReceived Total UTF-8 bytes returned by successful [FileReadTools.readFile]
+ * calls after content transformation. Repeated reads each contribute to the total.
+ */
 data class FileToolStats(
     val numberOfChanges: Int,
     val bytesReceived: Long,

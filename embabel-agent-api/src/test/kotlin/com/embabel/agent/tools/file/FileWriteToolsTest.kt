@@ -21,6 +21,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -670,6 +673,37 @@ class FileWriteToolsTest {
 
     @Nested
     inner class FileToolStatsTest {
+
+        @Test
+        fun `should retain bytes and timestamps from concurrent reads of the same file`() {
+            val fileTools = FileTools.readWrite(rootPath)
+            fileTools.createFile("shared.txt", "é")
+            val workers = 8
+            val readsPerWorker = 100
+            val ready = CountDownLatch(workers)
+            val start = CountDownLatch(1)
+            val executor = Executors.newFixedThreadPool(workers)
+
+            try {
+                val tasks = List(workers) {
+                    executor.submit {
+                        ready.countDown()
+                        check(start.await(10, TimeUnit.SECONDS))
+                        repeat(readsPerWorker) { fileTools.readFile("shared.txt") }
+                    }
+                }
+                assertTrue(ready.await(10, TimeUnit.SECONDS))
+                start.countDown()
+                tasks.forEach { it.get(10, TimeUnit.SECONDS) }
+
+                val read = fileTools.getReads().single()
+                assertEquals(workers * readsPerWorker, read.readTimestamps.size)
+                assertEquals(read.reads, read.readTimestamps)
+                assertEquals(2L * workers * readsPerWorker, fileTools.fileToolStats.bytesReceived)
+            } finally {
+                executor.shutdownNow()
+            }
+        }
 
         @Test
         fun `should report changes and bytes received for this instance`() {

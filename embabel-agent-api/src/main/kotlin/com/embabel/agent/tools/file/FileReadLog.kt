@@ -33,7 +33,11 @@ data class FileReads(
     val bytesReceived: Long = 0,
 ) {
 
-    fun count() = reads.size
+    /** Timestamps of successful reads of this file. */
+    val readTimestamps: List<Instant>
+        get() = reads
+
+    fun count() = readTimestamps.size
 }
 
 /**
@@ -57,15 +61,19 @@ interface FileReadLog {
 }
 
 /**
- * Convenient file change log implementation that stores changes in memory
- * and correctly handles duplicates.
+ * In-memory read history grouped by path.
+ * An optional backing map must not be modified outside this log.
  */
 class DefaultFileReadLog(
-    private val reads: MutableMap<String, FileReads> = mutableMapOf(),
+    reads: MutableMap<String, FileReads> = mutableMapOf(),
 ) : FileReadLog {
 
+    private val readHistoryByPath = reads
+
     override fun flushReads() {
-        reads.clear()
+        synchronized(readHistoryByPath) {
+            readHistoryByPath.clear()
+        }
     }
 
     override fun recordRead(path: String) {
@@ -76,15 +84,18 @@ class DefaultFileReadLog(
         path: String,
         bytesReceived: Long,
     ) {
-        val currentReads = reads.getOrDefault(path, FileReads(path))
-        val updatedReads = currentReads.copy(
-            reads = currentReads.reads + Instant.now(),
-            bytesReceived = currentReads.bytesReceived + bytesReceived,
-        )
-        reads[path] = updatedReads
+        synchronized(readHistoryByPath) {
+            val currentReads = readHistoryByPath[path] ?: FileReads(path)
+            readHistoryByPath[path] = currentReads.copy(
+                reads = currentReads.readTimestamps + Instant.now(),
+                bytesReceived = currentReads.bytesReceived + bytesReceived,
+            )
+        }
     }
 
     override fun getReads(): List<FileReads> {
-        return reads.values.toList().sortedBy { it.path }
+        return synchronized(readHistoryByPath) {
+            readHistoryByPath.values.toList()
+        }.sortedBy { it.path }
     }
 }

@@ -4314,6 +4314,15 @@ When used as a `Tool`, the implementation wraps them in an `UnfoldingTool` facad
 ====
 
 [[reference.tools__process-introspection]]
+==== File Tool Statistics
+
+Read/write `FileTools` instances expose a `FileToolStats` snapshot through `fileToolStats` in Kotlin and `getFileToolStats()` in Java.
+
+* `numberOfChanges` counts entries in the deduplicated change log. Multiple modifications recorded for the same path occupy one entry.
+* `bytesReceived` counts UTF-8 bytes of the transformed content returned by successful `readFile` calls. Each successful read contributes to the total, including repeated reads of the same file.
+
+`flushChanges()` resets the change count, and `flushReads()` resets the byte total.
+
 ==== Process Introspection Tools
 
 Embabel provides built-in `UnfoldingTool` implementations for introspecting the current agent process and its blackboard.
