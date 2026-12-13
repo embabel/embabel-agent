@@ -39,6 +39,7 @@ import org.springframework.ai.openai.OpenAiChatModel
 import tools.jackson.databind.JsonNode
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.InetSocketAddress
+import java.time.LocalDate
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -93,11 +94,25 @@ class OpenAiCompatibleModelFactoryCatalogTest {
     }
 
     @Test
+    fun `the published Kotlin default argument method still links`() {
+        OpenAiCompatibleModelFactory::class.java.getDeclaredMethod(
+            "llm\$default",
+            OpenAiCompatibleModelFactory::class.java,
+            String::class.java,
+            PricingModel::class.java,
+            String::class.java,
+            LocalDate::class.java,
+            Int::class.javaPrimitiveType,
+            Object::class.java,
+        )
+    }
+
+    @Test
     fun `a GPT-6 model is served over Responses without the temperature it refuses`() {
-        val service = llm(OpenAiModels.GPT_6_ASTRA)
+        val service = llm(OpenAiModels.GPT_62_ASTRA)
 
         assertTrue(service.chatModel is OpenAiResponsesChatModel)
-        val request = callAtZeroTemperature(service, OpenAiModels.GPT_6_ASTRA)
+        val request = callAtZeroTemperature(service, OpenAiModels.GPT_62_ASTRA)
         assertEquals("/v1/responses", request.path)
         assertFalse(request.body.has("temperature"))
         assertFalse(request.body.has("max_tokens"))

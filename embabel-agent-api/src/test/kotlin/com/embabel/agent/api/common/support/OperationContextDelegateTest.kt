@@ -467,13 +467,16 @@ class OperationContextDelegateTest {
             @Nested
             inner class TagHintInjectionTest {
 
-                private fun captureInteractionWith(thinking: com.embabel.common.ai.model.Thinking): LlmInteraction {
+                private fun captureInteractionWith(
+                    thinking: com.embabel.common.ai.model.Thinking,
+                    outputClass: Class<*> = TestResult::class.java,
+                ): LlmInteraction {
                     val (mockContext, _, _) = createMockedContext()
                     val mockProcessContext = mockk<ProcessContext>(relaxed = true)
                     every { mockContext.processContext } returns mockProcessContext
                     val capturedInteraction = slot<LlmInteraction>()
                     every {
-                        mockProcessContext.createObjectWithThinking<TestResult>(
+                        mockProcessContext.createObjectWithThinking<Any>(
                             any(), capture(capturedInteraction), any(), any(), any()
                         )
                     } returns ThinkingResponse(result = TestResult("test"), thinkingBlocks = emptyList())
@@ -483,7 +486,7 @@ class OperationContextDelegateTest {
                         toolGroups = emptySet(),
                         toolObjects = emptyList(),
                         promptContributors = emptyList(),
-                    ).createObjectWithThinking(listOf(UserMessage("test")), TestResult::class.java)
+                    ).createObjectWithThinking(listOf(UserMessage("test")), outputClass)
                     return capturedInteraction.captured
                 }
 
@@ -492,11 +495,22 @@ class OperationContextDelegateTest {
                     val interaction = captureInteractionWith(
                         Thinking.withIncludedTags("analysis", "plan")
                     )
-                    val contributions = interaction.promptContributors.map { it.contribution() }
-                    assertTrue(
-                        contributions.any { it.contains("<analysis>") },
-                        "Expected tag hint with first includedTag in prompt contributors"
+                    val hint = interaction.promptContributors.map { it.contribution() }
+                        .single { it.contains("<analysis>") }
+                    assertTrue(hint.contains("outside any JSON object"), "Reasoning must be placed outside the JSON object")
+                    assertTrue(hint.contains("MUST NOT put the reasoning inside a JSON object"), "Reasoning must not go into JSON fields")
+                    assertTrue(hint.contains("JSON-only instructions below to the JSON object only"), "JSON-only rules must apply to the object only")
+                }
+
+                @Test
+                fun `plain text output gets tag hint without JSON placement rules`() {
+                    val interaction = captureInteractionWith(
+                        Thinking.withIncludedTags("analysis"),
+                        outputClass = String::class.java,
                     )
+                    val hint = interaction.promptContributors.map { it.contribution() }
+                        .single { it.contains("<analysis>") }
+                    assertEquals("You must provide your reasoning wrapped in <analysis></analysis> tags.", hint)
                 }
 
                 @Test

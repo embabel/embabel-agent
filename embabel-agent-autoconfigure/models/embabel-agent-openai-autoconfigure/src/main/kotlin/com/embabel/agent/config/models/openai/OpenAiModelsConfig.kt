@@ -27,7 +27,6 @@ import com.embabel.common.ai.autoconfig.ProviderInitialization
 import com.embabel.common.ai.autoconfig.RegisteredModel
 import com.embabel.common.ai.model.EmbeddingService
 import com.embabel.common.ai.model.LlmOptionsProperties
-import com.embabel.common.ai.model.PerTokenPricingModel
 import com.embabel.common.ai.model.PricingModel
 import com.embabel.common.util.ExcludeFromJacocoGeneratedReport
 import com.embabel.common.util.ObjectProviders
@@ -70,6 +69,16 @@ class OpenAiProperties : OpenAiCompatibleClientProperties(), RetryProperties {
      * Path to embeddings endpoint or configuration.
      */
     var embeddingsPath: String? = null
+
+    /**
+     * Per-model overrides for the OpenAI wire format declared by the bundled catalog.
+     *
+     * Keys are OpenAI model ids and values select Chat Completions or Responses.
+     */
+    var apiFormatOverrides: Map<String, OpenAiApiFormat> = emptyMap()
+
+    /** Whether the Responses API stores responses. Unset uses the provider default. */
+    var responsesStore: Boolean? = null
 
     /**
      *  Maximum number of attempts.
@@ -140,6 +149,13 @@ class OpenAiModelsConfig(
     timeouts = properties.clientTimeouts(),
 ) {
 
+    /**
+     * The base factory returns null. Use the value Spring Boot binds to
+     * [OpenAiProperties.responsesStore] from `embabel.agent.platform.models.openai.responses-store`.
+     */
+    override val responsesStore: Boolean?
+        get() = properties.responsesStore
+
     init {
         logger.info("OpenAI models are available: {}", properties)
     }
@@ -147,7 +163,7 @@ class OpenAiModelsConfig(
     @Bean
     fun openAiModelsInitializer(): ProviderInitialization {
         val definitions = modelLoader.loadAutoConfigMetadata()
-        val effectiveModels = definitions.effectiveModels()
+        val effectiveModels = definitions.effectiveModels().map(::applyApiFormatOverride)
 
         val registeredLlms = buildList {
             // Register LLM models
@@ -194,6 +210,17 @@ class OpenAiModelsConfig(
         ).also { logger.info(it.summary()) }
     }
 
+    private fun applyApiFormatOverride(modelDef: OpenAiModelDefinition): OpenAiModelDefinition {
+        val apiFormat = properties.apiFormatOverrides[modelDef.modelId] ?: return modelDef
+        logger.info(
+            "Overriding OpenAI API format for {}: {} -> {}",
+            modelDef.modelId,
+            modelDef.apiFormat,
+            apiFormat,
+        )
+        return modelDef.copy(apiFormat = apiFormat)
+    }
+
     /**
      * Creates an individual OpenAI LLM from configuration, the same way a BYOK key builds a catalog
      * model ([catalogLlm]), so a model behaves alike whichever path registered it.
@@ -202,12 +229,7 @@ class OpenAiModelsConfig(
         catalogLlm(
             definition = modelDef,
             provider = OpenAiModels.PROVIDER,
-            pricingModel = modelDef.pricingModel?.let {
-                PerTokenPricingModel(
-                    usdPer1mInputTokens = it.usdPer1mInputTokens,
-                    usdPer1mOutputTokens = it.usdPer1mOutputTokens,
-                )
-            },
+            pricingModel = modelDef.pricingModel,
             knowledgeCutoffDate = modelDef.knowledgeCutoffDate,
             nativeStructuredOutputConfigurer = nativeStructuredOutputConfigurer,
         )

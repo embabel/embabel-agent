@@ -15,13 +15,15 @@
  */
 package com.embabel.agent.config.models.docker
 
+import com.embabel.agent.openai.openAiCompatibleApiBase
+
 /**
  * Converts `embabel.agent.models.docker.base-url` into the base URL the openai-java SDK expects.
  *
  * The SDK appends paths such as `/embeddings` directly, so its base must end at the API version.
  * An explicit `/v<digits>` segment is preserved; otherwise `apiVersion`
  * (`embabel.agent.models.docker.api-version`) is appended. Model listing uses that same base and
- * appends `/models`.
+ * appends `/models`. The version rule itself is [openAiCompatibleApiBase], shared with LM Studio.
  *
  * - `http://localhost:12434/engines`, `v1`     -> `http://localhost:12434/engines/v1`
  * - `http://localhost:12434/engines/`, `v5`    -> `http://localhost:12434/engines/v5`
@@ -29,10 +31,8 @@ package com.embabel.agent.config.models.docker
  *
  * Internal rather than private: [DockerLocalModelsConfig] calls it from another file.
  */
-internal fun dockerApiBaseUrl(baseUrl: String, apiVersion: String): String {
-    val trimmed = baseUrl.trimEnd('/')
-    return if (Regex("/v[0-9]+$").containsMatchIn(trimmed)) trimmed else "$trimmed/$apiVersion"
-}
+internal fun dockerApiBaseUrl(baseUrl: String, apiVersion: String): String =
+    openAiCompatibleApiBase(baseUrl, apiVersion)
 
 /** Listing URL. Appends `/models` to the API base returned by [dockerApiBaseUrl]. */
 internal fun dockerModelsUrl(baseUrl: String, apiVersion: String): String =

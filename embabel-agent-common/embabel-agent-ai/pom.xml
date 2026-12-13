@@ -4,7 +4,7 @@
     <parent>
         <groupId>com.embabel.agent</groupId>
         <artifactId>embabel-agent-common</artifactId>
-        <version>1.5.5-SNAPSHOT</version>
+        <version>1.5.6-SNAPSHOT</version>
     </parent>
     <artifactId>embabel-agent-ai</artifactId>
     <packaging>jar</packaging>
@@ -107,6 +107,15 @@
                     </args>
                 </configuration>
                 <executions>
+                    <execution>
+                        <id>test-compile</id>
+                        <configuration>
+                            <sourceDirs>
+                                <source>src/test/java</source>
+                                <source>src/test/kotlin</source>
+                            </sourceDirs>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>kapt</id>
                         <goals>

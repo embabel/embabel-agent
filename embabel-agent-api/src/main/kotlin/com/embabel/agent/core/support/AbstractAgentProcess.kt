@@ -194,6 +194,21 @@ abstract class AbstractAgentProcess(
     private fun childProcesses(): List<AgentProcess> =
         platformServices.agentProcessRepository.findByParentId(id)
 
+    internal val unpricedModelTracker = UnpricedModelTracker(this)
+
+    // Not the interface default, which would read the children twice on every budget check.
+    override fun unpricedModels(): Set<String> =
+        unpricedModelTracker.ownModels() + childProcesses().flatMap { it.unpricedModels() }
+
+    override fun anyCostEstimated(): Boolean =
+        super.anyCostEstimated() || childProcesses().any { it.anyCostEstimated() }
+
+    override fun unpricedLlmModels(): Set<String> =
+        unpricedModelTracker.ownLlmModels() + childProcesses().flatMap { it.unpricedLlmModels() }
+
+    override fun unpricedEmbeddingModels(): Set<String> =
+        unpricedModelTracker.ownEmbeddingModels() + childProcesses().flatMap { it.unpricedEmbeddingModels() }
+
     /** LLM cost = own LLM cost + sum of each child's LLM cost (recursive). */
     override fun cost(): Double =
         ownCost() + childProcesses().sumOf { it.cost() }

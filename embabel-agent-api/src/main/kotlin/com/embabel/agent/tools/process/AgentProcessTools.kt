@@ -18,6 +18,7 @@ package com.embabel.agent.tools.process
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.progressive.UnfoldingTool
 import com.embabel.agent.core.AgentProcess
+import com.embabel.agent.core.totalInvocationCost
 import java.time.Duration
 
 /**
@@ -121,21 +122,27 @@ class AgentProcessTools {
 
             val p = process!!
             val budget = p.processOptions.budget
-            val currentCost = p.totalCost()
+            val cost = p.totalInvocationCost()
+            val currentCost = cost.amount
             val usage = p.totalUsage()
             val actionsUsed = p.history.size
 
             val costRemaining = budget.cost - currentCost
             val tokensRemaining = budget.tokens - (usage.promptTokens ?: 0) - (usage.completionTokens ?: 0)
             val actionsRemaining = budget.actions - actionsUsed
+            val remainingCaveat = when {
+                !budget.cost.isFinite() -> ""
+                cost.unpricedModels.isEmpty() -> cost.qualifiers()
+                else -> " (unknown: no price for ${cost.unpricedModels.joinToString()})"
+            }
 
             return Tool.Result.text(
                 """
                 |Budget Status:
                 |
                 |Cost limit: $${String.format("%.4f", budget.cost)}
-                |  Used: $${String.format("%.4f", currentCost)}
-                |  Remaining: $${String.format("%.4f", costRemaining)}
+                |  Used: $${String.format("%.4f", currentCost)}${cost.qualifiers()}
+                |  Remaining: $${String.format("%.4f", costRemaining)}$remainingCaveat
                 |
                 |Token limit: ${"%,d".format(budget.tokens)}
                 |  Used: ${"%,d".format((usage.promptTokens ?: 0) + (usage.completionTokens ?: 0))}
@@ -162,7 +169,7 @@ class AgentProcessTools {
 
             val p = process!!
             val usage = p.totalUsage()
-            val totalCost = p.totalCost()
+            val totalCost = p.totalInvocationCost()
             val llmInvocationCount = p.llmInvocations.size
             val embeddingInvocationCount = p.embeddingInvocations.size
 
@@ -170,7 +177,7 @@ class AgentProcessTools {
                 """
                 |Cost and Usage:
                 |
-                |Total cost: $${String.format("%.6f", totalCost)}
+                |Total cost: $${String.format("%.6f", totalCost.amount)}${totalCost.qualifiers()}
                 |LLM invocations: $llmInvocationCount
                 |Embedding invocations: $embeddingInvocationCount
                 |

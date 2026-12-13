@@ -32,6 +32,7 @@ import org.springframework.ai.chat.prompt.ChatOptions
 import org.springframework.ai.chat.prompt.Prompt
 import org.springframework.ai.model.tool.ToolCallingChatOptions
 import org.springframework.ai.tool.ToolCallback
+import java.lang.ref.Reference
 
 /**
  * Spring AI implementation of [LlmMessageSender].
@@ -56,6 +57,7 @@ internal class SpringAiLlmMessageSender(
     private val nativeSupport: NativeSupport? = null,
     private val llmMetadata: LlmMetadata? = null,
     private val promptTokensExcludeCache: Boolean = false,
+    private val nativeUsageReader: SpringAiNativeUsageReader = SpringAiNativeUsageReader.NONE,
 ) : RequestAwareLlmMessageSender {
 
     private val logger = loggerFor<SpringAiLlmMessageSender>()
@@ -95,7 +97,11 @@ internal class SpringAiLlmMessageSender(
         )
 
         // Call LLM - returns response which may include tool call requests
-        val response: ChatResponse = chatModel.call(prompt)
+        val response: ChatResponse = try {
+            chatModel.call(prompt)
+        } finally {
+            Reference.reachabilityFence(chatModel)
+        }
 
         logger.debug("Prompt: {}\nResponse: {}", prompt, response)
 
@@ -127,7 +133,7 @@ internal class SpringAiLlmMessageSender(
                 "ChatResponse has no generations (model returned no content blocks)")
         val embabelMessage = assistantMessage.toEmbabelMessage()
 
-        val usage = response.metadata?.usage?.toEmbabelUsage(promptTokensExcludeCache)
+        val usage = response.metadata?.usage?.toEmbabelUsage(promptTokensExcludeCache, nativeUsageReader)
 
         val thinkingBlocks = nativeThinkingExtractor.extract(response) // [B] reasoning generation
 

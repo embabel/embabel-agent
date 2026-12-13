@@ -17,6 +17,9 @@ package com.embabel.agent.core
 
 import com.embabel.agent.api.event.AbstractAgentProcessEvent
 import com.embabel.agent.core.EarlyTerminationPolicy.Companion.maxActions
+import com.embabel.agent.core.support.AbstractAgentProcess
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 
 /**
  * Event triggered when an agent process is terminated early by a policy.
@@ -100,6 +103,8 @@ interface EarlyTerminationPolicy {
         /**
          * Fallback budget limit for the agent process.
          * This is a last resort termination policy to prevent runaway costs.
+         * A call to a model without a price also terminates the process with an error at the next check,
+         * because its spend is unknown. An infinite [budget] never terminates.
          *
          * @param budget The maximum cost allowed for the process in dollars
          * @return An EarlyTerminationPolicy that enforces the budget limit
@@ -153,20 +158,77 @@ private data class MaxTokensEarlyTerminationPolicy(
 
 }
 
-private data class MaxCostEarlyTerminationPolicy(
+/**
+ * Stops the process once its known cost reaches [budget]. [stopOnUnpricedModel] is true for a cost limit the
+ * caller set and decides what happens when a model has no price, which makes the cost unknowable.
+ */
+internal data class MaxCostEarlyTerminationPolicy(
     private val budget: Double,
+    private val stopOnUnpricedModel: Boolean = true,
 ) : EarlyTerminationPolicy {
-    override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? =
-        if (agentProcess.totalCost() >= budget) {
+
+    override val name: String get() = "MaxCostEarlyTerminationPolicy"
+
+    /**
+     * Applies these checks to the process and its children, in order:
+     * 1. An infinite [budget] never terminates.
+     * 2. A model without a price terminates with an error if [stopOnUnpricedModel].
+     * 3. Otherwise each process logs that model once, and checking continues.
+     * 4. A known cost at or above [budget] terminates with an error.
+     */
+    override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? {
+        if (budget == Double.POSITIVE_INFINITY) return null
+        val unpriced = agentProcess.unpricedModels()
+        if (unpriced.isNotEmpty()) {
+            if (stopOnUnpricedModel) {
+                return EarlyTermination(
+                    agentProcess, true,
+                    "Cannot enforce monetary budget: no price for ${unpriced.sorted().joinToString()}", this,
+                )
+            }
+            val warned = unpricedModelsWarnedBy(agentProcess)
+            unpriced.filter { warned.add(it) }.forEach {
+                logger.warn(
+                    "Process {}: no price for model '{}', so its calls count as \$0 against the default budget; " +
+                        "set a pricing model, or an explicit budget cost to stop such runs", agentProcess.id, it,
+                )
+            }
+        }
+        val cost = agentProcess.totalCost()
+        return if (cost >= budget) {
             EarlyTermination(
                 agentProcess = agentProcess,
                 error = true,
-                reason = "Exceeded budget of $${"%.4f".format(budget)}: cost=$${"%.4f".format(agentProcess.totalCost())}",
+                reason = "Exceeded budget of $${"%.4f".format(budget)}: " +
+                    "cost=$${InvocationCost(cost, agentProcess.anyCostEstimated(), unpriced.sorted()).format()}",
                 policy = this,
             )
         } else null
+    }
 
+    private companion object {
+        val logger: Logger = LoggerFactory.getLogger(EarlyTerminationPolicy::class.java)
+
+    }
 }
+
+/**
+ * Enforces the process's own [ProcessOptions.budget], read at each check, so options copied with
+ * another budget enforce that budget.
+ */
+internal data object ProcessBudgetEarlyTerminationPolicy : EarlyTerminationPolicy {
+    override fun shouldTerminate(agentProcess: AgentProcess): EarlyTermination? =
+        agentProcess.processOptions.budget.earlyTerminationPolicy().shouldTerminate(agentProcess)
+}
+
+// For AgentProcess implementations without a tracker of their own.
+private val warnedByForeignProcess = java.util.WeakHashMap<AgentProcess, MutableSet<String>>()
+
+private fun unpricedModelsWarnedBy(agentProcess: AgentProcess): MutableSet<String> =
+    (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels
+        ?: synchronized(warnedByForeignProcess) {
+            warnedByForeignProcess.getOrPut(agentProcess) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
+        }
 
 private data class FirstOfEarlyTerminationPolicy(
     private val earlyTerminationPolicies: List<EarlyTerminationPolicy>,

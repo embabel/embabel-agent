@@ -16,6 +16,8 @@
 package com.embabel.agent.core
 
 import com.embabel.agent.api.channel.DevNullOutputChannel
+import com.fasterxml.jackson.annotation.JsonCreator
+import com.fasterxml.jackson.annotation.JsonProperty
 import com.embabel.agent.api.channel.OutputChannel
 import com.embabel.agent.api.common.PlannerType
 import com.embabel.agent.api.event.AgenticEventListener
@@ -132,22 +134,37 @@ data class ProcessControl @JvmOverloads constructor(
 
 /**
  * Budget for an agent process.
- * @param cost the cost of running the process, in USD.
+ * Behaves like a data class, but also records whether the caller set [cost] or left it at
+ * [DEFAULT_COST_LIMIT]; that decides what happens when a model has no price.
+ * @param cost the cost of running the process, in USD. `Double.POSITIVE_INFINITY` disables the monetary check.
  * @param actions the maximum number of actions the agent can perform before termination.
  * @param tokens the maximum number of tokens the agent can use before termination. This can be useful in the case of
  * local models where the cost is not directly measurable, but we don't want excessive work.
  */
-data class Budget @JvmOverloads constructor(
-    val cost: Double = DEFAULT_COST_LIMIT,
+class Budget @JvmOverloads constructor(
+    val cost: Double = omittedCost(),
     val actions: Int = DEFAULT_ACTION_LIMIT,
     val tokens: Int = DEFAULT_TOKEN_LIMIT,
 ) {
+
+    /**
+     * True when the caller set [cost]: then a model without a price stops the run, because its spend cannot be
+     * checked against the limit. Under the default limit such a model is logged and the cost reported as incomplete.
+     */
+    val costLimitSet: Boolean = !costOmitted.get()
+
+    init {
+        costOmitted.remove()
+    }
+
+    private constructor(cost: Double, actions: Int, tokens: Int, costLimitSet: Boolean) :
+        this(if (costLimitSet) cost else omittedCost(cost), actions, tokens)
 
     fun earlyTerminationPolicy(): EarlyTerminationPolicy {
         return EarlyTerminationPolicy.firstOf(
             EarlyTerminationPolicy.maxActions(maxActions = actions),
             EarlyTerminationPolicy.maxTokens(maxTokens = tokens),
-            EarlyTerminationPolicy.hardBudgetLimit(budget = cost),
+            MaxCostEarlyTerminationPolicy(budget = cost, stopOnUnpricedModel = costLimitSet),
         )
     }
 
@@ -160,6 +177,26 @@ data class Budget @JvmOverloads constructor(
     fun withTokens(tokens: Int): Budget =
         this.copy(tokens = tokens)
 
+    /** Like a data-class `copy`; passing [cost] sets the cost limit. */
+    fun copy(cost: Double? = null, actions: Int = this.actions, tokens: Int = this.tokens): Budget =
+        Budget(cost ?: this.cost, actions, tokens, costLimitSet || cost != null)
+
+    /** Source and binary compatibility: the positional `copy` of the former data class. Sets the cost limit. */
+    fun copy(cost: Double, actions: Int, tokens: Int): Budget = Budget(cost, actions, tokens, true)
+
+    operator fun component1(): Double = cost
+    operator fun component2(): Int = actions
+    operator fun component3(): Int = tokens
+
+    /** Compares [cost] as a data class does: NaN equals NaN, and 0.0 differs from -0.0. */
+    override fun equals(other: Any?): Boolean =
+        other is Budget && java.lang.Double.compare(cost, other.cost) == 0 && actions == other.actions &&
+            tokens == other.tokens && costLimitSet == other.costLimitSet
+
+    override fun hashCode(): Int = java.util.Objects.hash(cost, actions, tokens, costLimitSet)
+
+    override fun toString(): String = "Budget(cost=$cost, actions=$actions, tokens=$tokens, costLimitSet=$costLimitSet)"
+
     companion object {
 
         const val DEFAULT_COST_LIMIT = 2.0
@@ -171,9 +208,52 @@ data class Budget @JvmOverloads constructor(
 
         const val DEFAULT_TOKEN_LIMIT = 1000000
 
+        // Set while a Budget is built without a cost. The cost's default expression runs only when the caller
+        // leaves cost out, including from Java overloads and Kotlin code compiled against 1.5, so this records
+        // how the budget was built rather than inferring it from the value.
+        private val costOmitted: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
+
+        private fun omittedCost(cost: Double = DEFAULT_COST_LIMIT): Double {
+            costOmitted.set(true)
+            return cost
+        }
+
         @JvmField
         val DEFAULT = Budget()
 
+        /**
+         * Reads snapshot JSON. A missing cost is the default limit, as in 1.5. JSON without `costLimitSet`,
+         * written by 1.5, restores as the default (warning) limit even when it carries a cost.
+         */
+        @JvmStatic
+        @JsonCreator(mode = JsonCreator.Mode.PROPERTIES)
+        private fun fromJson(
+            @JsonProperty("cost") cost: Double?,
+            @JsonProperty("actions") actions: Int?,
+            @JsonProperty("tokens") tokens: Int?,
+            @JsonProperty("costLimitSet") costLimitSet: Boolean?,
+        ): Budget = Budget(
+            cost ?: DEFAULT_COST_LIMIT,
+            actions ?: DEFAULT_ACTION_LIMIT,
+            tokens ?: DEFAULT_TOKEN_LIMIT,
+            costLimitSet == true,
+        )
+
+        /**
+         * Binary compatibility: the `copy$default` of the former data class.
+         * Bit `i` of [mask] set means argument `i` was omitted, so [self]'s value is kept.
+         */
+        @Suppress("UNUSED_PARAMETER")
+        @JvmStatic
+        @JvmName("copy\$default")
+        @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
+        fun copyDefault(self: Budget, cost: Double, actions: Int, tokens: Int, mask: Int, marker: Any?): Budget =
+            Budget(
+                if (mask and 1 != 0) self.cost else cost,
+                if (mask and 2 != 0) self.actions else actions,
+                if (mask and 4 != 0) self.tokens else tokens,
+                self.costLimitSet || mask and 1 == 0,
+            )
     }
 
 }
@@ -242,7 +322,8 @@ data class ProcessOptions @JvmOverloads constructor(
     val processControl: ProcessControl = ProcessControl(
         toolDelay = Delay.NONE,
         operationDelay = Delay.NONE,
-        earlyTerminationPolicy = budget.earlyTerminationPolicy(),
+        // Reads the budget at each check, so `copy(budget = ...)` and `withBudget` apply the new limits.
+        earlyTerminationPolicy = ProcessBudgetEarlyTerminationPolicy,
     ),
     val prune: Boolean = false,
     val ephemeral: Boolean = false,
@@ -273,6 +354,7 @@ data class ProcessOptions @JvmOverloads constructor(
     fun withVerbosity(verbosity: Verbosity): ProcessOptions =
         this.copy(verbosity = verbosity)
 
+    /** Replaces the budget. The default process control enforces it; a process control set separately is kept. */
     fun withBudget(budget: Budget): ProcessOptions =
         this.copy(budget = budget)
 

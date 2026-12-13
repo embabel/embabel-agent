@@ -34,7 +34,10 @@ import com.embabel.agent.spi.loop.AutoCorrectionPolicy
 import com.embabel.agent.spi.loop.ImmediateThrowPolicy
 import com.embabel.agent.spi.loop.ToolInjectionContext
 import com.embabel.agent.spi.loop.ToolInjectionStrategy
+import com.embabel.agent.spi.loop.ToolLoopResult
+import com.embabel.agent.spi.loop.ToolNotFoundAction
 import com.embabel.agent.spi.loop.ToolNotFoundException
+import com.embabel.agent.spi.loop.ToolNotFoundPolicy
 import com.embabel.chat.AssistantMessage
 import com.embabel.chat.AssistantMessageWithToolCalls
 import com.embabel.chat.Message
@@ -47,6 +50,8 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -144,6 +149,122 @@ class ParallelToolLoopTest {
             assertEquals("Done!", result.result)
             assertEquals(1, toolCalled.get())
         }
+    }
+
+    @Nested
+    inner class ReturnDirectTest {
+
+        private val toolCalls = listOf(ToolCall("1", "start_task", "{}"), ToolCall("2", "get_status", "{}"))
+        private val messages = listOf(UserMessage("Start the task and check status"))
+
+        @ParameterizedTest
+        @ValueSource(booleans = [false, true])
+        fun `returnDirect follows call order when tools finish in reverse order`(siblingReturnsDirectly: Boolean) {
+            val completionOrder = mutableListOf<String>()
+            val pending = ArrayDeque<Runnable>()
+            val reverseOrderAsyncer = ExecutorAsyncer { task ->
+                pending.addFirst(task)
+                if (pending.size == toolCalls.size) {
+                    // Run the second future to completion before running the first.
+                    pending.removeFirst().run()
+                    pending.removeFirst().run()
+                }
+            }
+            val directTool = Tool.of(
+                name = "start_task",
+                description = "Start a background task",
+                metadata = Tool.Metadata(returnDirect = true),
+            ) {
+                completionOrder.add("1")
+                Tool.Result.text("Task started")
+            }
+            val siblingTool = Tool.of(
+                name = "get_status",
+                description = "Get the current status",
+                metadata = Tool.Metadata(returnDirect = siblingReturnsDirectly),
+            ) {
+                completionOrder.add("2")
+                Tool.Result.text("Ready")
+            }
+            val result = runBatch(listOf(directTool, siblingTool), reverseOrderAsyncer)
+
+            assertEquals(listOf("2", "1"), completionOrder)
+            assertEquals(if (siblingReturnsDirectly) "Ready" else "Task started", result.result)
+            assertEquals(1, result.totalIterations)
+            assertEquals(
+                listOf("1", "2"),
+                result.conversationHistory.filterIsInstance<ToolResultMessage>().map { it.toolCallId },
+            )
+        }
+
+        @Test
+        fun `parallel sibling exception is recorded while sequential loop propagates it`() {
+            val tools = listOf(
+                startTask(),
+                Tool.of("get_status", "Get the current status") { error("status service down") },
+            )
+            val result = runBatch(tools)
+
+            assertEquals("Task started", result.result)
+            assertEquals(1, result.totalIterations)
+            assertEquals(
+                listOf("Task started", "Error: status service down"),
+                result.conversationHistory.filterIsInstance<ToolResultMessage>().map { it.content },
+            )
+
+            val sequentialLoop = DefaultToolLoop(multiToolCallSender(toolCalls), objectMapper)
+            val failure = assertThrows(IllegalStateException::class.java) {
+                sequentialLoop.execute(messages, tools) { it }
+            }
+            assertEquals("status service down", failure.message)
+        }
+
+        @Test
+        fun `returnDirect preserves a sibling timeout in history`() {
+            val submissions = mutableListOf<Runnable>()
+            val firstCallCompletes = ExecutorAsyncer { task ->
+                // Complete the first call and leave the sibling queued for the timer.
+                submissions.add(task)
+                if (submissions.size == 1) {
+                    task.run()
+                }
+            }
+            val tools = listOf(
+                startTask(),
+                Tool.of("get_status", "Get the current status") { Tool.Result.text("Ready") },
+            )
+            val result = runBatch(
+                tools,
+                firstCallCompletes,
+                ParallelModeProperties(perToolTimeout = Duration.ofMillis(100), batchTimeout = Duration.ofSeconds(5)),
+            )
+
+            assertEquals("Task started", result.result)
+            assertEquals(1, result.totalIterations)
+            assertEquals(
+                listOf("Task started", "Error: Tool execution timed out"),
+                result.conversationHistory.filterIsInstance<ToolResultMessage>().map { it.content },
+            )
+        }
+
+        private fun startTask(): Tool =
+            Tool.of("start_task", "Start a background task", Tool.Metadata(returnDirect = true)) {
+                Tool.Result.text("Task started")
+            }
+
+        private fun runBatch(
+            tools: List<Tool>,
+            batchAsyncer: ExecutorAsyncer = asyncer,
+            config: ParallelModeProperties = parallelConfig,
+        ): ToolLoopResult<String> = ParallelToolLoop(
+            llmMessageSender = multiToolCallSender(toolCalls),
+            objectMapper = objectMapper,
+            injectionStrategy = ToolInjectionStrategy.NONE,
+            maxIterations = 5,
+            toolDecorator = null,
+            asyncer = batchAsyncer,
+            parallelConfig = config,
+        ).execute(messages, tools) { it }
     }
 
     @Nested
@@ -572,6 +693,256 @@ class ParallelToolLoopTest {
                     outputParser = { it }
                 )
             }
+        }
+
+        @Test
+        fun `immediate throw policy throws on unknown tool in a parallel batch`() {
+            val knownTool = MockTool(
+                name = "known_tool",
+                description = "Known tool",
+                onCall = { Tool.Result.text("""{"status": "ok"}""") }
+            )
+
+            val mockCaller = multiToolCallSender(
+                listOf(
+                    ToolCall("1", "known_tool", "{}"),
+                    ToolCall("2", "nonexistent_tool", "{}"),
+                )
+            )
+
+            val toolLoop = ParallelToolLoop(
+                llmMessageSender = mockCaller,
+                objectMapper = objectMapper,
+                injectionStrategy = ToolInjectionStrategy.NONE,
+                maxIterations = 20,
+                toolDecorator = null,
+                asyncer = asyncer,
+                parallelConfig = parallelConfig,
+                toolNotFoundPolicy = ImmediateThrowPolicy,
+            )
+
+            val exception = assertThrows(ToolNotFoundException::class.java) {
+                toolLoop.execute(
+                    initialMessages = listOf(UserMessage("Run both")),
+                    initialTools = listOf(knownTool),
+                    outputParser = { it }
+                )
+            }
+            assertEquals("nonexistent_tool", exception.requestedTool)
+        }
+
+        @Test
+        fun `auto correction policy throws after max retries in a parallel batch`() {
+            val knownTool = MockTool(
+                name = "known_tool",
+                description = "Known tool",
+                onCall = { Tool.Result.text("""{"status": "ok"}""") }
+            )
+
+            // The model keeps asking for tools that don't exist
+            val llmCalls = AtomicInteger(0)
+            val mockCaller = object : LlmMessageSender {
+                override fun call(messages: List<Message>, tools: List<Tool>): LlmMessageResponse =
+                    llmCalls.incrementAndGet().let { LlmMessageResponse(
+                        message = AssistantMessageWithToolCalls(
+                            content = " ",
+                            toolCalls = listOf(
+                                ToolCall("1", "unknown_a", "{}"),
+                                ToolCall("2", "unknown_b", "{}"),
+                            ),
+                        ),
+                        textContent = "",
+                    ) }
+            }
+
+            val toolLoop = ParallelToolLoop(
+                llmMessageSender = mockCaller,
+                objectMapper = objectMapper,
+                injectionStrategy = ToolInjectionStrategy.NONE,
+                maxIterations = 5,
+                toolDecorator = null,
+                asyncer = asyncer,
+                parallelConfig = parallelConfig,
+                toolNotFoundPolicy = AutoCorrectionPolicy(maxRetries = 2),
+            )
+
+            val exception = assertThrows(ToolNotFoundException::class.java) {
+                toolLoop.execute(
+                    initialMessages = listOf(UserMessage("Run")),
+                    initialTools = listOf(knownTool),
+                    outputParser = { it }
+                )
+            }
+            // Batch 1: unknown_a and unknown_b are failures 1 and 2, fed back to the model.
+            // Batch 2: unknown_a is failure 3, which exceeds maxRetries = 2.
+            assertEquals(2, llmCalls.get())
+            assertEquals("unknown_a", exception.requestedTool)
+        }
+
+        @Test
+        fun `immediate throw policy runs no tool in a batch with an unknown call`() {
+            val knownToolCalls = AtomicInteger(0)
+            val knownTool = MockTool(
+                name = "known_tool",
+                description = "Known tool",
+                onCall = {
+                    knownToolCalls.incrementAndGet()
+                    Tool.Result.text("""{"status": "ok"}""")
+                }
+            )
+
+            val toolLoop = parallelToolLoop(
+                multiToolCallSender(
+                    listOf(
+                        ToolCall("1", "known_tool", "{}"),
+                        ToolCall("2", "nonexistent_tool", "{}"),
+                        ToolCall("3", "known_tool", "{}"),
+                    )
+                ),
+                ImmediateThrowPolicy,
+            )
+
+            assertThrows(ToolNotFoundException::class.java) {
+                toolLoop.execute(
+                    initialMessages = listOf(UserMessage("Run all")),
+                    initialTools = listOf(knownTool),
+                    outputParser = { it }
+                )
+            }
+            assertEquals(0, knownToolCalls.get())
+        }
+
+        @Test
+        fun `policy is called once per tool call in call order`() {
+            val knownTool = MockTool(
+                name = "known_tool",
+                description = "Known tool",
+                onCall = { Tool.Result.text("""{"status": "ok"}""") }
+            )
+            val policy = RecordingPolicy(throwOn = null)
+
+            val result = parallelToolLoop(
+                multiToolCallSender(
+                    listOf(
+                        ToolCall("1", "unknown_a", "{}"),
+                        ToolCall("2", "known_tool", "{}"),
+                        ToolCall("3", "unknown_b", "{}"),
+                    )
+                ),
+                policy,
+            ).execute(
+                initialMessages = listOf(UserMessage("Run all")),
+                initialTools = listOf(knownTool),
+                outputParser = { it }
+            )
+
+            assertEquals(listOf("handle:unknown_a", "found", "handle:unknown_b"), policy.events)
+            val toolResults = result.conversationHistory.filterIsInstance<ToolResultMessage>()
+            assertEquals(listOf("1", "2", "3"), toolResults.map { it.toolCallId })
+            assertTrue(toolResults[0].content.contains("no tool unknown_a"))
+            assertEquals("""{"status": "ok"}""", toolResults[1].content)
+            assertTrue(toolResults[2].content.contains("no tool unknown_b"))
+        }
+
+        @Test
+        fun `a throwing policy is not called for tool calls after the first unknown one`() {
+            val knownToolCalls = AtomicInteger(0)
+            val knownTool = MockTool(
+                name = "known_tool",
+                description = "Known tool",
+                onCall = {
+                    knownToolCalls.incrementAndGet()
+                    Tool.Result.text("""{"status": "ok"}""")
+                }
+            )
+            val policy = RecordingPolicy(throwOn = "unknown_a")
+
+            val exception = assertThrows(ToolNotFoundException::class.java) {
+                parallelToolLoop(
+                    multiToolCallSender(
+                        listOf(
+                            ToolCall("1", "known_tool", "{}"),
+                            ToolCall("2", "unknown_a", "{}"),
+                            ToolCall("3", "known_tool", "{}"),
+                            ToolCall("4", "unknown_b", "{}"),
+                        )
+                    ),
+                    policy,
+                ).execute(
+                    initialMessages = listOf(UserMessage("Run all")),
+                    initialTools = listOf(knownTool),
+                    outputParser = { it }
+                )
+            }
+            assertEquals("unknown_a", exception.requestedTool)
+            assertEquals(listOf("found", "handle:unknown_a"), policy.events)
+            assertEquals(0, knownToolCalls.get())
+        }
+
+        @Test
+        fun `a ToolNotFoundException thrown by a tool in a batch reaches the caller`() {
+            val knownTool = MockTool(
+                name = "known_tool",
+                description = "Known tool",
+                onCall = { Tool.Result.text("""{"status": "ok"}""") }
+            )
+            // For example a tool that delegates to another tool by name
+            val delegatingTool = MockTool(
+                name = "delegating_tool",
+                description = "Delegates to a tool that doesn't exist",
+                onCall = { throw ToolNotFoundException("missing_delegate", listOf("known_tool")) }
+            )
+
+            val exception = assertThrows(ToolNotFoundException::class.java) {
+                parallelToolLoop(
+                    multiToolCallSender(
+                        listOf(
+                            ToolCall("1", "known_tool", "{}"),
+                            ToolCall("2", "delegating_tool", "{}"),
+                        )
+                    ),
+                    AutoCorrectionPolicy(),
+                ).execute(
+                    initialMessages = listOf(UserMessage("Run both")),
+                    initialTools = listOf(knownTool, delegatingTool),
+                    outputParser = { it }
+                )
+            }
+            assertEquals("missing_delegate", exception.requestedTool)
+        }
+
+        private fun parallelToolLoop(
+            llmMessageSender: LlmMessageSender,
+            toolNotFoundPolicy: ToolNotFoundPolicy,
+        ) = ParallelToolLoop(
+            llmMessageSender = llmMessageSender,
+            objectMapper = objectMapper,
+            injectionStrategy = ToolInjectionStrategy.NONE,
+            maxIterations = 20,
+            toolDecorator = null,
+            asyncer = asyncer,
+            parallelConfig = parallelConfig,
+            toolNotFoundPolicy = toolNotFoundPolicy,
+        )
+    }
+
+    /**
+     * Records every policy call. Feeds back to the model, or throws for the [throwOn] tool name.
+     */
+    private class RecordingPolicy(private val throwOn: String?) : ToolNotFoundPolicy {
+        val events: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
+        override fun handle(requestedName: String, availableTools: List<Tool>): ToolNotFoundAction {
+            events.add("handle:$requestedName")
+            return if (requestedName == throwOn) {
+                ToolNotFoundAction.Throw(ToolNotFoundException(requestedName, availableTools.map { it.definition.name }))
+            } else {
+                ToolNotFoundAction.FeedbackToModel("There is no tool $requestedName")
+            }
+        }
+
+        override fun onToolFound() {
+            events.add("found")
         }
     }
 

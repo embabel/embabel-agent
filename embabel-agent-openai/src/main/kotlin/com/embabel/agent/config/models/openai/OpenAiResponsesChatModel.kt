@@ -67,6 +67,15 @@ import java.util.Base64
 import java.util.function.Supplier
 import com.openai.models.responses.Response as OpenAiResponse
 
+/** Options specific to models served through OpenAI's Responses API. */
+object OpenAiResponsesOptions {
+    /** Key used in [OpenAiChatOptions.extraBody] to continue a stored conversation. */
+    const val PREVIOUS_RESPONSE_ID = "previous_response_id"
+
+    /** Boolean key in [OpenAiChatOptions.extraBody] controlling response storage. */
+    const val STORE = "store"
+}
+
 /**
  * Spring AI [ChatModel] backed by the OpenAI Responses API, which serves the `*-pro` models and
  * carries tool calls for the GPT-5.6 and GPT-6 tiers.
@@ -139,16 +148,22 @@ class OpenAiResponsesChatModel(
         val builder = ResponseCreateParams.builder()
             .model(modelOf(options))
             .inputOfResponse(
-                prompt.instructions
-                    .filterNot { it.messageType == MessageType.SYSTEM }
-                    .flatMap(::toInputItems)
+                // System messages lead input as developer messages: Responses appends top-level instructions after input.
+                listOfNotNull(instructionsOf(prompt)?.let { toEasyInputMessage(EasyInputMessage.Role.DEVELOPER, it) }) +
+                    prompt.instructions
+                        .filterNot { it.messageType == MessageType.SYSTEM }
+                        .flatMap(::toInputItems)
             )
         // Client headers are configured by OpenAiCompatibleModelFactory. Add this prompt's headers
         // to the request; the SDK replaces matching client headers and keeps all other headers.
         (options as? OpenAiChatOptions)?.customHeaders.orEmpty().forEach { (name, value) ->
             builder.replaceAdditionalHeaders(name, value)
         }
-        instructionsOf(prompt)?.let(builder::instructions)
+        previousResponseIdOf(options)?.let(builder::previousResponseId)
+        val requestStore = (options as? OpenAiChatOptions)?.extraBody?.get(OpenAiResponsesOptions.STORE)
+        val store = (requestStore?.takeIf { it is Boolean }
+            ?: defaultOptions.extraBody?.get(OpenAiResponsesOptions.STORE)) as? Boolean
+        store?.let { builder.store(it) }
         maxOutputTokensOf(options)?.let { builder.maxOutputTokens(it.toLong()) }
         ((options as? OpenAiChatOptions)?.reasoningEffort ?: defaultOptions.reasoningEffort)?.let {
             builder.reasoning(Reasoning.builder().effort(ReasoningEffort.of(it)).build())
@@ -160,6 +175,16 @@ class OpenAiResponsesChatModel(
         // dropped here rather than refused by the endpoint.
         return builder.build()
     }
+
+    /**
+     * Returns the stored response ID to continue, preferring request options over the configured
+     * default and ignoring blank values.
+     */
+    private fun previousResponseIdOf(options: ChatOptions?): String? =
+        ((options as? OpenAiChatOptions)?.extraBody?.get(OpenAiResponsesOptions.PREVIOUS_RESPONSE_ID)
+            ?: defaultOptions.extraBody?.get(OpenAiResponsesOptions.PREVIOUS_RESPONSE_ID))
+            ?.toString()
+            ?.takeIf { it.isNotBlank() }
 
     /**
      * Since #1857 the provider converters stamp the configured model themselves, so a request built
@@ -187,7 +212,11 @@ class OpenAiResponsesChatModel(
             ?: defaultOptions.maxTokens
     }
 
-    /** The Responses API has no system role; system prompts are carried as `instructions`. */
+    /**
+     * System prompts become one `developer` message at the head of `input`, not top-level
+     * `instructions`: from GPT-6.2 the API appends `instructions` after `input` and never caches
+     * them, so the system prompt would follow the conversation and be billed uncached on every call.
+     */
     private fun instructionsOf(prompt: Prompt): String? =
         prompt.instructions
             .filter { it.messageType == MessageType.SYSTEM }
@@ -386,9 +415,16 @@ class OpenAiResponsesChatModel(
             .map { AssistantMessage.ToolCall(it.callId(), FUNCTION_CALL_TYPE, it.name(), it.arguments()) }
 
         val usage = response.usage().orElse(null)?.let {
-            DefaultUsage(it.inputTokens().toInt(), it.outputTokens().toInt(), it.totalTokens().toInt(), it)
+            // input_tokens already includes cached tokens; the details may be absent, so never call the throwing getters.
+            val details = it._inputTokensDetails().asKnown().orElse(null)
+            DefaultUsage(
+                it.inputTokens().toInt(), it.outputTokens().toInt(), it.totalTokens().toInt(), it,
+                details?._cachedTokens()?.asKnown()?.orElse(null),
+                details?._cacheWriteTokens()?.asKnown()?.orElse(null),
+            )
         }
         val metadata = ChatResponseMetadata.builder()
+            .id(response.id())
             .model(modelNameOf(response.model()))
             .usage(usage)
             .build()
