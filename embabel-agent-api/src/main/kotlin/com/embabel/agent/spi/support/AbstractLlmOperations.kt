@@ -266,6 +266,27 @@ abstract class AbstractLlmOperations(
         operation: () -> O,
     ): O = withFailureEvents(llmRequestEvent, interaction, completedToolCalls) { attempt(operation) }
 
+    /**
+     * Guards each tool with [completedToolCalls], so a retry reuses results of calls that
+     * already completed, then applies the [toolDecorator].
+     */
+    private fun withGuardedTools(
+        interaction: LlmInteraction,
+        tools: List<Tool>,
+        completedToolCalls: CompletedToolCalls,
+        agentProcess: AgentProcess,
+        action: Action?,
+    ): LlmInteraction = interaction.copy(
+        tools = tools.map {
+            toolDecorator.decorate(
+                tool = completedToolCalls.guard(it),
+                agentProcess = agentProcess,
+                action = action,
+                llmOptions = interaction.llm,
+            )
+        }
+    )
+
     final override fun <O> createObject(
         messages: List<Message>,
         interaction: LlmInteraction,
@@ -290,16 +311,8 @@ abstract class AbstractLlmOperations(
         )
 
         val completedToolCalls = CompletedToolCalls()
-        val interactionWithToolDecoration = interaction.copy(
-            tools = allTools.map {
-                toolDecorator.decorate(
-                    tool = completedToolCalls.guard(it),
-                    agentProcess = agentProcess,
-                    action = action,
-                    llmOptions = interaction.llm,
-                )
-            })
-
+        val interactionWithToolDecoration =
+            withGuardedTools(interaction, allTools, completedToolCalls, agentProcess, action)
         val (createdObject, ms) = time {
             val initialMessages =
                 if (interaction.validation &&
@@ -405,16 +418,8 @@ abstract class AbstractLlmOperations(
         )
 
         val completedToolCalls = CompletedToolCalls()
-        val interactionWithToolDecoration = interaction.copy(
-            tools = allTools.map {
-                toolDecorator.decorate(
-                    tool = completedToolCalls.guard(it),
-                    agentProcess = agentProcess,
-                    action = action,
-                    llmOptions = interaction.llm,
-                )
-            }
-        )
+        val interactionWithToolDecoration =
+            withGuardedTools(interaction, allTools, completedToolCalls, agentProcess, action)
 
         val (response, ms) = time {
             withRetry(llmRequestEvent, interaction, completedToolCalls) {
@@ -460,16 +465,8 @@ abstract class AbstractLlmOperations(
         )
 
         val completedToolCalls = CompletedToolCalls()
-        val interactionWithToolDecoration = interaction.copy(
-            tools = allTools.map {
-                toolDecorator.decorate(
-                    tool = completedToolCalls.guard(it),
-                    agentProcess = agentProcess,
-                    action = action,
-                    llmOptions = interaction.llm,
-                )
-            }
-        )
+        val interactionWithToolDecoration =
+            withGuardedTools(interaction, allTools, completedToolCalls, agentProcess, action)
 
         val (thinkingResponse, ms) = time {
             withRetry(llmRequestEvent, interaction, completedToolCalls) {
@@ -515,16 +512,8 @@ abstract class AbstractLlmOperations(
         )
 
         val completedToolCalls = CompletedToolCalls()
-        val interactionWithToolDecoration = interaction.copy(
-            tools = allTools.map {
-                toolDecorator.decorate(
-                    tool = completedToolCalls.guard(it),
-                    agentProcess = agentProcess,
-                    action = action,
-                    llmOptions = interaction.llm,
-                )
-            }
-        )
+        val interactionWithToolDecoration =
+            withGuardedTools(interaction, allTools, completedToolCalls, agentProcess, action)
 
         val (response, ms) = time {
             withRetry(llmRequestEvent, interaction, completedToolCalls) {

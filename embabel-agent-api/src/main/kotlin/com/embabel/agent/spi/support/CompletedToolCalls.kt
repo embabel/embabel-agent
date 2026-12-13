@@ -19,8 +19,8 @@ import com.embabel.agent.api.tool.DelegatingTool
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.agentic.DomainBoundTool
+import com.embabel.agent.api.tool.hitl.ToolArgumentsCanonicalizer
 import org.slf4j.LoggerFactory
-import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import javax.annotation.concurrent.GuardedBy
@@ -109,7 +109,7 @@ internal class CompletedToolCalls {
         override val metadata: Tool.Metadata = delegate.metadata
 
         override fun call(input: String, context: ToolCallContext): Tool.Result {
-            val key = CallKey(definition.name, normalized(input))
+            val key = CallKey(definition.name, ToolArgumentsCanonicalizer.canonicalize(input))
             takeReusableOrStart(key)?.let {
                 logger.info("Reusing result of tool {} from an earlier attempt instead of running it again", definition.name)
                 return it
@@ -124,15 +124,10 @@ internal class CompletedToolCalls {
         }
     }
 
-    private data class CallKey(val toolName: String, val arguments: Any)
+    private data class CallKey(val toolName: String, val arguments: String)
 
     private companion object {
 
         const val WAIT_LOG_INTERVAL_SECONDS = 10L
-
-        private val objectMapper = jacksonObjectMapper()
-
-        /** Compare arguments as JSON where possible, so whitespace and key order don't matter. */
-        fun normalized(input: String): Any = runCatching { objectMapper.readTree(input) }.getOrDefault(input)
     }
 }

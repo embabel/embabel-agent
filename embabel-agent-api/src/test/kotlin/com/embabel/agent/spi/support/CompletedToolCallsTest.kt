@@ -52,6 +52,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.ai.retry.TransientAiException
 import tools.jackson.module.kotlin.jacksonObjectMapper
@@ -130,6 +132,26 @@ class CompletedToolCallsTest {
                 { toolCall("call_1", """{"to":"a@example.com","subject":"hi"}""") },
                 { throw TransientAiException("503 from provider") },
                 { toolCall("call_2", """{ "subject": "hi", "to": "a@example.com" }""") },
+                { text("done") },
+            )
+            createObject(sender, String::class.java)
+            assertEquals(1, emailsSent.size)
+        }
+
+        @ParameterizedTest(name = "{0} matches {1}")
+        @CsvSource(
+            delimiter = '|',
+            value = [
+                "''|{}",
+                "{\"n\":1}|{\"n\":1.0}",
+                "{\"to\":\"a@example.com\",\"cc\":null}|{\"to\":\"a@example.com\"}",
+            ],
+        )
+        fun `equivalent arguments count as the same call`(first: String, second: String) {
+            val sender = scriptedSender(
+                { toolCall("call_1", first) },
+                { throw TransientAiException("503 from provider") },
+                { toolCall("call_2", second) },
                 { text("done") },
             )
             createObject(sender, String::class.java)
@@ -320,6 +342,45 @@ class CompletedToolCallsTest {
         }
     }
 
+
+    @Nested
+    inner class OtherCreateMethods {
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(CreateMethod::class)
+        fun `transient model error does not run the tool again`(method: CreateMethod) {
+            var retried = false
+            val sender = scriptedSender(
+                { toolCall("call_1") },
+                { throw TransientAiException("503 from provider") },
+                { retried = true; toolCall("call_2") },
+                { text("done") },
+            )
+            val operations = operations(sender, String::class.java)
+            val messages = listOf(UserMessage("Email the customer once"))
+            val interaction = interaction(listOf(sendEmail))
+            val agentProcess = agentProcess()
+            runCatching {
+                when (method) {
+                    CreateMethod.IF_POSSIBLE -> operations.createObjectIfPossible(
+                        messages, interaction, String::class.java, agentProcess, null,
+                    )
+                    CreateMethod.WITH_THINKING -> operations.createObjectWithThinking(
+                        messages, interaction, String::class.java, agentProcess, null,
+                    )
+                }
+            }
+            assertTrue(retried, "the model call was retried")
+            assertEquals(1, emailsSent.size)
+        }
+    }
+
+    /**
+     * Not createObjectIfPossibleWithThinking: it returns every exception as a failed result,
+     * so a transient model error is not retried there.
+     */
+    enum class CreateMethod { IF_POSSIBLE, WITH_THINKING }
+
     @Nested
     inner class WithoutRetry {
 
@@ -367,28 +428,37 @@ class CompletedToolCallsTest {
         tools: List<Tool> = listOf(sendEmail),
         parallel: Boolean = false,
         perToolTimeout: Duration = Duration.ofSeconds(30),
-    ): O {
+    ): O = operations(sender, outputClass, parallel, perToolTimeout).createObject(
+        messages = listOf(UserMessage("Email the customer once")),
+        interaction = interaction(tools),
+        outputClass = outputClass,
+        agentProcess = agentProcess(),
+        action = null,
+    )
+
+    private fun interaction(tools: List<Tool>) = LlmInteraction(
+        id = InteractionId("completed-tool-calls"),
+        tools = tools,
+        llm = LlmOptions(),
+    )
+
+    private fun operations(
+        sender: LlmMessageSender,
+        outputClass: Class<*>,
+        parallel: Boolean = false,
+        perToolTimeout: Duration = Duration.ofSeconds(30),
+    ): TestableToolLoopLlmOperations {
         val modelProvider = mockk<ModelProvider>()
         every { modelProvider.getLlm(any()) } returns
             SpringAiLlmService("test", "provider", FakeChatModel("unused"), DefaultOptionsConverter)
-        val operations = TestableToolLoopLlmOperations(
+        return TestableToolLoopLlmOperations(
             modelProvider = modelProvider,
             toolDecorator = DefaultToolDecorator(),
             objectMapper = objectMapper,
             messageSender = sender,
             outputConverter = if (outputClass == Reply::class.java) replyConverter() else null,
+            maybeReturnConverter = textMaybeReturnConverter(),
             toolLoopFactory = toolLoopFactory(parallel, perToolTimeout),
-        )
-        return operations.createObject(
-            messages = listOf(UserMessage("Email the customer once")),
-            interaction = LlmInteraction(
-                id = InteractionId("completed-tool-calls"),
-                tools = tools,
-                llm = LlmOptions(),
-            ),
-            outputClass = outputClass,
-            agentProcess = agentProcess(),
-            action = null,
         )
     }
 
@@ -400,6 +470,14 @@ class CompletedToolCallsTest {
         ExecutorAsyncer(Executors.newCachedThreadPool()),
         AutoCorrectionPolicy(),
     )
+
+    /** For the IfPossible methods: any text is a successful result. */
+    @Suppress("UNCHECKED_CAST")
+    private fun textMaybeReturnConverter(): OutputConverter<MaybeReturn<*>> =
+        object : OutputConverter<MaybeReturn<String>> {
+            override fun convert(source: String): MaybeReturn<String> = MaybeReturn(success = source)
+            override fun getFormat(): String = "Return text"
+        } as OutputConverter<MaybeReturn<*>>
 
     private fun replyConverter() = object : OutputConverter<Reply> {
         override fun convert(source: String): Reply = objectMapper.readValue(source)
