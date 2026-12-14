@@ -141,13 +141,9 @@ open class JacksonOutputConverter<T : Any> protected constructor(
                 )
             )
             .with(Option.FORBIDDEN_ADDITIONAL_PROPERTIES_BY_DEFAULT)
-        // FORBIDDEN_ADDITIONAL_PROPERTIES_BY_DEFAULT also closes a Map to zero keys, so a
-        // Map<String, Any> would only accept {}. A map's keys are its content; leave them open.
-        builder.forTypesInGeneral().withTypeAttributeOverride { node, scope, _ ->
-            if (scope.type.isInstanceOf(Map::class.java) && node.get("additionalProperties")?.isBoolean == true) {
-                node.put("additionalProperties", true)
-            }
-        }
+            // The closed default would otherwise reduce a Map to zero keys; a map's keys are its content,
+            // so its value type becomes the additionalProperties schema instead.
+            .with(Option.MAP_VALUES_AS_ADDITIONAL_PROPERTIES)
         // null leaves other fields, such as Optional<T> or a Kotlin T? with a default, to the generator's own rules.
         builder.forFields().withNullableCheck { field ->
             isKotlinNullableWithoutDefault(field.declaringType.erasedType, field.declaredName).takeIf { it }

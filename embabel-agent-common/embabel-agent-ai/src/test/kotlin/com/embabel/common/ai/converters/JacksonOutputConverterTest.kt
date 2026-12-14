@@ -176,26 +176,69 @@ class JacksonOutputConverterTest {
         val properties: Map<String, Any>,
     )
 
+    data class Child(val count: Int)
+
+    data class TypedMapHolder(val children: Map<String, Child>)
+
     @Nested
     inner class MapPropertySchemaTests {
 
-        private fun errorsFor(json: String): List<Any> {
-            val schemaText = JacksonOutputConverter(EntityWithProperties::class.java, objectMapper).getJsonSchema()
-            val schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schemaText)
+        private fun errorsFor(
+            type: Class<*>,
+            json: String,
+            customize: (com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder) -> Unit = {},
+        ): List<Any> {
+            val converter = object : JacksonOutputConverter<Any>(type as Class<Any>, objectMapper) {
+                override fun schemaGeneratorConfigBuilder() = super.schemaGeneratorConfigBuilder().also(customize)
+            }
+            val schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema(converter.getJsonSchema())
             return schema.validate(json, InputFormat.JSON)
         }
 
         @Test
         fun `accepts populated map entries`() {
             assertThat(
-                errorsFor("""{"name":"c","properties":{"governingLaw":"Illinois","count":2}}""")
+                errorsFor(
+                    EntityWithProperties::class.java,
+                    """{"name":"c","properties":{"governingLaw":"Illinois","count":2}}""",
+                )
             ).isEmpty()
         }
 
         @Test
         fun `still rejects unknown keys on the enclosing object`() {
             assertThat(
-                errorsFor("""{"name":"c","properties":{},"extra":1}""")
+                errorsFor(
+                    EntityWithProperties::class.java,
+                    """{"name":"c","properties":{"governingLaw":"Illinois"},"extra":1}""",
+                )
+            ).isNotEmpty()
+        }
+
+        @Test
+        fun `typed map values accept a valid child and reject an extra or mistyped field`() {
+            assertThat(
+                errorsFor(TypedMapHolder::class.java, """{"children":{"a":{"count":1}}}""")
+            ).isEmpty()
+            assertThat(
+                errorsFor(TypedMapHolder::class.java, """{"children":{"a":{"count":1,"extra":2}}}""")
+            ).isNotEmpty()
+            assertThat(
+                errorsFor(TypedMapHolder::class.java, """{"children":{"a":"x"}}""")
+            ).isNotEmpty()
+        }
+
+        @Test
+        fun `keeps a map a customizer explicitly closes`() {
+            val closeMaps = { b: com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder ->
+                b.forTypesInGeneral().withTypeAttributeOverride { node, scope, _ ->
+                    if (scope.type.isInstanceOf(Map::class.java)) node.put("additionalProperties", false)
+                }
+                Unit
+            }
+            assertThat(
+                errorsFor(EntityWithProperties::class.java, """{"name":"c","properties":{"k":1}}""", closeMaps)
             ).isNotEmpty()
         }
     }

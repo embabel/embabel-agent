@@ -238,7 +238,7 @@ class SpringAiLlmMessageSenderTest {
                     nativeStructuredOutputRequest = NativeStructuredOutputRequest(
                         structuredOutputRequest = StructuredOutputRequest(
                             name = "Answer",
-                            // Map<K,V>-style schema: type=object but no properties — rejected before configurer
+                            // Closed object without named properties — rejected before configurer
                             schema = """{"type":"object","additionalProperties":false}""",
                         ),
                         nativeStructuredOutputMode = NativeStructuredOutputMode.DEFAULT,
