@@ -52,37 +52,62 @@ class UnfoldedFacadeGuideToolTest {
     /**
      * Wraps the injection strategy. When a facade opens, it adds a guide tool.
      *
-     * The guide has the facade's name. Calling it returns the facade's inner tools.
-     * It is built the same way as createGuideTool in 74491a574.
+     * The inner tools are added by the real strategy, not by this decorator.
+     * This decorator only adds one more tool: the guide.
      */
     class GuideToolStrategyDecorator(
         private val delegate: ToolInjectionStrategy,
     ) : ToolInjectionStrategy {
 
         override fun evaluate(context: ToolInjectionContext): ToolInjectionResult {
+            // 1. The real strategy runs first. When a facade opens, its result
+            //    removes the facade and adds the facade's inner tools.
             val result = delegate.evaluate(context)
-            // A facade opened if the tool just called was removed and is an UnfoldingTool.
+
+            // 2. Did a facade just open? Yes if the tool the model just called
+            //    was removed and is an UnfoldingTool.
             val facade = result.toolsToRemove
                 .find { it.definition.name == context.lastToolCall.toolName }
                 ?.unwrapAs<UnfoldingTool>()
             if (facade == null || result.toolsToAdd.isEmpty()) return result
+
+            // 3. Add the guide next to the inner tools.
+            //    Nothing else in the result changes.
             return result.copy(toolsToAdd = result.toolsToAdd + guideTool(facade))
         }
 
+        /**
+         * The guide: a tool with the facade's name.
+         * When the model calls it, it returns [guideText].
+         * Built the same way as createGuideTool in 74491a574.
+         */
         private fun guideTool(facade: UnfoldingTool): Tool {
-            val childTools = facade.innerTools
-            val childNames = childTools.map { it.definition.name }
+            val innerToolNames = facade.innerTools.map { it.definition.name }
+            val text = guideText(facade)
             return Tool.of(
                 name = facade.definition.name,
-                description = "Call a specific tool instead: ${childNames.joinToString(", ")}",
-            ) {
-                val details = buildString {
-                    append("Use one of these tools directly:\n")
-                    childTools.forEach { append("- ${it.definition.name}: ${it.definition.description}\n") }
-                    if (!facade.childToolUsageNotes.isNullOrBlank()) append("\n${facade.childToolUsageNotes}")
-                }
-                Tool.Result.text(details.trim())
-            }
+                description = "Call a specific tool instead: " + innerToolNames.joinToString(", "),
+            ) { Tool.Result.text(text) }
+        }
+
+        /**
+         * The text the guide returns: each inner tool with its description,
+         * then the facade's usage notes (childToolUsageNotes), if the developer set any.
+         *
+         * Example, for a facade created with
+         * childToolUsageNotes = "Start with fusedSearch. Use textSearch for exact phrases.":
+         *
+         *     Use one of these tools directly:
+         *     - reference_docs_fusedSearch: search
+         *     - reference_docs_textSearch: search
+         *
+         *     Start with fusedSearch. Use textSearch for exact phrases.
+         */
+        private fun guideText(facade: UnfoldingTool): String {
+            val toolLines = facade.innerTools.map { "- ${it.definition.name}: ${it.definition.description}" }
+            val notes = facade.childToolUsageNotes?.takeIf { it.isNotBlank() }
+            val lines = listOf("Use one of these tools directly:") + toolLines + listOfNotNull(notes?.let { "\n$it" })
+            return lines.joinToString("\n")
         }
     }
 
