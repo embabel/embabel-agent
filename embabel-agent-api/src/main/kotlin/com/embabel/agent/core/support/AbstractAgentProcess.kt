@@ -199,8 +199,8 @@ abstract class AbstractAgentProcess(
     // Billing state lives in the platform's BillingLedger, keyed by process id. The cost and usage
     // methods below stay for existing callers and only read it; new code should use
     // platformServices.billingLedger. Roll-ups read each child's ledger collector, found through the
-    // repository, so a child subclass overriding cost(), usage(), counts or flags is not seen by its
-    // parent; such a subclass must record into the ledger instead.
+    // repository; a child that is not a standard concrete class is read through its own cost, usage,
+    // count and flag methods, so a subclass overriding them still reaches its parent's budget.
 
     /** Makes this process's collector the ledger entry for its id; the repository calls it when it saves the process. */
     internal fun registerBilling() { writeCollector }

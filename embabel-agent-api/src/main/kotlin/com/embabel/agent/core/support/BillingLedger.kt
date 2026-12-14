@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.core.support
 
+import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.AgentProcessRepository
 import com.embabel.agent.core.BillingState
 import com.embabel.agent.core.BillingTotals
@@ -30,20 +31,22 @@ import javax.annotation.concurrent.ThreadSafe
  * Platform-level record of what the agent processes of one repository have spent, keyed by process id.
  *
  * [com.embabel.agent.core.AgentProcess] carries no billing API of its own beyond its released cost
- * methods; writers call [record] and readers call [totals]. Roll-ups follow [childIds], normally the
- * agent process repository's children of an id.
+ * methods; writers call [record] and readers call [totals]. Roll-ups follow [childProcesses], normally the
+ * agent process repository's children of an id. A child that is not a standard [SimpleAgentProcess] or
+ * [ConcurrentAgentProcess] may override its cost, usage, model, count or flag methods without recording
+ * into the ledger, so its contribution is read through those methods, as the legacy roll-ups always did.
  *
  * Lifetime: a process that is not ephemeral adopts the entry for its id when it first needs
  * a collector, so processes the repository never keeps (ephemeral ones) are never retained here. The
  * repository removes the entry by id when it deletes or evicts the process. A process still holding its collector after that keeps
  * reporting its own spend. Reads for an id with no entry return empty figures and create nothing.
  *
- * @param childIds ids of the direct child processes of a process id, resolved on every roll-up
+ * @param childProcesses direct child processes of a process id, resolved on every roll-up
  * so children spawned later are included
  */
 @ThreadSafe
 class BillingLedger(
-    private val childIds: (String) -> List<String> = { emptyList() },
+    private val childProcesses: (String) -> List<AgentProcess> = { emptyList() },
 ) {
 
     private val collectors = ConcurrentHashMap<String, InvocationCostCollector>()
@@ -64,7 +67,7 @@ class BillingLedger(
                 ?: run {
                     val weakRepository = WeakReference(repository)
                     BillingLedger { parentId ->
-                        weakRepository.get()?.findByParentId(parentId)?.map { it.id } ?: emptyList()
+                        weakRepository.get()?.findByParentId(parentId) ?: emptyList()
                     }.also { entries += Entry(weakRepository, it) }
                 }
         }
@@ -76,7 +79,17 @@ class BillingLedger(
 
     /** A collector that rolls up this ledger's registered children of [processId]. */
     internal fun newCollector(processId: String): InvocationCostCollector =
-        InvocationCostCollector(children = { childIds(processId).mapNotNull(collectors::get) })
+        InvocationCostCollector(children = {
+            childProcesses(processId).mapNotNull { child ->
+                if (child.javaClass == SimpleAgentProcess::class.java ||
+                    child.javaClass == ConcurrentAgentProcess::class.java
+                ) {
+                    collectors[child.id]
+                } else {
+                    InvocationCostCollector.readingLegacyMethodsOf(child)
+                }
+            }
+        })
 
     /** The entry for [processId], if any; never creates one. */
     internal fun peek(processId: String): InvocationCostCollector? = collectors[processId]

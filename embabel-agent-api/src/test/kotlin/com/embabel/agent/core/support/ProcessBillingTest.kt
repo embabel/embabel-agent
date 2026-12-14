@@ -605,6 +605,38 @@ class ProcessBillingTest {
             assertEquals(2, a.llmInvocationCount())
         }
 
+        // Captain's ruling on the budget-compatibility question: budgets keep seeing a custom child.
+        @Test
+        fun `a child subclass overriding its cost methods still reaches the parent's totals and budget flags`() {
+            val parent = newProcess("legacy-parent")
+            val child = object : SimpleAgentProcess(
+                id = "legacy-child",
+                parentId = "legacy-parent",
+                agent = SimpleTestAgent,
+                processOptions = ProcessOptions(),
+                blackboard = InMemoryBlackboard(),
+                platformServices = platformServices,
+                plannerFactory = DefaultPlannerFactory,
+            ) {
+                override fun cost() = 0.5
+                override fun usage() = Usage(700, 300, null)
+                override fun modelsUsed() = listOf(unpricedLlm)
+                override fun llmInvocationCount() = 4
+                override fun anyCostEstimated() = true
+                override fun unpricedLlmModels() = setOf(unpricedLlm.name)
+            }
+            countingRepository.save(child)
+            parent.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+
+            assertEquals(0.502, parent.cost(), 1e-12)
+            assertEquals(1_700, parent.usage().promptTokens)
+            assertEquals(listOf("gpt-test", "local-llm"), parent.modelsUsed().map { it.name })
+            assertEquals(5, parent.llmInvocationCount())
+            assertTrue(parent.anyCostEstimated())
+            assertEquals(setOf("local-llm"), parent.unpricedLlmModels())
+            assertEquals(0.502, platformServices.billingLedger.totals("legacy-parent").llmCost, 1e-12)
+        }
+
         @Test
         fun `parent cycle containing a SimpleAgentProcess subclass terminates safely`() {
             val a = newProcess("sub-cycle-a", parentId = "sub-cycle-b")

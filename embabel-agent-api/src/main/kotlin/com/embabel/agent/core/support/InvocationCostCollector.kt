@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.core.support
 
+import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.BillingState
 import com.embabel.agent.core.BillingTotals
 import com.embabel.agent.core.EmbeddingInvocation
@@ -326,13 +327,37 @@ internal class InvocationCostCollector(
         }
     }
 
-    private companion object {
-        val activeWalk: ThreadLocal<WalkPath?> = ThreadLocal()
+    companion object {
+        /**
+         * A childless collector whose figures are [process]'s own cost, usage, model, count and flag
+         * methods at this moment, which already include its descendants. For child processes that are not
+         * the standard concrete classes and so may override those methods without recording into a ledger.
+         */
+        internal fun readingLegacyMethodsOf(process: AgentProcess): InvocationCostCollector =
+            InvocationCostCollector().also {
+                it.ownState.set(
+                    OwnState(
+                        recordedLlmCost = process.cost(),
+                        recordedEmbeddingCost = process.embeddingCost(),
+                        llmUsage = process.usage(),
+                        embeddingPromptTokens = process.embeddingUsage().promptTokens ?: 0,
+                        llmInvocationCount = process.llmInvocationCount(),
+                        embeddingInvocationCount = process.embeddingInvocationCount(),
+                        recordedCostEstimated = process.anyCostEstimated(),
+                        recordedUnpricedLlmModels = immutableCopy(process.unpricedLlmModels()),
+                        recordedUnpricedEmbeddingModels = immutableCopy(process.unpricedEmbeddingModels()),
+                        llmModelsByName = process.modelsUsed().associateBy { m -> m.name },
+                        embeddingModelsByName = process.embeddingModelsUsed().associateBy { m -> m.name },
+                    )
+                )
+            }
 
-        fun immutableCopy(models: Set<String>): Set<String> =
+        private val activeWalk: ThreadLocal<WalkPath?> = ThreadLocal()
+
+        private fun immutableCopy(models: Set<String>): Set<String> =
             if (models.isEmpty()) emptySet() else Collections.unmodifiableSet(LinkedHashSet(models))
 
-        fun combineUnmodifiable(
+        private fun combineUnmodifiable(
             first: Set<String>,
             second: Set<String>,
         ): Set<String> = when {
