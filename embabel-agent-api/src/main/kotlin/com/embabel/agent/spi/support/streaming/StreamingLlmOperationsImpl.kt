@@ -66,6 +66,7 @@ import java.time.Instant
  * @param llmService The LLM service for prompt contributions
  * @param toolDecorator Decorator to make tools platform-aware
  * @param schemaGeneratorCustomizer Configures the JSON schema generator, as for non-streaming calls
+ * @param defaultMaxToolIterations Iteration cap for an interaction that sets none of its own
  */
 internal class StreamingLlmOperationsImpl(
     private val messageStreamer: LlmMessageStreamer,
@@ -73,6 +74,7 @@ internal class StreamingLlmOperationsImpl(
     private val llmService: LlmService<*>,
     private val toolDecorator: ToolDecorator,
     private val schemaGeneratorCustomizer: SchemaGeneratorCustomizer,
+    private val defaultMaxToolIterations: Int,
 ) : StreamingLlmOperations {
 
     private val logger = LoggerFactory.getLogger(StreamingLlmOperationsImpl::class.java)
@@ -336,7 +338,7 @@ internal class StreamingLlmOperationsImpl(
             messageStreamer = agentProcess?.let { recordingUsage(it, interaction) } ?: messageStreamer,
             objectMapper = objectMapper,
             injectionStrategy = injectionStrategy,
-            maxIterations = interaction.maxToolIterations,
+            maxIterations = interaction.maxToolIterations ?: defaultMaxToolIterations,
             toolDecorator = injectedToolDecorator,
             toolCallInspectors = interaction.toolCallInspectors,
             toolCallContext = toolCallContext,

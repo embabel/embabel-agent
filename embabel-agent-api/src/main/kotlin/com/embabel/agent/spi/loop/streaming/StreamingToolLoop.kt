@@ -98,8 +98,9 @@ fun interface StreamingToolLoop {
  * execution would require a separate contract for those ordering-sensitive behaviours.
  *
  * @param maxIterations Upper bound for inference turns. Production wiring supplies
- * [com.embabel.agent.core.support.LlmInteraction.maxToolIterations]; `20` is only the
- * direct-construction default.
+ * [com.embabel.agent.core.support.LlmInteraction.maxToolIterations], or
+ * `embabel.agent.platform.toolloop.max-iterations` when the interaction sets none;
+ * `20` is only the direct-construction default.
  */
 internal class DefaultStreamingToolLoop(
     private val messageStreamer: LlmMessageStreamer,

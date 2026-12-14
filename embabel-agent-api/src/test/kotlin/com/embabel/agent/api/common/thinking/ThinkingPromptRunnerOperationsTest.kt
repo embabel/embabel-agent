@@ -173,7 +173,33 @@ class ThinkingPromptRunnerOperationsTest {
     @Test
     fun `StreamingPromptRunner should throw exception when withThinking called`() {
         // Given: Real StreamingPromptRunner implementation (no mocks)
-        val testStreamingRunner = object : com.embabel.agent.api.common.streaming.StreamingPromptRunner {
+        val testStreamingRunner = customStreamingRunner()
+
+        // When/Then: Call withThinking() on StreamingPromptRunner should throw exception
+        // testStreamingRunner.withThinking().createObject("test prompt", String::class.java) // does not compile - ThinkingCapability has no createObject method
+
+        assertThrows<UnsupportedOperationException> {
+            testStreamingRunner.thinking()
+        }
+    }
+
+    /**
+     * A runner written before [PromptRunner.withMaxToolIterations] existed must reject a cap
+     * it cannot apply, rather than silently running past it.
+     */
+    @Test
+    fun `custom PromptRunner without its own withMaxToolIterations rejects a cap`() {
+        assertThrows<UnsupportedOperationException> {
+            customStreamingRunner().withMaxToolIterations(2)
+        }
+    }
+
+    /**
+     * A custom runner that deliberately does not override [PromptRunner.withMaxToolIterations],
+     * like one written before that method existed, so it inherits the default.
+     */
+    private fun customStreamingRunner(): com.embabel.agent.api.common.streaming.StreamingPromptRunner {
+        return object : com.embabel.agent.api.common.streaming.StreamingPromptRunner {
             override val llm: com.embabel.common.ai.model.LlmOptions? = null
             override val messages: List<com.embabel.chat.Message> = emptyList()
             override val images: List<com.embabel.agent.api.common.AgentImage> = emptyList()
@@ -274,13 +300,6 @@ class ThinkingPromptRunnerOperationsTest {
             override fun withToolChainingFromAny(): PromptRunner = this
 
             override fun withLlmService(llmService: com.embabel.agent.spi.LlmService<*>): PromptRunner = this
-        }
-
-        // When/Then: Call withThinking() on StreamingPromptRunner should throw exception
-        // testStreamingRunner.withThinking().createObject("test prompt", String::class.java) // does not compile - ThinkingCapability has no createObject method
-
-        assertThrows<UnsupportedOperationException> {
-            testStreamingRunner.thinking()
         }
     }
 

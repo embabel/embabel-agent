@@ -19,6 +19,7 @@ import com.embabel.agent.api.common.Asyncer
 import com.embabel.agent.api.event.LlmRequestEvent
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolControlFlowSignal
+import com.embabel.agent.api.tool.config.ToolLoopConfiguration
 import com.embabel.agent.core.Action
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.internal.LlmOperations
@@ -86,6 +87,12 @@ abstract class AbstractLlmOperations(
 
     internal open val schemaGeneratorCustomizers: List<SchemaGeneratorCustomizer>
         get() = emptyList()
+
+    /**
+     * Iteration cap for a tool loop whose interaction sets none of its own.
+     */
+    protected open val defaultMaxToolIterations: Int
+        get() = ToolLoopConfiguration.DEFAULT_MAX_ITERATIONS
 
     /**
      * Configures the JSON schema generator of the structured-output converters, streaming or not,
@@ -604,6 +611,7 @@ abstract class AbstractLlmOperations(
             llmService = llmService,
             toolDecorator = toolDecorator,
             schemaGeneratorCustomizer = SchemaGeneratorCustomizer(::customizeSchemaGenerator),
+            defaultMaxToolIterations = defaultMaxToolIterations,
         )
     }
 

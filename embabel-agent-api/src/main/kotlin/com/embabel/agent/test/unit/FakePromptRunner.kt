@@ -27,6 +27,7 @@ import com.embabel.agent.api.tool.agentic.DomainToolSource
 import com.embabel.agent.api.tool.callback.ToolCallInspector
 import com.embabel.agent.api.tool.callback.ToolLoopInspector
 import com.embabel.agent.api.tool.callback.ToolLoopTransformer
+import com.embabel.agent.api.tool.config.requirePositiveIterationCap
 import com.embabel.agent.api.validation.guardrails.GuardRail
 import com.embabel.agent.core.ToolGroup
 import com.embabel.agent.core.ToolGroupRequirement
@@ -97,6 +98,7 @@ data class FakePromptRunner(
     val interactionId: InteractionId? = null,
     private val guardRails: List<GuardRail> = emptyList(),
     private val toolCallContext: ToolCallContext = ToolCallContext.EMPTY,
+    private val maxToolIterations: Int? = null,
 ) : PromptRunner {
 
     private val logger = LoggerFactory.getLogger(FakePromptRunner::class.java)
@@ -223,6 +225,9 @@ data class FakePromptRunner(
             ).DelegateAdapter()
 
         override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptExecutionDelegate = this
+
+        override fun withMaxToolIterations(maxToolIterations: Int): PromptExecutionDelegate =
+            this@FakePromptRunner.withCap(maxToolIterations).DelegateAdapter()
 
         override val domainToolSources: List<DomainToolSource<*>>
             get() = emptyList()
@@ -419,6 +424,7 @@ data class FakePromptRunner(
             id = interactionId ?: InteractionId(MobyNameGenerator.generateName()),
             generateExamples = generateExamples,
             toolCallContext = toolCallContext,
+            maxToolIterations = maxToolIterations,
         )
 
     override fun rendering(templateName: String): PromptRunner.Rendering {
@@ -455,6 +461,13 @@ data class FakePromptRunner(
         copy(toolCallContext = this.toolCallContext.merge(context))
 
     override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptRunner = this
+
+    override fun withMaxToolIterations(maxToolIterations: Int): PromptRunner = withCap(maxToolIterations)
+
+    private fun withCap(maxToolIterations: Int): FakePromptRunner {
+        requirePositiveIterationCap(maxToolIterations, "maxToolIterations")
+        return copy(maxToolIterations = maxToolIterations)
+    }
 
     override fun <T : Any> withToolChainingFrom(
         type: Class<T>,

@@ -1931,7 +1931,7 @@ Java::
 ----
 public interface AgenticTool<THIS extends AgenticTool<THIS>> extends Tool {
     LlmOptions getLlm();                              // LLM configuration
-    int getMaxIterations();                           // Max tool loop iterations (default: 20)
+    Integer getMaxIterations();                       // Max tool loop iterations (null: toolloop.max-iterations)
 
     THIS withLlm(LlmOptions llm);
     THIS withSystemPrompt(String prompt);
@@ -1948,7 +1948,7 @@ Kotlin::
 ----
 interface AgenticTool<THIS : AgenticTool<THIS>> : Tool {
     val llm: LlmOptions                              // LLM configuration
-    val maxIterations: Int                           // Max tool loop iterations (default: 20)
+    val maxIterations: Int?                          // Max tool loop iterations (null: toolloop.max-iterations)
 
     fun withLlm(llm: LlmOptions): THIS
     fun withSystemPrompt(prompt: String): THIS
