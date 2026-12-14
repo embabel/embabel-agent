@@ -69,11 +69,18 @@ class UnfoldedFacadeGuideToolTest {
             val facade = result.toolsToRemove
                 .find { it.definition.name == context.lastToolCall.toolName }
                 ?.unwrapAs<UnfoldingTool>()
-            if (facade == null || result.toolsToAdd.isEmpty()) return result
+            if (facade == null) return result
 
-            // 3. Add the guide next to the inner tools.
+            // 3. Keep only the facade's own inner tools that were added.
+            //    In a chain, toolsToAdd also holds tools from other strategies.
+            //    A selectable facade adds only some of its inner tools.
+            val innerToolNames = facade.innerTools.map { it.definition.name }.toSet()
+            val addedInnerTools = result.toolsToAdd.filter { it.definition.name in innerToolNames }
+            if (addedInnerTools.isEmpty()) return result
+
+            // 4. Add the guide next to the inner tools.
             //    Nothing else in the result changes.
-            return result.copy(toolsToAdd = result.toolsToAdd + guideTool(facade))
+            return result.copy(toolsToAdd = result.toolsToAdd + guideTool(facade, addedInnerTools))
         }
 
         /**
@@ -81,17 +88,17 @@ class UnfoldedFacadeGuideToolTest {
          * When the model calls it, it returns [guideText].
          * Built the same way as createGuideTool in 74491a574.
          */
-        private fun guideTool(facade: UnfoldingTool): Tool {
-            val innerToolNames = facade.innerTools.map { it.definition.name }
-            val text = guideText(facade)
+        private fun guideTool(facade: UnfoldingTool, addedInnerTools: List<Tool>): Tool {
+            val toolNames = addedInnerTools.map { it.definition.name }
+            val text = guideText(facade, addedInnerTools)
             return Tool.of(
                 name = facade.definition.name,
-                description = "Call a specific tool instead: " + innerToolNames.joinToString(", "),
+                description = "Call a specific tool instead: " + toolNames.joinToString(", "),
             ) { Tool.Result.text(text) }
         }
 
         /**
-         * The text the guide returns: each inner tool with its description,
+         * The text the guide returns: each added inner tool with its description,
          * then the facade's usage notes (childToolUsageNotes), if the developer set any.
          *
          * Example, for a facade created with
@@ -103,8 +110,8 @@ class UnfoldedFacadeGuideToolTest {
          *
          *     Start with fusedSearch. Use textSearch for exact phrases.
          */
-        private fun guideText(facade: UnfoldingTool): String {
-            val toolLines = facade.innerTools.map { "- ${it.definition.name}: ${it.definition.description}" }
+        private fun guideText(facade: UnfoldingTool, addedInnerTools: List<Tool>): String {
+            val toolLines = addedInnerTools.map { "- ${it.definition.name}: ${it.definition.description}" }
             val notes = facade.childToolUsageNotes?.takeIf { it.isNotBlank() }
             val lines = listOf("Use one of these tools directly:") + toolLines + listOfNotNull(notes?.let { "\n$it" })
             return lines.joinToString("\n")
@@ -502,6 +509,33 @@ class UnfoldedFacadeGuideToolTest {
         val reply = lastToolResult(sender, 2)
         assertTrue("- reference_docs_fusedSearch: search" in reply, reply)
         assertTrue("Prefer reference_docs_fusedSearch." in reply, reply)
+    }
+
+    /**
+     * A selectable facade adds only the inner tools its selector picks.
+     * The guide lists only those, as createGuideTool(invokedTool, selectedTools) did in 74491a574.
+     */
+    @Test
+    fun `selectable facade - guide lists only the selected tools`() {
+        val selected = innerTools.take(2)
+        val selectable = UnfoldingTool.selectable(
+            name = "reference_docs",
+            description = "Search the user's documents",
+            innerTools = innerTools,
+            inputSchema = Tool.InputSchema.empty(),
+        ) { selected }
+        val sender = MockLlmMessageSender(
+            responses = listOf(
+                MockLlmMessageSender.toolCallResponse("open", "reference_docs", "{}"),
+                MockLlmMessageSender.toolCallResponse("again", "reference_docs", "{}"),
+                MockLlmMessageSender.textResponse("ok"),
+            ),
+        )
+
+        run(sender, tools = listOf(selectable))
+
+        val reply = lastToolResult(sender, 2)
+        assertEquals(selected.map { it.definition.name }.toSet(), listedTools(reply), reply)
     }
 
     /**
