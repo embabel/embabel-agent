@@ -34,6 +34,9 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import com.networknt.schema.InputFormat
+import com.networknt.schema.SchemaRegistry
+import com.networknt.schema.SpecificationVersion
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -167,6 +170,35 @@ class JacksonOutputConverterTest {
         val title: String,
         val shape: Shape,
     )
+
+    data class EntityWithProperties(
+        val name: String,
+        val properties: Map<String, Any>,
+    )
+
+    @Nested
+    inner class MapPropertySchemaTests {
+
+        private fun errorsFor(json: String): List<Any> {
+            val schemaText = JacksonOutputConverter(EntityWithProperties::class.java, objectMapper).getJsonSchema()
+            val schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12).getSchema(schemaText)
+            return schema.validate(json, InputFormat.JSON)
+        }
+
+        @Test
+        fun `accepts populated map entries`() {
+            assertThat(
+                errorsFor("""{"name":"c","properties":{"governingLaw":"Illinois","count":2}}""")
+            ).isEmpty()
+        }
+
+        @Test
+        fun `still rejects unknown keys on the enclosing object`() {
+            assertThat(
+                errorsFor("""{"name":"c","properties":{},"extra":1}""")
+            ).isNotEmpty()
+        }
+    }
 
     @Nested
     inner class SchemaNormalizationTests {
