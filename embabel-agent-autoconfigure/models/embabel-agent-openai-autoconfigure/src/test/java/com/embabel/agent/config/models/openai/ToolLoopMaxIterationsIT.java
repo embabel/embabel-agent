@@ -105,8 +105,9 @@ class ToolLoopMaxIterationsIT {
     void maxIterationsSettingCapsACallThatSetsNoCap() {
         var tool = new ExportStatusTool();
 
-        var thrown = assertThrows(RuntimeException.class,
-                () -> ai.withDefaultLlm().withToolObject(tool).generateText(PROMPT));
+        var runner = ai.withDefaultLlm().withToolObject(tool);
+
+        var thrown = assertThrows(RuntimeException.class, () -> runner.generateText(PROMPT));
 
         var cap = capException(thrown);
         assertNotNull(cap, "expected MaxIterationsExceededException, got " + thrown);
@@ -119,8 +120,9 @@ class ToolLoopMaxIterationsIT {
     void perCallCapOverridesTheSetting() {
         var tool = new ExportStatusTool();
 
-        var thrown = assertThrows(RuntimeException.class,
-                () -> ai.withDefaultLlm().withToolObject(tool).withMaxToolIterations(2).generateText(PROMPT));
+        var runner = ai.withDefaultLlm().withToolObject(tool).withMaxToolIterations(2);
+
+        var thrown = assertThrows(RuntimeException.class, () -> runner.generateText(PROMPT));
 
         var cap = capException(thrown);
         assertNotNull(cap, "expected MaxIterationsExceededException, got " + thrown);
