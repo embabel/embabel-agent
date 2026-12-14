@@ -133,12 +133,18 @@ class LuceneSearchOperations @JvmOverloads constructor(
         }
     }
 
-    // Lazy initialization of existing chunks - called on first access
+    // Lazy initialization of existing chunks - called on first access.
+    // Volatile so the unlocked check below sees a load that another thread has finished.
+    @Volatile
     private var chunksLoaded = false
     private fun ensureChunksLoaded() {
-        if (!chunksLoaded && indexPath != null) {
-            logger.info("Triggering lazy loading of existing chunks...")
+        if (chunksLoaded || indexPath == null) return
+        synchronized(this) {
+            // Checked again under the lock: a thread that waited here while another thread loaded
+            // must not load again, or it would put stored copies back over writes made since.
+            if (chunksLoaded) return
             if (DirectoryReader.indexExists(directory)) {
+                logger.info("Triggering lazy loading of existing chunks...")
                 loadExistingChunks()
             }
             chunksLoaded = true

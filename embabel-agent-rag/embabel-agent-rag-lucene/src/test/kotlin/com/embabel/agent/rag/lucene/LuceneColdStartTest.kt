@@ -36,8 +36,20 @@ import com.embabel.agent.tools.file.FileReadTools
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Path
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class LuceneColdStartTest {
+
+    private companion object {
+        // Each round races a cold load again; one round can pass by luck when the lock is missing.
+        const val ROUNDS = 20
+        // Threads that trigger the first load by reading while the writer saves.
+        const val READERS = 4
+        const val TIMEOUT_SECONDS = 30L
+    }
 
     @TempDir
     lateinit var indexPath: Path
@@ -147,6 +159,31 @@ class LuceneColdStartTest {
             assertEquals(elementCount, repository.clear())
             // Cleared chunks remain absent when the memory cache is initialized.
             assertTrue(repository.findAll(Chunk::class.java).isEmpty())
+        }
+    }
+
+    @Test
+    fun `concurrent first access does not lose a write`() {
+        repeat(ROUNDS) { round ->
+            // Each round saves a new title, so the stored copy a late load would bring back is the previous one.
+            val title = "Updated $round"
+            store().use { repository ->
+                val start = CountDownLatch(1)
+                val pool = Executors.newFixedThreadPool(READERS + 1)
+                try {
+                    val readers = List(READERS) {
+                        pool.submit(Callable { start.await(); repository.findById("section") })
+                    }
+                    val writer = pool.submit(Callable { start.await(); repository.save(document.copy(title = title)) })
+                    // Release all threads at once, so each of them can reach the first load together.
+                    start.countDown()
+                    (readers + writer).forEach { it.get(TIMEOUT_SECONDS, TimeUnit.SECONDS) }
+                } finally {
+                    pool.shutdownNow()
+                }
+                // A second load that finished after the save must not have put the stored copy back.
+                assertEquals(title, repository.findAll(NavigableDocument::class.java).single().title)
+            }
         }
     }
 }
