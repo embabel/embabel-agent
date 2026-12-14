@@ -110,6 +110,8 @@ abstract class AbstractLlmOperations(
     protected fun getTimeoutMillis(llmOptions: LlmOptions): Long =
         (llmOptions.timeout ?: promptsProperties.defaultTimeout).toMillis()
 
+    protected open val timeoutAppliesToAttempt: Boolean = true
+
     /**
      * Execute an LLM operation with timeout.
      * Wraps the operation in a CompletableFuture with configured timeout.
@@ -214,12 +216,16 @@ abstract class AbstractLlmOperations(
                     made++
                     val attemptStarted = Instant.now()
                     try {
-                        executeWithTimeout(
-                            interactionId = interaction.id.value,
-                            llmOptions = interaction.llm,
-                            attempt = made,
-                            operation = operation,
-                        )
+                        if (timeoutAppliesToAttempt) {
+                            executeWithTimeout(
+                                interactionId = interaction.id.value,
+                                llmOptions = interaction.llm,
+                                attempt = made,
+                                operation = operation,
+                            )
+                        } else {
+                            operation()
+                        }
                     } catch (t: Throwable) {
                         // Timed here, not at the next callback, which only runs after the backoff wait
                         lastFailure = Duration.between(attemptStarted, Instant.now())

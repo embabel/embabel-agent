@@ -45,3 +45,22 @@ internal class StructuredOutputLlmMessageSender(
         }
     }
 }
+
+internal class TimedLlmMessageSender(
+    private val delegate: LlmMessageSender,
+    private val withTimeout: (() -> LlmMessageResponse) -> LlmMessageResponse,
+) : RequestAwareLlmMessageSender {
+
+    override fun call(
+        messages: List<Message>,
+        tools: List<Tool>,
+    ): LlmMessageResponse = withTimeout { delegate.call(messages, tools) }
+
+    override fun call(request: LlmMessageRequest): LlmMessageResponse = withTimeout {
+        if (delegate is RequestAwareLlmMessageSender) {
+            delegate.call(request)
+        } else {
+            delegate.call(request.messages, request.tools)
+        }
+    }
+}

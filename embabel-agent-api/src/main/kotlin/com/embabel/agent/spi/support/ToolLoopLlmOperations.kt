@@ -145,6 +145,8 @@ open class ToolLoopLlmOperations(
     objectMapper = objectMapper,
 ) {
 
+    override val timeoutAppliesToAttempt: Boolean = false
+
     override fun <O> doTransform(
         messages: List<Message>,
         interaction: LlmInteraction,
@@ -162,7 +164,7 @@ open class ToolLoopLlmOperations(
         val llm = chooseLlm(interaction.llm)
         val promptContributions = buildPromptContributions(interaction, llm)
 
-        val messageSender = createMessageSender(llm, interaction.llm, llmRequestEvent)
+        val messageSender = timedMessageSender(createMessageSender(llm, interaction.llm, llmRequestEvent), interaction)
 
         val converter = if (outputClass != String::class.java) {
             createOutputConverter(outputClass, interaction)
@@ -258,7 +260,7 @@ open class ToolLoopLlmOperations(
         val llm = chooseLlm(interaction.llm)
         val promptContributions = buildPromptContributions(interaction, llm)
 
-        val messageSender = createMessageSender(llm, interaction.llm, llmRequestEvent)
+        val messageSender = timedMessageSender(createMessageSender(llm, interaction.llm, llmRequestEvent), interaction)
 
         val converter = createMaybeReturnOutputConverter(outputClass, interaction)!!
 
@@ -371,7 +373,7 @@ open class ToolLoopLlmOperations(
         val llm = chooseLlm(interaction.llm)
         val promptContributions = buildPromptContributions(interaction, llm)
 
-        val messageSender = createMessageSender(llm, interaction.llm, llmRequestEvent)
+        val messageSender = timedMessageSender(createMessageSender(llm, interaction.llm, llmRequestEvent), interaction)
 
         val converter = if (outputClass != String::class.java) {
             createOutputConverter(outputClass, interaction)
@@ -517,7 +519,7 @@ open class ToolLoopLlmOperations(
             val llm = chooseLlm(interaction.llm)
             val promptContributions = buildPromptContributions(interaction, llm)
 
-            val messageSender = createMessageSender(llm, interaction.llm, llmRequestEvent)
+            val messageSender = timedMessageSender(createMessageSender(llm, interaction.llm, llmRequestEvent), interaction)
 
             val converter = createMaybeReturnOutputConverter(outputClass, interaction)!!
 
@@ -697,6 +699,17 @@ open class ToolLoopLlmOperations(
         llmRequestEvent: LlmRequestEvent<*>? = null,
     ): LlmMessageSender {
         return llm.createMessageSender(options)
+    }
+
+    private fun timedMessageSender(
+        delegate: LlmMessageSender,
+        interaction: LlmInteraction,
+    ): LlmMessageSender = TimedLlmMessageSender(delegate) { request ->
+        executeWithTimeout(
+            interactionId = interaction.id.value,
+            llmOptions = interaction.llm,
+            operation = request,
+        )
     }
 
     private fun structuredOutputMessageSender(
