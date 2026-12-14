@@ -232,8 +232,8 @@ class JacksonOutputConverterTest {
         @Test
         fun `keeps a map a customizer explicitly closes`() {
             val closeMaps = { b: com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder ->
-                b.forTypesInGeneral().withTypeAttributeOverride { node, scope, _ ->
-                    if (scope.type.isInstanceOf(Map::class.java)) node.put("additionalProperties", false)
+                b.forTypesInGeneral().withAdditionalPropertiesResolver { scope ->
+                    if (scope.type.isInstanceOf(Map::class.java)) Void::class.java else null
                 }
                 Unit
             }
