@@ -205,9 +205,6 @@ abstract class AbstractAgentProcess(
     /** Makes this process's collector the ledger entry for its id; the repository calls it when it saves the process. */
     internal fun registerBilling() { writeCollector }
 
-    /** Removes this process's entry from the ledger it records into; a reference you hold keeps reporting its spend. */
-    internal fun retireBilling() = ledger.remove(id)
-
     internal val unpricedModelTracker = UnpricedModelTracker(read = { costCollector }, write = { writeCollector })
 
     override fun ownCost(): Double = costCollector.ownCost()

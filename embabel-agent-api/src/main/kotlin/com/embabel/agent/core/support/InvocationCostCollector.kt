@@ -38,6 +38,7 @@ import javax.annotation.concurrent.ThreadSafe
 @ThreadSafe
 internal class InvocationCostCollector(
     private val children: () -> List<InvocationCostCollector> = { emptyList() },
+    private val legacy: AgentProcess? = null,
 ) : ProcessBilling {
 
     /** Every LLM invocation recorded on this process, in order; copy-on-write so readers never block recording. */
@@ -270,7 +271,7 @@ internal class InvocationCostCollector(
     private fun <T> walkSubtree(
         identity: T,
         combine: (T, T) -> T,
-        own: (OwnState) -> T,
+        own: (Figures) -> T,
         shortCircuit: (T) -> Boolean = { false },
     ): T {
         val existing = activeWalk.get()
@@ -286,12 +287,12 @@ internal class InvocationCostCollector(
         walk: WalkPath,
         identity: T,
         combine: (T, T) -> T,
-        own: (OwnState) -> T,
+        own: (Figures) -> T,
         shortCircuit: (T) -> Boolean,
     ): T {
         if (!walk.enter(this)) return identity
         try {
-            var acc = own(ownState.get())
+            var acc = own(legacy?.let(::LegacyFigures) ?: ownState.get())
             if (shortCircuit(acc)) return acc
             for (child in children()) {
                 acc = combine(acc, child.walkSubtree(walk, identity, combine, own, shortCircuit))
@@ -330,27 +331,13 @@ internal class InvocationCostCollector(
     companion object {
         /**
          * A childless collector whose figures are [process]'s own cost, usage, model, count and flag
-         * methods at this moment, which already include its descendants. For child processes that are not
-         * the standard concrete classes and so may override those methods without recording into a ledger.
+         * methods, each read only when a roll-up asks for it. Those methods already include the
+         * process's descendants, so a chain of such children is read once per level, not once per figure.
+         * For child processes that are not the standard concrete classes and so may override those methods
+         * without recording into a ledger.
          */
         internal fun readingLegacyMethodsOf(process: AgentProcess): InvocationCostCollector =
-            InvocationCostCollector().also {
-                it.ownState.set(
-                    OwnState(
-                        recordedLlmCost = process.cost(),
-                        recordedEmbeddingCost = process.embeddingCost(),
-                        llmUsage = process.usage(),
-                        embeddingPromptTokens = process.embeddingUsage().promptTokens ?: 0,
-                        llmInvocationCount = process.llmInvocationCount(),
-                        embeddingInvocationCount = process.embeddingInvocationCount(),
-                        recordedCostEstimated = process.anyCostEstimated(),
-                        recordedUnpricedLlmModels = immutableCopy(process.unpricedLlmModels()),
-                        recordedUnpricedEmbeddingModels = immutableCopy(process.unpricedEmbeddingModels()),
-                        llmModelsByName = process.modelsUsed().associateBy { m -> m.name },
-                        embeddingModelsByName = process.embeddingModelsUsed().associateBy { m -> m.name },
-                    )
-                )
-            }
+            InvocationCostCollector(legacy = process)
 
         private val activeWalk: ThreadLocal<WalkPath?> = ThreadLocal()
 
@@ -367,6 +354,48 @@ internal class InvocationCostCollector(
         }
     }
 
+    /** The figures a roll-up folds, read from a collector's own state or from a custom child's methods. */
+    private interface Figures {
+        val llmCost: Double
+        val embeddingCost: Double
+        val llmUsage: Usage
+        val embeddingPromptTokens: Int
+        val llmInvocationCount: Int
+        val embeddingInvocationCount: Int
+        val costEstimated: Boolean
+        val unpricedLlmModels: Set<String>
+        val unpricedEmbeddingModels: Set<String>
+        val llmModelsByName: Map<String, LlmMetadata>
+        val embeddingModelsByName: Map<String, EmbeddingServiceMetadata>
+
+        fun toBillingTotals(): BillingTotals = BillingTotals(
+            llmCost = llmCost,
+            embeddingCost = embeddingCost,
+            llmUsage = llmUsage,
+            embeddingUsage = Usage(embeddingPromptTokens, null, null),
+            llmInvocationCount = llmInvocationCount,
+            embeddingInvocationCount = embeddingInvocationCount,
+            costEstimated = costEstimated,
+            unpricedLlmModels = unpricedLlmModels,
+            unpricedEmbeddingModels = unpricedEmbeddingModels,
+        )
+    }
+
+    /** [Figures] that call [process]'s legacy methods on demand, one method per figure asked for. */
+    private class LegacyFigures(private val process: AgentProcess) : Figures {
+        override val llmCost get() = process.cost()
+        override val embeddingCost get() = process.embeddingCost()
+        override val llmUsage get() = process.usage()
+        override val embeddingPromptTokens get() = process.embeddingUsage().promptTokens ?: 0
+        override val llmInvocationCount get() = process.llmInvocationCount()
+        override val embeddingInvocationCount get() = process.embeddingInvocationCount()
+        override val costEstimated get() = process.anyCostEstimated()
+        override val unpricedLlmModels get() = process.unpricedLlmModels()
+        override val unpricedEmbeddingModels get() = process.unpricedEmbeddingModels()
+        override val llmModelsByName get() = process.modelsUsed().associateBy { it.name }
+        override val embeddingModelsByName get() = process.embeddingModelsUsed().associateBy { it.name }
+    }
+
     /**
      * Immutable own-process billing figures. [restored] carries the spend, estimated flag and unpriced
      * models brought back by [restore]; usage, models used and invocation counts are not restored, so
@@ -375,38 +404,25 @@ internal class InvocationCostCollector(
     private data class OwnState(
         val recordedLlmCost: Double = 0.0,
         val recordedEmbeddingCost: Double = 0.0,
-        val llmUsage: Usage = Usage(0, 0, null),
-        val embeddingPromptTokens: Int = 0,
-        val llmInvocationCount: Int = 0,
-        val embeddingInvocationCount: Int = 0,
+        override val llmUsage: Usage = Usage(0, 0, null),
+        override val embeddingPromptTokens: Int = 0,
+        override val llmInvocationCount: Int = 0,
+        override val embeddingInvocationCount: Int = 0,
         val recordedCostEstimated: Boolean = false,
         val recordedUnpricedLlmModels: Set<String> = emptySet(),
         val recordedUnpricedEmbeddingModels: Set<String> = emptySet(),
-        val llmModelsByName: Map<String, LlmMetadata> = emptyMap(),
-        val embeddingModelsByName: Map<String, EmbeddingServiceMetadata> = emptyMap(),
+        override val llmModelsByName: Map<String, LlmMetadata> = emptyMap(),
+        override val embeddingModelsByName: Map<String, EmbeddingServiceMetadata> = emptyMap(),
         val restored: BillingState = BillingState.EMPTY,
         val warnedModels: Set<String> = emptySet(),
-    ) {
-        val llmCost: Double get() = restored.llmCost + recordedLlmCost
-        val embeddingCost: Double get() = restored.embeddingCost + recordedEmbeddingCost
-        val costEstimated: Boolean get() = restored.costEstimated || recordedCostEstimated
-        val unpricedLlmModels: Set<String>
+    ) : Figures {
+        override val llmCost: Double get() = restored.llmCost + recordedLlmCost
+        override val embeddingCost: Double get() = restored.embeddingCost + recordedEmbeddingCost
+        override val costEstimated: Boolean get() = restored.costEstimated || recordedCostEstimated
+        override val unpricedLlmModels: Set<String>
             get() = combineUnmodifiable(restored.unpricedLlmModels, recordedUnpricedLlmModels)
-        val unpricedEmbeddingModels: Set<String>
+        override val unpricedEmbeddingModels: Set<String>
             get() = combineUnmodifiable(restored.unpricedEmbeddingModels, recordedUnpricedEmbeddingModels)
-        val embeddingUsage: Usage get() = Usage(embeddingPromptTokens, null, null)
-
-        fun toBillingTotals(): BillingTotals = BillingTotals(
-            llmCost = llmCost,
-            embeddingCost = embeddingCost,
-            llmUsage = llmUsage,
-            embeddingUsage = embeddingUsage,
-            llmInvocationCount = llmInvocationCount,
-            embeddingInvocationCount = embeddingInvocationCount,
-            costEstimated = costEstimated,
-            unpricedLlmModels = unpricedLlmModels,
-            unpricedEmbeddingModels = unpricedEmbeddingModels,
-        )
 
         fun withLlm(
             invocation: LlmInvocation,

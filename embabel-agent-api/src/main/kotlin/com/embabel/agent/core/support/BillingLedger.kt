@@ -39,7 +39,7 @@ import javax.annotation.concurrent.ThreadSafe
  * Lifetime: a process that is not ephemeral adopts the entry for its id when it first needs
  * a collector, so processes the repository never keeps (ephemeral ones) are never retained here. The
  * repository removes the entry by id when it deletes or evicts the process. A process still holding its collector after that keeps
- * reporting its own spend. Reads for an id with no entry return empty figures and create nothing.
+ * reporting its own spend. Reads for an id with no entry create nothing: its own figures are empty, and totals still sums its children.
  *
  * @param childProcesses direct child processes of a process id, resolved on every roll-up
  * so children spawned later are included

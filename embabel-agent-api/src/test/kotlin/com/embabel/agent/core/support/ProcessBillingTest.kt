@@ -48,6 +48,7 @@ import com.embabel.common.util.EmbabelObjectMapperHolder
 import com.embabel.plan.Goal
 import com.embabel.plan.Planner
 import com.embabel.plan.WorldState
+import io.mockk.every
 import io.mockk.mockk
 import com.embabel.agent.spi.config.spring.ProcessRepositoryProperties
 import org.junit.jupiter.api.Assertions.assertNull
@@ -579,6 +580,22 @@ class ProcessBillingTest {
         }
 
         @Test
+        fun `deleting a custom process retires the entry a budget warning wrote into the wrapping ledger`() {
+            val runtime = InMemoryAgentProcessRepository()
+            val outer = object : AgentProcessRepository by runtime {}
+            val services = (dummyPlatformServices() as SpringContextPlatformServices).copy(agentProcessRepository = outer)
+            val custom = mockk<AgentProcess>(relaxed = true)
+            every { custom.id } returns "custom"
+            every { custom.processContext.platformServices } returns services
+            services.billingLedger.markModelWarned("custom", "local-llm")
+            assertEquals(1, services.billingLedger.size)
+
+            runtime.delete(custom)
+
+            assertEquals(0, services.billingLedger.size)
+        }
+
+        @Test
         fun `deleting a process retires the entry for its id even when the process was never saved`() {
             val repository = InMemoryAgentProcessRepository()
             val services = lifecycleServices(repository)
@@ -605,7 +622,6 @@ class ProcessBillingTest {
             assertEquals(2, a.llmInvocationCount())
         }
 
-        // Captain's ruling on the budget-compatibility question: budgets keep seeing a custom child.
         @Test
         fun `a child subclass overriding its cost methods still reaches the parent's totals and budget flags`() {
             val parent = newProcess("legacy-parent")
@@ -635,6 +651,41 @@ class ProcessBillingTest {
             assertTrue(parent.anyCostEstimated())
             assertEquals(setOf("local-llm"), parent.unpricedLlmModels())
             assertEquals(0.502, platformServices.billingLedger.totals("legacy-parent").llmCost, 1e-12)
+        }
+
+        @Test
+        fun `a chain of custom children is read once per level for one figure`() {
+            val calls = java.util.concurrent.ConcurrentHashMap<String, Int>()
+            fun custom(id: String, parentId: String) = object : SimpleAgentProcess(
+                id = id,
+                parentId = parentId,
+                agent = SimpleTestAgent,
+                processOptions = ProcessOptions(),
+                blackboard = InMemoryBlackboard(),
+                platformServices = platformServices,
+                plannerFactory = DefaultPlannerFactory,
+            ) {
+                override fun cost(): Double {
+                    calls.merge(id, 1, Int::plus)
+                    return super.cost()
+                }
+
+                override fun usage(): Usage {
+                    calls.merge("$id-usage", 1, Int::plus)
+                    return super.usage()
+                }
+            }
+
+            val root = newProcess("chain-root")
+            custom("chain-middle", "chain-root").also { countingRepository.save(it) }
+            val leaf = custom("chain-leaf", "chain-middle").also { countingRepository.save(it) }
+            leaf.recordLlmInvocation(llmCall(pricedLlm, promptTokens = 1_000, completionTokens = 0))
+
+            assertEquals(0.002, root.cost(), 1e-12)
+            assertEquals(mapOf("chain-middle" to 1, "chain-leaf" to 1), calls)
+            assertEquals(1_000, root.usage().promptTokens)
+            assertEquals(1, calls["chain-middle-usage"])
+            assertEquals(1, calls["chain-leaf-usage"])
         }
 
         @Test

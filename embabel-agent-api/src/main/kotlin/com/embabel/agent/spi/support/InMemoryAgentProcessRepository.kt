@@ -81,12 +81,13 @@ class InMemoryAgentProcessRepository(
     }
 
     /**
-     * Removes the process's entry from this repository's ledger and from the ledger it records into,
-     * which differs when a persistent repository wraps this one.
+     * Removes the process's entry from this repository's ledger and from the ledger of the repository
+     * its services use, which differs when a persistent repository wraps this one. Any process type
+     * counts: a custom one can have an entry through a public ledger write or a budget warning.
      */
     private fun retireBilling(process: AgentProcess) {
         BillingLedger.of(this).remove(process.id)
-        (process as? AbstractAgentProcess)?.retireBilling()
+        BillingLedger.of(process.processContext.platformServices.agentProcessRepository).remove(process.id)
     }
 
     /**

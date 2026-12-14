@@ -33,11 +33,11 @@ The cost methods on `AgentProcess`, such as `cost()`, `totalCost()` and `unprice
 
 Entries follow the process repository, not the process:
 
-- A process enters the ledger when it first records spend, under its id. Writing through the ledger and through the process reach the same entry, and reading a process that never recorded anything adds nothing.
+- A process enters the ledger under its id when the in-memory repository saves it or when it first records spend, restores state or marks a warning. Writing through the ledger and through the process reach the same entry, and reading a process that was never saved or written to adds nothing.
 - An ephemeral process is never kept by a repository, so it never enters the ledger. It still reports its own spend through its own methods.
-- The repository removes the entry by id when it deletes or evicts the process, including every process in an evicted hierarchy. A reference you kept to that process still reports its own spend, but a parent no longer sees it.
+- The repository removes the entry by id, for any kind of process, when it deletes, clears or evicts it, including every process in an evicted hierarchy. A reference you kept to that process still reports its own spend, but a parent no longer sees it.
 - Reading an id with no entry adds nothing. `totals` still sums that id's registered children, and `ownTotals` and `state` return empty figures.
-- A child process that does not record into the ledger, such as a custom `AgentProcess` overriding `cost()`, is not included in its parent's totals.
+- A child process that is not a standard concrete class, such as a custom `AgentProcess` overriding `cost()`, is read through its own cost, usage, model, count and flag methods, so its parent's `cost()`, `usage()` and budgets still include it. `billingLedger.totals` reads the same way.
 
 ==== Thinking and cache tokens
 
