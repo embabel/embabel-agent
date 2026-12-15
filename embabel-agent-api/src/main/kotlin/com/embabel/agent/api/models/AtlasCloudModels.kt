@@ -19,7 +19,7 @@ package com.embabel.agent.api.models
  * Provides constants for Atlas Cloud model identifiers.
  * Atlas Cloud exposes models from multiple vendors through an OpenAI-compatible API.
  *
- * @see <a href="https://www.atlascloud.ai/models">Atlas Cloud Models</a>
+ * @see <a href="https://www.atlascloud.ai/models?utm_source=github&utm_medium=link&utm_campaign=embabel-agent">Atlas Cloud Models</a>
  */
 class AtlasCloudModels {
 
