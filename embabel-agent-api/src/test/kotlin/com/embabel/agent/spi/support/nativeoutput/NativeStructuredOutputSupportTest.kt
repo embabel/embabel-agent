@@ -546,6 +546,22 @@ class NativeStructuredOutputSupportTest {
         }
 
         @Test
+        fun `rejects open Map schema — type object without properties`() {
+            // JacksonOutputConverter emits {"type":"object"} for Map<String, Any>
+            assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(
+                """{"type":"object"}"""
+            ))).isFalse()
+        }
+
+        @Test
+        fun `rejects typed Map schema — additionalProperties holds the value schema`() {
+            // JacksonOutputConverter emits this for Map<String, Child>
+            assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(
+                """{"type":"object","additionalProperties":{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"],"additionalProperties":false}}"""
+            ))).isFalse()
+        }
+
+        @Test
         fun `rejects empty schema — untyped Any or Object`() {
             // Any/Object with no schema annotation produces {} — no type, no properties
             assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(

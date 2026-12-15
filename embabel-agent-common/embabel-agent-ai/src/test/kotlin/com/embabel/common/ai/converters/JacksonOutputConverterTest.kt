@@ -34,6 +34,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder
 import com.networknt.schema.InputFormat
 import com.networknt.schema.SchemaRegistry
 import com.networknt.schema.SpecificationVersion
@@ -183,10 +184,11 @@ class JacksonOutputConverterTest {
     @Nested
     inner class MapPropertySchemaTests {
 
+        @Suppress("UNCHECKED_CAST")
         private fun errorsFor(
             type: Class<*>,
             json: String,
-            customize: (com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder) -> Unit = {},
+            customize: (SchemaGeneratorConfigBuilder) -> Unit = {},
         ): List<Any> {
             val converter = object : JacksonOutputConverter<Any>(type as Class<Any>, objectMapper) {
                 override fun schemaGeneratorConfigBuilder() = super.schemaGeneratorConfigBuilder().also(customize)
@@ -231,7 +233,7 @@ class JacksonOutputConverterTest {
 
         @Test
         fun `keeps a map a customizer explicitly closes`() {
-            val closeMaps = { b: com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder ->
+            val closeMaps = { b: SchemaGeneratorConfigBuilder ->
                 b.forTypesInGeneral().withAdditionalPropertiesResolver { scope ->
                     if (scope.type.isInstanceOf(Map::class.java)) Void::class.java else null
                 }
@@ -239,6 +241,9 @@ class JacksonOutputConverterTest {
             }
             assertThat(
                 errorsFor(EntityWithProperties::class.java, """{"name":"c","properties":{"k":1}}""", closeMaps)
+            ).isNotEmpty()
+            assertThat(
+                errorsFor(TypedMapHolder::class.java, """{"children":{"a":{"count":1}}}""", closeMaps)
             ).isNotEmpty()
         }
     }
