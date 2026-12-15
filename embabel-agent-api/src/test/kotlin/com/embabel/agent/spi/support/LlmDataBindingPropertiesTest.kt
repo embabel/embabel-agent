@@ -79,6 +79,31 @@ class LlmDataBindingPropertiesTest {
         }
 
         @Test
+        fun `retryTemplate does not retry once the thread is interrupted`() {
+            val properties = LlmDataBindingProperties(maxAttempts = 3)
+            val retryTemplate = properties.retryTemplate("test")
+
+            var attemptCount = 0
+            try {
+                val exception = assertThrows<RuntimeException> {
+                    retryTemplate.execute<Unit, RuntimeException> {
+                        attemptCount++
+                        Thread.currentThread().interrupt()
+                        throw RuntimeException("Interrupted while waiting")
+                    }
+                }
+
+                // The original exception, not one from an interrupted backoff sleep
+                assertEquals(RuntimeException::class.java, exception.javaClass)
+                assertEquals("Interrupted while waiting", exception.message)
+                assertEquals(1, attemptCount)
+                assertTrue(Thread.currentThread().isInterrupted, "the interrupt flag is kept")
+            } finally {
+                Thread.interrupted()
+            }
+        }
+
+        @Test
         fun `retryTemplate propagates blackboard updater from ReplanRequestedException`() {
             val properties = LlmDataBindingProperties(maxAttempts = 5)
             val retryTemplate = properties.retryTemplate("test")
