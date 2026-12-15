@@ -40,6 +40,7 @@ import com.embabel.chat.AssistantMessage
 import com.embabel.chat.AssistantMessageWithToolCalls
 import com.embabel.chat.Message
 import com.embabel.chat.ToolCall
+import com.embabel.chat.ToolResultMessage
 import com.embabel.chat.UserMessage
 import com.embabel.common.ai.model.DefaultOptionsConverter
 import com.embabel.common.ai.model.LlmOptions
@@ -343,6 +344,32 @@ class CompletedToolCallsTest {
                 release.countDown()
                 executor.shutdownNow()
             }
+        }
+    }
+
+    @Nested
+    inner class SlowToolAndLlmTimeout {
+
+        @Test
+        fun `slow tool that outlasts the LLM timeout runs exactly once`() {
+            val runs = AtomicInteger()
+            val slowEmail = TestTool("send_email", "Sends an email") {
+                runs.incrementAndGet()
+                // Longer than the LLM timeout, so the first attempt times out while the tool runs,
+                // and shorter than the retry's wait for it
+                Thread.sleep(1_500)
+                Tool.Result.text("""{"sent": true}""")
+            }
+            // The timed-out attempt keeps running in the background, so answer by content, not by turn
+            val sender = LlmMessageSender { messages, _ ->
+                if (messages.any { it is ToolResultMessage }) text("done") else toolCall("call_1")
+            }
+            val result = createObject(
+                sender, String::class.java, listOf(slowEmail),
+                llmTimeout = Duration.ofSeconds(1),
+            )
+            assertEquals("done", result)
+            assertEquals(1, runs.get())
         }
     }
 
