@@ -95,7 +95,7 @@ class PowerTokensModelsListIT {
                 Thread.sleep(PROBE_BACKOFF_MILLIS * (attempt + 1))
             }
         }
-        fail(
+        fail<Nothing>(
             "The 401 probe produced no HTTP status in $PROBE_ATTEMPTS attempts " +
                 "(${PROBE_ATTEMPTS - 1} retries, ${PROBE_BACKOFF_MILLIS}ms base backoff); " +
                 "the validation call never reached a determinate answer"
