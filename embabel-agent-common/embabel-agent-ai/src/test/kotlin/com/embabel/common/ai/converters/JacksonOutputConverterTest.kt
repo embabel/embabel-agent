@@ -231,17 +231,22 @@ class JacksonOutputConverterTest {
             ).isNotEmpty()
         }
 
+        private val closeMaps = { b: SchemaGeneratorConfigBuilder ->
+            b.forTypesInGeneral().withAdditionalPropertiesResolver { scope ->
+                if (scope.type.isInstanceOf(Map::class.java)) Void::class.java else null
+            }
+            Unit
+        }
+
         @Test
         fun `keeps a map a customizer explicitly closes`() {
-            val closeMaps = { b: SchemaGeneratorConfigBuilder ->
-                b.forTypesInGeneral().withAdditionalPropertiesResolver { scope ->
-                    if (scope.type.isInstanceOf(Map::class.java)) Void::class.java else null
-                }
-                Unit
-            }
             assertThat(
                 errorsFor(EntityWithProperties::class.java, """{"name":"c","properties":{"k":1}}""", closeMaps)
             ).isNotEmpty()
+        }
+
+        @Test
+        fun `keeps a typed map a customizer explicitly closes`() {
             assertThat(
                 errorsFor(TypedMapHolder::class.java, """{"children":{"a":{"count":1}}}""", closeMaps)
             ).isNotEmpty()
