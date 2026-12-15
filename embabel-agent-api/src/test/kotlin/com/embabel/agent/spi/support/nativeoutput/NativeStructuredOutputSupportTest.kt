@@ -537,11 +537,27 @@ class NativeStructuredOutputSupportTest {
     inner class MapAndUntypedCompatibilityTests {
 
         @Test
-        fun `rejects Map schema — type object with no properties`() {
-            // Map<K,V> via Victools produces {"type":"object","additionalProperties":false}
+        fun `rejects closed object schema — type object with no properties`() {
+            // A closed object without named properties, such as a Map from a customized generator
             // OpenAI strict mode requires a non-empty properties field; fall back to prompt-based
             assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(
                 """{"type":"object","additionalProperties":false}"""
+            ))).isFalse()
+        }
+
+        @Test
+        fun `rejects open Map schema — type object without properties`() {
+            // JacksonOutputConverter emits {"type":"object"} for Map<String, Any>
+            assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(
+                """{"type":"object"}"""
+            ))).isFalse()
+        }
+
+        @Test
+        fun `rejects typed Map schema — additionalProperties holds the value schema`() {
+            // JacksonOutputConverter emits this for Map<String, Child>
+            assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(
+                """{"type":"object","additionalProperties":{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"],"additionalProperties":false}}"""
             ))).isFalse()
         }
 
