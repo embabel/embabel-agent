@@ -76,6 +76,10 @@ class DockerSandboxSession(
     override var state: SandboxSession.SessionState = SandboxSession.SessionState.ACTIVE
         private set
 
+    @Volatile
+    internal var cleanupPending = false
+        private set
+
     /** The Docker container ID (short form). */
     @Volatile
     var containerId: String? = null
@@ -168,9 +172,6 @@ class DockerSandboxSession(
             val remaining = request.timeout - started.elapsedNow()
             if (!locked || !remaining.isPositive()) ExecutionResult.TimedOut(duration = started.elapsedNow())
             else {
-                check(state == SandboxSession.SessionState.ACTIVE) {
-                    "Cannot execute in session '$id' with state $state"
-                }
                 // A callback may close the session or copy a file, so release its lock before awaiting callbacks.
                 when (val result = executeCommand(request.copy(timeout = remaining), ::finishProcess)) {
                     is ExecutionResult.Completed -> result.copy(duration = started.elapsedNow())
@@ -229,6 +230,7 @@ class DockerSandboxSession(
         try {
             locked = operationLock.tryLock(deadline.remainingNanos(), TimeUnit.NANOSECONDS)
             if (!locked) throw IOException("Artifact publication timed out waiting for the session")
+            checkCleanupNotPending()
             check(state == SandboxSession.SessionState.ACTIVE) { "Cannot publish from session '$id' with state $state" }
             val cid = requireNotNull(containerId) { "No container ID" }
             return action(cid, export, deadline)
@@ -256,6 +258,7 @@ class DockerSandboxSession(
 
     private companion object {
         private val COPY_TIMEOUT = 30.seconds
+        private val CLOSE_TIMEOUT = 10.seconds
 
         // POSIX sh only: no Python, hashing utility, or temporary container file required.
         val VALIDATE_PUBLISH_SOURCE = """
@@ -282,6 +285,7 @@ class DockerSandboxSession(
     }
 
     private fun executeCommand(request: ExecutionRequest, onProcessFinished: () -> Unit): ExecutionResult {
+        checkCleanupNotPending()
         check(state == SandboxSession.SessionState.ACTIVE) {
             "Cannot execute in session '$id' with state $state"
         }
@@ -306,7 +310,9 @@ class DockerSandboxSession(
 
         logger.debug("Session '{}' exec: {}", id, request.command.joinToString(" ").take(100))
 
-        val result = ProcessExecution.run(ProcessBuilder(execCmd), request, onProcessFinished)
+        val result = ProcessExecution.run(
+            ProcessBuilder(execCmd), request, dropCallbackLinesOnOverflow = true, onProcessFinished = onProcessFinished,
+        )
         return if (result is ExecutionResult.Completed) result.copy(
             stdout = result.stdout.replace("\r\n", "\n").removeSuffix("\n").trimEnd('\r'),
         ) else result
@@ -334,6 +340,7 @@ class DockerSandboxSession(
         try {
             locked = operationLock.tryLock(COPY_TIMEOUT.inWholeNanoseconds, TimeUnit.NANOSECONDS)
             if (!locked) throw IOException("File copy timed out waiting for the session")
+            checkCleanupNotPending()
             val cid = containerId ?: throw IllegalStateException("No container")
             action(cid) { command ->
                 when (val result = ProcessExecution.run(ProcessBuilder(command),
@@ -378,6 +385,7 @@ class DockerSandboxSession(
     override fun pause() = operationLock.withLock { pauseContainer() }
 
     private fun pauseContainer() {
+        checkCleanupNotPending()
         if (state != SandboxSession.SessionState.ACTIVE) return
         val cid = containerId ?: return
 
@@ -401,6 +409,7 @@ class DockerSandboxSession(
     override fun resume() = operationLock.withLock { resumeContainer() }
 
     private fun resumeContainer() {
+        checkCleanupNotPending()
         check(state == SandboxSession.SessionState.PAUSED) {
             "Cannot resume session '$id' with state $state"
         }
@@ -419,11 +428,19 @@ class DockerSandboxSession(
         logger.info("Session '{}' ({}) resumed", label, id)
     }
 
+    /**
+     * Close the session once Docker confirms the container is gone. If removal fails,
+     * the container remains tracked and a later close can retry.
+     */
     override fun close() = operationLock.withLock { closeContainer() }
 
     internal fun evictIfIdle(pauseGracePeriod: Duration): Boolean {
         if (!operationLock.tryLock()) return false
         try {
+            if (cleanupPending) {
+                closeContainer()
+                return true
+            }
             val idle = java.time.Duration.between(lastActiveAt, Instant.now())
             when (state) {
                 SandboxSession.SessionState.ACTIVE -> if (idle > ttl.toJavaDuration()) pauseContainer()
@@ -439,19 +456,45 @@ class DockerSandboxSession(
 
     private fun closeContainer() {
         if (state == SandboxSession.SessionState.CLOSED) return
-        val cid = containerId ?: return
+        val cid = checkNotNull(containerId) { "No container ID for session '$id'" }
+        cleanupPending = true
+        val started = TimeSource.Monotonic.markNow()
 
-        try {
-            ProcessBuilder("docker", "rm", "-f", cid)
-                .redirectErrorStream(true)
-                .start()
-                .waitFor(10, TimeUnit.SECONDS)
-            logger.info("Session '{}' ({}) closed", label, id)
-        } catch (e: Exception) {
-            logger.warn("Failed to remove container for session '{}': {}", id, e.message)
+        fun docker(vararg args: String): ExecutionResult.Completed {
+            val command = listOf("docker", *args)
+            return when (val result = ProcessExecution.run(
+                ProcessBuilder(command), ExecutionRequest(command, timeout = CLOSE_TIMEOUT - started.elapsedNow()),
+            )) {
+                is ExecutionResult.Completed -> result
+                is ExecutionResult.TimedOut -> throw IOException("Docker cleanup timed out for session '$id'")
+                is ExecutionResult.Failed -> {
+                    if (Thread.currentThread().isInterrupted) throw InterruptedException("Docker cleanup interrupted")
+                    throw IOException(result.error, result.cause)
+                }
+                is ExecutionResult.Denied -> throw IOException(result.reason)
+            }
         }
 
-        state = SandboxSession.SessionState.CLOSED
+        val removal = docker("rm", "-f", cid)
+        if (!removal.success) {
+            // A failed removal may mean another caller already removed the container.
+            // Only a successful lookup with no match confirms that it is absent.
+            val lookup = docker("container", "ls", "--all", "--quiet", "--filter", "id=$cid")
+            if (!lookup.success || lookup.stdout.isNotBlank()) {
+                throw IOException(
+                    "Docker could not confirm removal of container '$cid' for session '$id' " +
+                        "(rm exit ${removal.exitCode}): ${removal.stderr.trim()}",
+                )
+            }
+        }
+
         containerId = null
+        state = SandboxSession.SessionState.CLOSED
+        cleanupPending = false
+        logger.info("Session '{}' ({}) closed", label, id)
+    }
+
+    private fun checkCleanupNotPending() {
+        check(!cleanupPending) { "Session '$id' is awaiting container cleanup" }
     }
 }

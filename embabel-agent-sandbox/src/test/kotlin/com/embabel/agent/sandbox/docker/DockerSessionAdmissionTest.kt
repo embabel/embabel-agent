@@ -54,13 +54,143 @@ class DockerSessionAdmissionTest {
         }
     }
 
-    private fun process(exit: Int = 0, beforeExit: () -> Unit = {}): Process {
+    private fun process(exit: Int = 0, stdout: String = "0123456789abcdef\n", beforeExit: () -> Unit = {}): Process {
         val process = mockk<Process>(relaxed = true)
-        every { process.inputStream } returns ByteArrayInputStream("0123456789abcdef\n".toByteArray())
+        every { process.inputStream } returns ByteArrayInputStream(stdout.toByteArray())
         every { process.errorStream } returns ByteArrayInputStream("startup diagnostic".toByteArray())
         every { process.waitFor() } answers { beforeExit(); exit }
+        every { process.exitValue() } returns exit
         every { process.waitFor(any<Long>(), any<TimeUnit>()) } returns true
         return process
+    }
+
+    @Nested
+    inner class Cleanup {
+        @Test
+        fun `failed removal keeps the session unavailable and reserves its quota until retry succeeds`() {
+            manager = DockerSandboxSessionManager(maxSessionsPerOwner = 1, maxTotalSessions = 5)
+            every { anyConstructed<ProcessBuilder>().start() } answers {
+                when (starts.incrementAndGet()) {
+                    2, 4 -> process(exit = 1) // Removal fails on close and on the first admission retry.
+                    else -> process()
+                }
+            }
+            val session = manager.create("existing", config, owner = "alice") as DockerSandboxSession
+            val containerId = session.containerId
+
+            manager.closeAll()
+
+            assertEquals(containerId, session.containerId)
+            assertTrue(session.cleanupPending)
+            assertNull(manager.get(session.id))
+            assertTrue(manager.list("alice").isEmpty())
+            assertFailsWith<IllegalStateException> { session.pause() }
+            val limit = assertFailsWith<IllegalStateException> { manager.create("too-early", config, owner = "alice") }
+            assertContains(limit.message!!, "Maximum sessions per owner")
+            assertEquals(5, starts.get()) // One start, two removals and two presence checks.
+            assertTrue(session.cleanupPending)
+
+            val replacement = manager.create("replacement", config, owner = "alice")
+            assertEquals(SandboxSession.SessionState.CLOSED, session.state)
+            assertNull(session.containerId)
+            assertEquals(listOf(replacement), manager.list("alice"))
+        }
+
+        @Test
+        fun `owner quota recovery does not pause another owner's idle session`() {
+            manager = DockerSandboxSessionManager(maxSessionsPerOwner = 1, maxTotalSessions = 5)
+            every { anyConstructed<ProcessBuilder>().start() } answers {
+                starts.incrementAndGet()
+                process()
+            }
+            val other = manager.create("idle", config, owner = "bob", ttl = kotlin.time.Duration.ZERO)
+            manager.create("active", config, owner = "alice")
+
+            assertFailsWith<IllegalStateException> { manager.create("full", config, owner = "alice") }
+            assertEquals(SandboxSession.SessionState.ACTIVE, other.state)
+            assertEquals(2, starts.get())
+        }
+
+        @Test
+        fun `global admission retries pending removal before starting a different owner`() {
+            manager = DockerSandboxSessionManager(maxSessionsPerOwner = 1, maxTotalSessions = 1)
+            every { anyConstructed<ProcessBuilder>().start() } answers {
+                process(exit = if (starts.incrementAndGet() == 2) 1 else 0)
+            }
+            val session = manager.create("existing", config, owner = "alice")
+            manager.closeAll()
+
+            val replacement = manager.create("replacement", config, owner = "bob")
+            assertEquals(SandboxSession.SessionState.CLOSED, session.state)
+            assertEquals(listOf(replacement), manager.list())
+            assertEquals(5, starts.get())
+        }
+
+        @Test
+        fun `timeout retains the container and a later successful removal closes it`() {
+            val timedOut = process()
+            every { timedOut.waitFor(any<Long>(), any<TimeUnit>()) } returns false
+            every { anyConstructed<ProcessBuilder>().start() } answers {
+                if (starts.incrementAndGet() == 2) timedOut else process()
+            }
+            val session = DockerSandboxSession("timeout", config, ttl = kotlin.time.Duration.INFINITE)
+
+            assertContains(assertFailsWith<IOException> { session.close() }.message!!, "timed out")
+            assertNotNull(session.containerId)
+            assertTrue(session.cleanupPending)
+            verify { timedOut.destroyForcibly() }
+            session.close()
+            assertEquals(SandboxSession.SessionState.CLOSED, session.state)
+            assertNull(session.containerId)
+        }
+
+        @Test
+        fun `successful lookup can confirm an already absent container`() {
+            every { anyConstructed<ProcessBuilder>().start() } answers {
+                when (starts.incrementAndGet()) {
+                    2 -> process(exit = 1)
+                    3 -> process(stdout = "")
+                    else -> process()
+                }
+            }
+            val session = DockerSandboxSession("absent", config, ttl = kotlin.time.Duration.INFINITE)
+
+            session.close()
+            session.close()
+
+            assertEquals(SandboxSession.SessionState.CLOSED, session.state)
+            assertEquals(3, starts.get())
+        }
+
+        @Test
+        fun `a cancelled start with failed removal remains charged until cleanup succeeds`() {
+            manager = DockerSandboxSessionManager(maxSessionsPerOwner = 1, maxTotalSessions = 5)
+            val slow = process {
+                entered.countDown()
+                check(release.await(20, TimeUnit.SECONDS))
+            }
+            every { anyConstructed<ProcessBuilder>().start() } answers {
+                when (starts.incrementAndGet()) {
+                    1 -> slow
+                    2, 3, 4, 5 -> process(exit = 1, stdout = "")
+                    else -> process()
+                }
+            }
+            val starting = workers.submit<SandboxSession> { manager.create("slow", config, owner = "alice") }
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            manager.closeAll()
+            release.countDown()
+
+            val cancelled = assertFailsWith<ExecutionException> { starting.get(5, TimeUnit.SECONDS) }.cause
+            assertIs<IllegalStateException>(cancelled)
+            assertIs<IOException>(cancelled.suppressed.single())
+            assertTrue(manager.list("alice").isEmpty())
+            assertFailsWith<IllegalStateException> { manager.create("too-early", config, owner = "alice") }
+
+            manager.evictExpired()
+            assertEquals(6, starts.get())
+            assertNotNull(manager.create("replacement", config, owner = "alice"))
+        }
     }
 
     private fun slowFirstStart() {

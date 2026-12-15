@@ -127,6 +127,9 @@ sink; a sink that moves the file must account for that original path being
 consumed if downstream code also accesses the descriptor.
 
 `hostRoot` must be application-owned and inaccessible to untrusted local writers.
+Applications configure publication by passing `ArtifactExportConfig` to
+`DockerSandboxSessionManager`. Applications that use external configuration can
+bind their own settings and use them to construct the config object.
 Publication directories have owner-only permissions on POSIX filesystems; on
 other platforms configure the root's access controls. Failed publications remove
 their partial host files on a best-effort basis. The sandbox never deletes a
@@ -182,16 +185,25 @@ marked as truncated while the pipes continue draining. `captureOutput=false`
 returns empty streams while still delivering stdout callbacks. Callback delivery
 uses a 64-line queue. Lines longer than 65,536 characters are truncated with a
 marker for the callback; captured stdout is bounded separately and is unaffected
-by callback-line truncation. A callback that cannot keep up can time out execution.
-These output and callback bounds also apply to `DockerExecutor` and `ProcessExecutor`.
+by callback-line truncation. Persistent sessions wait briefly for queue space,
+sharing at most one second or a quarter of the command timeout, whichever is
+shorter, across all bursts. If the queue stays full, they skip new callback
+lines and log the count. This allows stdout to drain and the session
+lock to be released even when a callback needs that lock. Outstanding callbacks
+still share the command deadline. `DockerExecutor` and `ProcessExecutor` wait
+for queue capacity within that deadline.
 `SandboxConfig.createExecutor()` applies `runtimeEnv` and `extraHosts` to Docker.
 Runtime environment values override propagated and mapped host values, and
 request environment values override runtime values. Closed sessions release
 capacity on the next creation; paused sessions continue counting against limits.
 In-flight container starts also count against both applicable limits. Capacity
 is reserved under a short lock, while container startup runs outside that lock.
-Failed starts release their reservations. `closeAll()` prevents in-flight starts
-from registering and closes their containers when startup completes.
+Failed starts release their reservations. `closeAll()` cancels in-flight
+starts and removes their containers when startup completes. If container
+removal fails, the session stops accepting work and continues to count against
+capacity. A later close or idle eviction can retry until Docker confirms removal.
+When a limit is reached, the manager tries eviction once before rejecting a
+new session. For an owner-only limit, it checks just that owner's sessions.
 
 Scratch command timeouts return `Tool.Result.Error` with a reminder to check for
 side effects before retrying. The native tool loop sends this error back to the

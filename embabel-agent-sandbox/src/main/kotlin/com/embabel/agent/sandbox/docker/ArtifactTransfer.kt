@@ -21,7 +21,7 @@ import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-/** One deadline covers process completion and draining both pipes. */
+/** Monotonic time budget shared by the operations in an artifact publication. */
 internal class ArtifactDeadline(timeout: java.time.Duration) {
     private val started = System.nanoTime()
     private val budget = timeout.toNanos()
@@ -37,6 +37,13 @@ internal class ArtifactDeadline(timeout: java.time.Duration) {
 }
 
 internal object ArtifactTransfer {
+    /**
+     * Runs [command] within the shared [deadline] and copies at most [maxBytes] of
+     * stdout to the caller-owned [output]. Three daemon platform threads handle
+     * stdout, stderr, and optional UTF-8 [stdin] concurrently. Stderr is drained,
+     * with its first 4 KiB retained for diagnostics. Process completion and pipe
+     * draining both consume the same deadline.
+     */
     fun run(command: List<String>, output: OutputStream, maxBytes: Long, deadline: ArtifactDeadline, stdin: String? = null) {
         deadline.remainingNanos()
         val process = ProcessBuilder(command).start()

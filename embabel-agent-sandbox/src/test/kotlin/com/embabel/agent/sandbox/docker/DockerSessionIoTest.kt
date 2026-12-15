@@ -145,13 +145,23 @@ class DockerSessionIoTest {
     }
 
     @Test
-    fun `callback can copy a file without deadlocking`() {
+    fun `callback can copy a file after an output burst fills the callback queue`() {
         DockerSandboxSession("callback-copy", config, ttl = 1.hours).use { session ->
             val destination = root.resolve("copied.txt")
+            val seen = mutableListOf<String>()
             val result = session.execute(ExecutionRequest(listOf("sh", "-s"),
-                stdin = "printf content > /tmp/report.txt; echo ready", timeout = 10.seconds,
-                stdoutCallback = { session.copyFrom("/tmp/report.txt", destination) }))
-            assertEquals(0, assertIs<ExecutionResult.Completed>(result).exitCode)
+                stdin = "printf content > /tmp/report.txt; echo ready; " +
+                    "i=0; while [ \"\$i\" -lt 500 ]; do echo \"\$i\"; i=\$((i+1)); done",
+                timeout = 10.seconds,
+                stdoutCallback = {
+                    if (it == "ready") session.copyFrom("/tmp/report.txt", destination)
+                    seen.add(it)
+                }))
+            val completed = assertIs<ExecutionResult.Completed>(result)
+            assertEquals(0, completed.exitCode)
+            assertEquals(listOf("ready") + (0 until 500).map(Int::toString), completed.stdout.lines())
+            assertEquals("ready", seen.first())
+            assertTrue(seen.size < completed.stdout.lines().size)
             assertEquals("content", Files.readString(destination))
         }
     }

@@ -159,7 +159,26 @@ class ScratchToolArtifactTest {
         }
     }
 
-    private fun tool(result: ExecutionResult, onExecute: (ExecutionRequest) -> Unit = {}): ScratchTool {
+    @Test
+    fun `closing a scratch tool retries the same session after a close failure`() {
+        var attempts = 0
+        val scratch = tool(completed, onClose = {
+            if (++attempts == 1) throw java.io.IOException("Container removal failed")
+        })
+        scratch.call("""{"command":"true"}""")
+
+        scratch.close()
+        scratch.close()
+        scratch.close()
+
+        assertEquals(2, attempts)
+    }
+
+    private fun tool(
+        result: ExecutionResult,
+        onClose: () -> Unit = {},
+        onExecute: (ExecutionRequest) -> Unit = {},
+    ): ScratchTool {
         val session = object : SandboxSession {
             override val id = "test-session"
             override val label = "test"
@@ -176,7 +195,7 @@ class ScratchToolArtifactTest {
             override fun copyTo(hostPath: Path, containerPath: String) = error("Unexpected file copy")
             override fun pause() = Unit
             override fun resume() = Unit
-            override fun close() = Unit
+            override fun close() = onClose()
         }
         val manager = object : SandboxSessionManager {
             override fun create(label: String, config: SandboxConfig, owner: String?, ttl: Duration,

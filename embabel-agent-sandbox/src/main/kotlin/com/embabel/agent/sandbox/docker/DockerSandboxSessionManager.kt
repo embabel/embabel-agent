@@ -58,13 +58,7 @@ class DockerSandboxSessionManager @JvmOverloads constructor(
         ttl: Duration,
         metadata: Map<String, String>,
     ): SandboxSession {
-        val reservedGeneration = reserveSlot(owner) ?: run {
-            // Eviction may call Docker, so it must also run outside the admission lock.
-            evictExpired()
-            reserveSlot(owner) ?: throw IllegalStateException(
-                "Maximum total sessions ($maxTotalSessions) reached. Close existing sessions first."
-            )
-        }
+        val reservedGeneration = reserveSlot(owner)
         var session: DockerSandboxSession? = null
         var registered = false
         try {
@@ -84,32 +78,51 @@ class DockerSandboxSessionManager @JvmOverloads constructor(
             }
             logger.info("Created session '{}' (id={}, owner={}, ttl={})", label, started.id, owner ?: "none", ttl)
             return started
-        } finally {
-            if (!registered) {
+        } catch (failure: Throwable) {
+            val abandoned = session
+            if (!registered && abandoned != null) {
                 try {
-                    session?.close()
-                } finally {
-                    synchronized(creationLock) { releaseSlot(owner) }
+                    abandoned.close()
+                } catch (cleanupFailure: Exception) {
+                    failure.addSuppressed(cleanupFailure)
                 }
+            }
+            throw failure
+        } finally {
+            if (!registered) synchronized(creationLock) {
+                // Transfer the reservation to the registry if a cancelled start left a container.
+                session?.takeIf { it.cleanupPending }?.let { sessions[it.id] = it }
+                releaseSlot(owner)
             }
         }
     }
 
-    private fun reserveSlot(owner: String?): Long? = synchronized(creationLock) {
-        sessions.entries.removeIf { it.value.state == SandboxSession.SessionState.CLOSED }
-        if (maxTotalSessions > 0 && sessions.size + pendingStarts.values.sum() >= maxTotalSessions) {
-            return@synchronized null
-        }
-        if (owner != null && maxSessionsPerOwner > 0) {
-            val ownerCount = sessions.values.count {
-                it.owner == owner && it.state != SandboxSession.SessionState.CLOSED
-            } + pendingStarts.getOrDefault(owner, 0)
-            check(ownerCount < maxSessionsPerOwner) {
-                "Maximum sessions per owner ($maxSessionsPerOwner) reached for '$owner'."
+    private fun reserveSlot(owner: String?): Long {
+        var retried = false
+        while (true) {
+            val evictionOwner = synchronized(creationLock) {
+                sessions.entries.removeIf { it.value.state == SandboxSession.SessionState.CLOSED }
+                val totalFull = maxTotalSessions > 0 && sessions.size + pendingStarts.values.sum() >= maxTotalSessions
+                if (!totalFull && !ownerAtCapacity(owner)) {
+                    pendingStarts[owner] = pendingStarts.getOrDefault(owner, 0) + 1
+                    return generation
+                }
+                check(!retried) {
+                    if (totalFull) "Maximum total sessions ($maxTotalSessions) reached. Close existing sessions first."
+                    else "Maximum sessions per owner ($maxSessionsPerOwner) reached for '$owner'."
+                }
+                if (totalFull) null else owner
             }
+            // Either quota may be held by a failed removal. Never run Docker under the lock.
+            evictExpired(evictionOwner)
+            retried = true
         }
-        pendingStarts[owner] = pendingStarts.getOrDefault(owner, 0) + 1
-        generation
+    }
+
+    private fun ownerAtCapacity(owner: String?): Boolean {
+        if (owner == null || maxSessionsPerOwner <= 0) return false
+        val registered = sessions.values.count { it.owner == owner && it.state != SandboxSession.SessionState.CLOSED }
+        return registered + pendingStarts.getOrDefault(owner, 0) >= maxSessionsPerOwner
     }
 
     private fun releaseSlot(owner: String?) {
@@ -123,20 +136,28 @@ class DockerSandboxSessionManager @JvmOverloads constructor(
             sessions.remove(id)
             return null
         }
-        return session
+        return session.takeUnless { it.cleanupPending }
     }
 
     override fun list(owner: String?): List<SandboxSession> {
         return sessions.values
-            .filter { it.state != SandboxSession.SessionState.CLOSED }
+            .filter { it.state != SandboxSession.SessionState.CLOSED && !it.cleanupPending }
             .filter { owner == null || it.owner == owner }
             .sortedByDescending { it.lastActiveAt }
     }
 
-    override fun evictExpired() {
+    override fun evictExpired() = evictExpired(owner = null)
+
+    private fun evictExpired(owner: String?) {
         for ((id, session) in sessions) {
-            if (session.evictIfIdle(pauseGracePeriod)) {
-                sessions.remove(id, session)
+            if (owner != null && session.owner != owner) continue
+            try {
+                if (session.evictIfIdle(pauseGracePeriod)) sessions.remove(id, session)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            } catch (e: Exception) {
+                logger.warn("Failed to evict session '{}': {}", id, e.message)
             }
         }
     }
@@ -151,10 +172,13 @@ class DockerSandboxSessionManager @JvmOverloads constructor(
         for (session in closing) {
             try {
                 session.close()
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
             } catch (e: Exception) {
                 logger.warn("Failed to close session '{}': {}", session.id, e.message)
             } finally {
-                sessions.remove(session.id, session)
+                if (session.state == SandboxSession.SessionState.CLOSED) sessions.remove(session.id, session)
             }
         }
     }

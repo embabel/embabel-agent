@@ -211,11 +211,12 @@ data class ExecutionRequest(
     val timeout: Duration,
     val captureOutput: Boolean = true,
     /**
-     * Optional callback invoked for each line of stdout as it streams.
-     * Enables real-time progress reporting while the command runs.
+     * Optional line-by-line stdout callback for real-time progress reporting.
      * Runs independently of [captureOutput]. Captured output may be truncated by the executor;
-     * disabling capture still drains both streams and delivers callbacks.
+     * disabling capture still drains both streams and allows callbacks to run.
      * Oversized callback lines may be truncated independently of the captured output.
+     * Persistent Docker sessions wait briefly for callback queue space, then may skip
+     * lines so a callback waiting for the session cannot block command output.
      */
     val stdoutCallback: ((String) -> Unit)? = null,
 )

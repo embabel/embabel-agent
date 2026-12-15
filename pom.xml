@@ -17,6 +17,7 @@
     <properties>
         <argLine />
         <embabel-common.version>2.0.6</embabel-common.version>
+        <commons-compress.version>1.28.0</commons-compress.version>
         <spotbugs-maven-plugin.version>4.9.8.2</spotbugs-maven-plugin.version>
         <sb-contrib.version>7.7.4</sb-contrib.version>
     </properties>
@@ -60,7 +61,7 @@
             <dependency>
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-compress</artifactId>
-                <version>1.28.0</version>
+                <version>${commons-compress.version}</version>
             </dependency>
             <!-- Embabel Agent BOM -->
             <dependency>

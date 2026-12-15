@@ -21,8 +21,13 @@ import com.embabel.agent.sandbox.ExecutionResult
 import com.embabel.agent.sandbox.process.ProcessExecution
 import com.embabel.agent.sandbox.SandboxedExecutor
 import org.slf4j.LoggerFactory
+import java.io.IOException
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.absolutePathString
 
@@ -250,32 +255,49 @@ class DockerExecutor @JvmOverloads constructor(
         return command
     }
 
-    private fun collectAndCopyArtifacts(outputDir: Path): List<ExecutionArtifact> {
-        if (!Files.isDirectory(outputDir)) {
+    internal fun collectAndCopyArtifacts(outputDir: Path): List<ExecutionArtifact> {
+        if (!Files.isDirectory(outputDir, NOFOLLOW_LINKS)) {
             return emptyList()
         }
 
-        val artifactsDir = Files.createTempDirectory("docker-artifacts")
-
-        return Files.list(outputDir).use { files -> files
-            .filter { Files.isRegularFile(it) }
-            .map { file ->
-                val persistentPath = artifactsDir.resolve(file.fileName)
-                Files.copy(file, persistentPath)
-                ExecutionArtifact.File(
-                    name = file.fileName.toString(),
-                    path = persistentPath,
-                    mimeType = ExecutionArtifact.inferMimeType(file.fileName.toString()),
-                    sizeBytes = Files.size(persistentPath),
-                )
+        var artifactsDir: Path? = null
+        try {
+            return Files.list(outputDir).use { files ->
+                files.filter { Files.isRegularFile(it, NOFOLLOW_LINKS) }.map { file ->
+                    val destination = artifactsDir ?: Files.createTempDirectory("docker-artifacts")
+                        .also { artifactsDir = it }
+                    val persistentPath = destination.resolve(file.fileName)
+                    // The file can be replaced after enumeration. Enforce no-follow when opening it too.
+                    Files.newInputStream(file, NOFOLLOW_LINKS).use { Files.copy(it, persistentPath) }
+                    ExecutionArtifact.File(
+                        name = file.fileName.toString(),
+                        path = persistentPath,
+                        mimeType = ExecutionArtifact.inferMimeType(file.fileName.toString()),
+                        sizeBytes = Files.size(persistentPath),
+                    )
+                }.toList()
             }
-            .toList()
+        } catch (e: Exception) {
+            artifactsDir?.let(::cleanupDirectory)
+            throw e
         }
     }
 
-    private fun cleanupDirectory(dir: Path) {
+    internal fun cleanupDirectory(dir: Path) {
         try {
-            dir.toFile().deleteRecursively()
+            // Delete children before parents without following links or sorting the whole tree.
+            Files.walkFileTree(dir, object : SimpleFileVisitor<Path>() {
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    Files.deleteIfExists(file)
+                    return FileVisitResult.CONTINUE
+                }
+
+                override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                    if (exc != null) throw exc
+                    Files.deleteIfExists(dir)
+                    return FileVisitResult.CONTINUE
+                }
+            })
         } catch (e: Exception) {
             logger.warn("Failed to cleanup directory {}: {}", dir, e.message)
         }

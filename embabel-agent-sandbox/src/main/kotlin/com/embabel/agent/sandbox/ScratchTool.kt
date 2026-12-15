@@ -229,10 +229,11 @@ class ScratchTool @JvmOverloads constructor(
         val s = session ?: return
         try {
             s.close()
+            session = null
         } catch (e: Exception) {
+            if (e is InterruptedException) Thread.currentThread().interrupt()
             logger.warn("Failed to close scratch session {}: {}", s.id, e.message)
         }
-        session = null
     }
 
     /**

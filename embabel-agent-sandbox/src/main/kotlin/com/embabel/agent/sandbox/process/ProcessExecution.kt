@@ -31,11 +31,22 @@ import kotlin.time.TimeSource
 internal object ProcessExecution {
     private const val MAX_CAPTURED_CHARS = 1_048_576
     private const val MAX_CALLBACK_LINE_CHARS = 65_536
+    private const val CALLBACK_QUEUE_CAPACITY = 64
+    private val maxSessionCallbackWaitNanos = TimeUnit.SECONDS.toNanos(1)
     private val endOfCallbacks = Any()
     private val logger = LoggerFactory.getLogger(ProcessExecution::class.java)
 
-    /** [onProcessFinished] runs on the caller before awaiting callbacks, including on failure. */
-    fun run(builder: ProcessBuilder, request: ExecutionRequest, onProcessFinished: () -> Unit = {}): ExecutionResult {
+    /**
+     * [onProcessFinished] runs on the caller before awaiting callbacks, including on failure.
+     * Use [dropCallbackLinesOnOverflow] when callback code can wait for resources held by the
+     * caller until that hook runs. The stdout reader must remain able to finish in that case.
+     */
+    fun run(
+        builder: ProcessBuilder,
+        request: ExecutionRequest,
+        dropCallbackLinesOnOverflow: Boolean = false,
+        onProcessFinished: () -> Unit = {},
+    ): ExecutionResult {
         val started = TimeSource.Monotonic.markNow()
         var processFinished = false
         fun finishProcess() {
@@ -55,7 +66,7 @@ internal object ProcessExecution {
         val failure = AtomicReference<Exception?>()
         val inputFailure = AtomicReference<Exception?>()
         val callbacksFinished = AtomicBoolean()
-        val lines = request.stdoutCallback?.let { ArrayBlockingQueue<Any>(64) }
+        val lines = request.stdoutCallback?.let { ArrayBlockingQueue<Any>(CALLBACK_QUEUE_CAPACITY) }
         val workers = mutableListOf<Thread>()
         var process: Process? = null
         var callbackWorker: Thread? = null
@@ -90,14 +101,32 @@ internal object ProcessExecution {
                 }.apply { isDaemon = true; name = "sandbox-callback"; start() }
             }
             val stdoutWorker = worker("stdout") {
+                var droppedLines = 0L
+                // Share one wait budget across all bursts. A callback may need the session
+                // lock, which the caller releases only after we finish draining stdout.
+                var waitBudget = minOf(maxSessionCallbackWaitNanos, request.timeout.inWholeNanoseconds / 4)
                 try {
-                    read(running.inputStream, stdout, lines?.let {
-                        { line ->
+                    fun enqueue(line: String) {
+                        if (lines == null) return
+                        if (!dropCallbackLinesOnOverflow) {
                             if (!lines.offer(line, remainingNanos(), TimeUnit.NANOSECONDS)) {
                                 throw TimeoutException("Stdout callback delivery timed out")
                             }
+                            return
                         }
-                    })
+                        if (lines.offer(line)) return
+                        if (waitBudget > 0) {
+                            val wait = minOf(waitBudget, remainingNanos() / 2)
+                            val before = System.nanoTime()
+                            if (lines.offer(line, wait, TimeUnit.NANOSECONDS)) {
+                                waitBudget -= System.nanoTime() - before
+                                return
+                            }
+                            waitBudget = 0
+                        }
+                        droppedLines++
+                    }
+                    read(running.inputStream, stdout, if (lines == null) null else ::enqueue)
                 } catch (e: Exception) {
                     failure.compareAndSet(null, e)
                     running.destroyForcibly()
@@ -105,6 +134,9 @@ internal object ProcessExecution {
                     callbacksFinished.set(true)
                     // Wake an idle callback worker. If the queue is full, it will drain and exit.
                     lines?.offer(endOfCallbacks)
+                    if (droppedLines > 0) {
+                        logger.warn("Skipped {} stdout callback lines because the callback queue was full", droppedLines)
+                    }
                 }
             }
             val stderrWorker = worker("stderr") {

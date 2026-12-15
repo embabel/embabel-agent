@@ -250,6 +250,10 @@ with `scratch_run`, then selects finished files using `scratch_publish`. Skill
 instructions and scratch tools can be used together, but their execution
 workspaces are separate.
 
+Each `ScratchPublishTool` publishes files from the `ScratchTool` instance it was
+created with. To use a published file in another scratch session, the application
+passes the exported host file to the destination session's `copyTo` method.
+
 ## Limitations
 
 - **allowed-tools**: The field is parsed but not enforced.

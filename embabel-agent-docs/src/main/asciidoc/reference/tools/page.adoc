@@ -21,10 +21,17 @@ available across calls to `scratch_run`. Add the module as an application depend
 it is version-managed by the Embabel Agent BOM. The application explicitly creates
 the tools and supplies its sandbox configuration and artifact sink.
 
+Scratch shares the idea of model-written code with
+https://developers.cloudflare.com/agents/tools/codemode/[Code Mode].
+Scratch runs commands in a persistent filesystem workspace. Code Mode uses
+model-written code to call and compose tools.
+
 Register `ScratchPublishTool` with the *same* `ScratchTool` instance to expose
 `scratch_publish`. It exports only the finished files selected by the model,
 including files created by earlier commands. It does not scan the workspace or
 automatically collect `OUTPUT_DIR`.
+Another scratch session can use a published file after the application copies
+the exported host file into that session with `copyTo`.
 
 Build the included scratch image from the repository root before using the example:
 
@@ -36,6 +43,10 @@ docker build -t embabel/agent-sandbox:latest ./embabel-agent-sandbox/src/main/do
 Use an image containing the dependencies your commands need. The scratch and
 skills modules ship different image recipes under the same default tag;
 build the recipe appropriate for your application.
+
+Applications enable publication by passing an `ArtifactExportConfig` to the
+session manager. An application can use its own external configuration to
+supply the export directory and limits.
 
 [source,kotlin]
 ----
@@ -105,10 +116,17 @@ policies may handle differently.
 
 Stdout and stderr capture are each limited to 1,048,576 characters, with a
 truncation marker when exceeded. Disabling capture still drains output and
-delivers stdout callbacks. These bounds apply to persistent sessions,
+allows stdout callbacks. These bounds apply to persistent sessions,
 `DockerExecutor`, and `ProcessExecutor`.
 Callback lines longer than 65,536 characters are truncated with a marker without
 failing the command or truncating the separately captured stdout at that boundary.
+Persistent sessions wait briefly for queue space across output bursts.
+If the queue stays full, they skip new callback lines and log the count.
+This lets commands finish draining output while a callback waits for the session.
+If container removal fails, the session stops accepting work and keeps its
+capacity slot until a later close or eviction confirms removal.
+When a quota is full, the manager tries eviction once before rejecting a new
+session. An owner-only limit triggers eviction checks only for that owner.
 
 Use `ScratchTool` when the model must write commands or code and work across
 several executions. Use the <<reference.agent_skills,skill script engines>> when
