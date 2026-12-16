@@ -82,13 +82,6 @@ interface LlmService<THIS : LlmService<THIS>> : LlmMetadata, PromptContributorCo
     fun supportsThinking(): Boolean = false
 
     /**
-     * Whether this model reasons in the provider's own thinking blocks rather than in the answer text.
-     * Prompts leave out instructions to write reasoning in tags for such a model: Claude 4.7 and
-     * later decline them. Tag-based models, such as reasoning models on Ollama, return false.
-     */
-    fun thinksNatively(): Boolean = false
-
-    /**
      * Returns a copy of this LLM service with the specified knowledge cutoff date.
      *
      * @param date The knowledge cutoff date for the model

@@ -595,9 +595,6 @@ abstract class AbstractLlmOperations(
         return llmService.supportsThinking()
     }
 
-    override fun thinksNatively(options: LlmOptions): Boolean =
-        chooseLlm(withRoleResolved(options)).thinksNatively()
-
     override fun createStreamingOperations(options: LlmOptions): StreamingLlmOperations {
         // Resolve once and stream with the SAME options. The streamer reads hyperparameters, so
         // resolving only far enough to pick a model would silently drop the tuning a role carries -

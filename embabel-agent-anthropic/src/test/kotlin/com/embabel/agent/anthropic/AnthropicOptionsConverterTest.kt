@@ -368,47 +368,6 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
         }
     }
 
-    /**
-     * Claude 4.7 and later think natively and decline prompts that ask for reasoning in tags
-     * (embabel-agent issue #1716), so prompts must leave the tag instructions out for them.
-     */
-    @Nested
-    inner class NativeThinkingTests {
-
-        @Test
-        fun `Claude 4_7 and later think natively`() {
-            listOf(
-                AnthropicModels.CLAUDE_OPUS_4_8,
-                AnthropicModels.CLAUDE_FABLE_5_1,
-                AnthropicModels.CLAUDE_OPUS_5_5,
-                AnthropicModels.CLAUDE_SONNET_5_5,
-                "claude-fable-5-2",
-            ).forEach { model ->
-                assertTrue(AnthropicOptionsConverter.thinksNatively(model), "$model thinks natively")
-                assertTrue(
-                    AnthropicOptionsConverter.declaring(false, null).thinksNatively(model),
-                    "$model thinks natively with a catalog declaration too",
-                )
-            }
-        }
-
-        @Test
-        fun `Claude before 4_7 reasons in tags`() {
-            listOf(
-                AnthropicModels.CLAUDE_37_SONNET,
-                AnthropicModels.CLAUDE_SONNET_4_5,
-                "claude-sonnet-4-5-20250929",
-                AnthropicModels.CLAUDE_OPUS_4_6,
-            ).forEach { model ->
-                assertFalse(AnthropicOptionsConverter.thinksNatively(model), "$model reasons in tags")
-                assertFalse(
-                    AnthropicOptionsConverter.declaring(true).thinksNatively(model),
-                    "$model reasons in tags with a catalog declaration too",
-                )
-            }
-        }
-    }
-
 
     @Nested
     inner class ThinkingOptOutTests {
