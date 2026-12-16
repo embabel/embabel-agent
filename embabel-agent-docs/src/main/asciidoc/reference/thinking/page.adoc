@@ -235,6 +235,7 @@ native thinking _or_ prompt-extracted reasoning — not both. Including XML reas
 prompt while a thinking budget is active causes Anthropic's API to return a
 `reasoning_extraction` refusal (ToS enforcement). Use native thinking (no tags in prompt) _or_
 prompt-extracted tags (no budget). Both together is not supported.
+Embabel can add such tag instructions itself; see the known limitations under Provider Notes.
 
 ==== Reasoning Effort
 
@@ -322,6 +323,20 @@ Known limitations:
 - *Streaming:* Native thinking SSE events (`content_block_start(type=thinking)`) are not yet
   extracted from the streaming path. Thinking blocks are only available from blocking
   (`createObject`) calls.
+
+- *Tag hint on adaptive models:* `Thinking.withIncludedTags(...)` adds a system prompt hint asking
+  the model to reason inside the named tags. On adaptive models (Claude ≥4.7) with an active thinking
+  budget, Anthropic refuses that request with the `reasoning_extraction` reason. Embabel does not
+  remove the hint for these models. Use native thinking and read `ThinkingOrigin.NATIVE` blocks
+  instead, or turn the hint off with `withInjectSystemPrompt(false)`.
+
+- *Streaming with thinking on adaptive models:* When thinking is enabled, for example with
+  `Thinking.withTokenBudget(n)`, streaming structured output adds a format instruction asking the
+  model to write its reasoning in `<think>` tags. Embabel adds it for every model, so on adaptive
+  models (Claude ≥4.7) the request is refused with the `reasoning_extraction` reason, even when your
+  own prompt contains no tags. Stream these models without a thinking budget, or use a blocking
+  `createObject` call with native thinking. Forwarding native thinking from streaming calls is tracked in
+  https://github.com/embabel/embabel-agent/issues/1716[#1716].
 
 ===== OpenAI
 
