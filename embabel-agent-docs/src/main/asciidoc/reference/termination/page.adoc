@@ -84,6 +84,46 @@ return "Prerequisites validated";
 ----
 ====
 
+===== Vetoing a Plan
+
+A listener can stop a plan before any of its actions run.
+Throw `TerminateAgentException` from `onProcessEvent` when the event is an `AgentProcessPlanFormulatedEvent`.
+The process status becomes `TERMINATED`, and every other listener still receives the event.
+A `TerminateAgentException` thrown for any other event is only logged.
+
+[tabs]
+====
+Kotlin::
++
+[source,kotlin]
+----
+  class PlanPolicyListener(private val policy: PlanPolicy) : AgenticEventListener {
+      override fun onProcessEvent(event: AgentProcessEvent) {
+          if (event is AgentProcessPlanFormulatedEvent && !policy.allows(event.plan)) {
+              throw TerminateAgentException("Plan not allowed by policy")
+          }
+      }
+  }
+----
+
+Java::
++
+[source,java]
+----
+public class PlanPolicyListener implements AgenticEventListener {
+    @Override
+    public void onProcessEvent(AgentProcessEvent event) {
+        if (event instanceof AgentProcessPlanFormulatedEvent planEvent
+                && !policy.allows(planEvent.getPlan())) {
+            throw new TerminateAgentException("Plan not allowed by policy");
+        }
+    }
+}
+----
+====
+
+Register the listener as a Spring bean to check every process, or pass it in `ProcessOptions.listeners` for one process.
+
 ==== Action Termination
 
 Action termination stops only the current action. The agent continues with the next planned action.

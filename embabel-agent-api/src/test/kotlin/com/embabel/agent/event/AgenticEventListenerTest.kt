@@ -17,10 +17,14 @@ package com.embabel.agent.event
 
 import com.embabel.agent.api.dsl.evenMoreEvilWizard
 import com.embabel.agent.api.event.*
+import com.embabel.agent.api.tool.TerminateAgentException
 import com.embabel.agent.test.integration.IntegrationTestUtils.dummyAgentPlatform
 import io.mockk.mockk
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class AgenticEventListenerTest {
 
@@ -52,6 +56,48 @@ class AgenticEventListenerTest {
             }
             val ml = AgenticEventListener.of(l1)
             ml.onProcessEvent(
+                AgentProcessCreationEvent(
+                    agentProcess = mockk(relaxed = true),
+                )
+            )
+        }
+
+        @Test
+        fun `rethrows a plan veto after every listener received the event`() {
+            val veto = TerminateAgentException("vetoed")
+            val vetoer = object : AgenticEventListener {
+                override fun onProcessEvent(event: AgentProcessEvent) {
+                    throw veto
+                }
+            }
+            val received = mutableListOf<AgentProcessEvent>()
+            val recorder = object : AgenticEventListener {
+                override fun onProcessEvent(event: AgentProcessEvent) {
+                    received += event
+                }
+            }
+            val event = AgentProcessPlanFormulatedEvent(
+                agentProcess = mockk(relaxed = true),
+                worldState = mockk(relaxed = true),
+                plan = mockk(relaxed = true),
+            )
+
+            val thrown = assertThrows<TerminateAgentException> {
+                AgenticEventListener.of(vetoer, recorder).onProcessEvent(event)
+            }
+
+            assertSame(veto, thrown)
+            assertEquals(listOf(event), received)
+        }
+
+        @Test
+        fun `logs TerminateAgentException from events other than the plan`() {
+            val l1 = object : AgenticEventListener {
+                override fun onProcessEvent(event: AgentProcessEvent) {
+                    throw TerminateAgentException("not a plan")
+                }
+            }
+            AgenticEventListener.of(l1).onProcessEvent(
                 AgentProcessCreationEvent(
                     agentProcess = mockk(relaxed = true),
                 )

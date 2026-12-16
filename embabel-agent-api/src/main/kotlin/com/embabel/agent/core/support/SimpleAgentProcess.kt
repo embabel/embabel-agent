@@ -127,6 +127,24 @@ open class SimpleAgentProcess(
         logger.debug("▶️ Process {} running: {}\n\tPlan: {}", id, worldState, plan.infoString())
     }
 
+    /**
+     * Publishes the plan with [sendProcessRunningEvent]. A listener vetoes the plan by throwing
+     * [TerminateAgentException]: the process is then terminated before any action of the plan runs.
+     * @return true if the plan was vetoed
+     */
+    protected fun planVetoed(
+        plan: Plan,
+        worldState: WorldState,
+    ): Boolean =
+        try {
+            sendProcessRunningEvent(plan, worldState)
+            false
+        } catch (e: TerminateAgentException) {
+            logger.info("Process {} plan for goal {} vetoed: {}", id, plan.goal.name, e.reason)
+            setStatus(AgentProcessStatusCode.TERMINATED)
+            true
+        }
+
     override fun formulateAndExecutePlan(worldState: WorldState): AgentProcess {
         // Use blacklist to exclude actions that just triggered replan
         val plan = planner.bestValuePlanToAnyGoal(
@@ -155,7 +173,9 @@ open class SimpleAgentProcess(
         if (plan.isComplete()) {
             handleProcessCompletion(plan, worldState)
         } else {
-            sendProcessRunningEvent(plan, worldState)
+            if (planVetoed(plan, worldState)) {
+                return this
+            }
 
             val action = resolveActionFromPlan(plan)
             try {
