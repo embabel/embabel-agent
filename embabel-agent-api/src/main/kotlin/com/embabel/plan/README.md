@@ -47,7 +47,9 @@ The A* search algorithm operates by maintaining:
 
 ### Forward and Backward Planning Optimization
 
-The planner implements a two-pass optimization strategy to eliminate unnecessary actions:
+After finding a plan, the planner applies two optimization passes to its action sequence.
+These passes refine that selected plan; planning-system pruning separately retains potentially
+relevant actions across alternative routes for future re-planning.
 
 1. Backward Planning Optimization
 
@@ -81,6 +83,10 @@ contributes its preconditions once so cyclic dependencies terminate.
 
 This analysis is conservative: retained actions are potentially relevant, but are not guaranteed to
 form an executable plan. The planner determines reachability and selects a plan when execution proceeds.
+
+Pruning does not use action costs or evaluate the current world state. An action whose prerequisites
+are currently unmet can still support a later route. The selected plan's backward and forward
+optimization passes do not remove those alternatives from the planning system.
 
 #### Heuristic Function
 

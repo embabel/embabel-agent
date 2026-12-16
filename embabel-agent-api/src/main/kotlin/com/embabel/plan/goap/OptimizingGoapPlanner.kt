@@ -59,17 +59,26 @@ abstract class OptimizingGoapPlanner(
         return directPlan
     }
 
+    /**
+     * Retain actions that can contribute to any goal by tracing dependencies backward.
+     * This is conservative: relevance does not guarantee an executable plan. Avoid using
+     * the current world state or action costs here so alternative routes remain available
+     * when an action has an unexpected outcome and the planner needs to re-plan.
+     */
     override fun prune(planningSystem: ConditionPlanningSystem): ConditionPlanningSystem {
-        // Preserve alternative routes, including those enabled by unexpected action outcomes.
+        // Track condition/value pairs: producing FALSE does not satisfy a requirement for TRUE.
         val requiredConditions = planningSystem.goals.flatMap { it.preconditions.toList() }.toMutableSet()
         val relevantActions = mutableSetOf<ConditionAction>()
         do {
+            // Keep every producer of a required effect, rather than only the cheapest route.
             val newlyRelevantActions = planningSystem.actions.filter { action ->
                 action !in relevantActions && action.effects.any { (condition, value) ->
                     (condition to value) in requiredConditions
                 }
             }
             relevantActions.addAll(newlyRelevantActions)
+            // Producers may require other actions, discovered on the next pass. Each retained
+            // action contributes prerequisites once, so cycles cannot keep this loop running.
             newlyRelevantActions.forEach { requiredConditions.addAll(it.preconditions.toList()) }
         } while (newlyRelevantActions.isNotEmpty())
 
@@ -79,6 +88,7 @@ abstract class OptimizingGoapPlanner(
             planningSystem.actions.size,
         )
         return planningSystem.copy(
+            // Preserve the original action order and goals in the returned planning system.
             actions = planningSystem.actions.filter { it in relevantActions }.toSet(),
         )
     }
