@@ -23,6 +23,7 @@ import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.LeafSection
 import com.embabel.agent.rag.model.MaterializedDocument
 import com.embabel.agent.rag.model.NavigableDocument
+import com.embabel.agent.spi.support.ExecutorAsyncer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -36,7 +37,6 @@ import com.embabel.agent.tools.file.FileReadTools
 import java.io.File
 import java.io.InputStream
 import java.nio.file.Path
-import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -169,21 +169,69 @@ class LuceneColdStartTest {
             val title = "Updated $round"
             store().use { repository ->
                 val start = CountDownLatch(1)
-                val pool = Executors.newFixedThreadPool(READERS + 1)
-                try {
+                // The framework's Asyncer on virtual threads, the default executor setting.
+                Executors.newVirtualThreadPerTaskExecutor().use { executor ->
+                    val async = ExecutorAsyncer(executor)
                     val readers = List(READERS) {
-                        pool.submit(Callable { start.await(); repository.findById("section") })
+                        async.async { start.await(); repository.findById("section") }
                     }
-                    val writer = pool.submit(Callable { start.await(); repository.save(document.copy(title = title)) })
+                    val writer = async.async { start.await(); repository.save(document.copy(title = title)) }
                     // Release all threads at once, so each of them can reach the first load together.
                     start.countDown()
                     (readers + writer).forEach { it.get(TIMEOUT_SECONDS, TimeUnit.SECONDS) }
-                } finally {
-                    pool.shutdownNow()
                 }
                 // A second load that finished after the save must not have put the stored copy back.
                 assertEquals(title, repository.findAll(NavigableDocument::class.java).single().title)
             }
+        }
+    }
+
+    @Test
+    fun `indexing chunks before first read does not reload an older copy`() {
+        store().use { repository ->
+            val chunk = Chunk(id = chunkIds.single(), text = "Changed", metadata = emptyMap(), parentId = "section")
+            repository.onNewRetrievables(listOf(chunk))
+            // Loading the committed index must not overwrite a just-indexed chunk in memory.
+            assertEquals("Changed", (repository.findById(chunk.id) as Chunk).text)
+        }
+    }
+
+    @Test
+    fun `a document deleted after a restart can be ingested again without leaving a copy`() {
+        store().use { repository ->
+            assertNotNull(repository.deleteRootAndDescendants(document.uri))
+            repository.writeAndChunkDocument(document)
+        }
+        store().use { repository ->
+            // Exactly one document and one set of chunks survive the delete and re-ingest.
+            assertEquals(1, repository.findAll(NavigableDocument::class.java).size)
+            assertEquals(chunkIds.size, repository.findAll(Chunk::class.java).size)
+        }
+    }
+
+    @Test
+    fun `content written after a clear on a reopened store is the only content after another restart`() {
+        store().use { repository ->
+            repository.clear()
+            repository.save(document.copy(title = "After clear"))
+        }
+        store().use { repository ->
+            assertEquals(listOf("After clear"), repository.findAll(NavigableDocument::class.java).map { it.title })
+            assertTrue(repository.findAll(Chunk::class.java).isEmpty())
+        }
+    }
+
+    @Test
+    fun `a store with no index yet reads as empty and keeps what it then writes`() {
+        val fresh = indexPath.resolve("fresh")
+        LuceneSearchOperations(name = "fresh", indexPath = fresh).use { repository ->
+            assertNull(repository.findById(document.id))
+            assertNull(repository.deleteRootAndDescendants(document.uri))
+            repository.writeAndChunkDocument(document)
+            assertEquals(document.id, repository.findById(document.id)?.id)
+        }
+        LuceneSearchOperations(name = "fresh", indexPath = fresh).use { repository ->
+            assertEquals(document.id, repository.findContentRootByUri(document.uri)?.id)
         }
     }
 }
