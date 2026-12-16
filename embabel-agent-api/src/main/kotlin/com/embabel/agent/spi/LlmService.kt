@@ -82,12 +82,11 @@ interface LlmService<THIS : LlmService<THIS>> : LlmMetadata, PromptContributorCo
     fun supportsThinking(): Boolean = false
 
     /**
-     * Whether prompts for this model must leave out Embabel's instructions to write reasoning in tags:
-     * the `<think>` streaming format and the [com.embabel.common.ai.model.Thinking.includedTags] hint.
-     * Claude 4.7 and later decline such prompts. Tag-based models, such as reasoning models on Ollama,
-     * and older Claude models with budget-based thinking return false.
+     * Whether this model reasons in the provider's own thinking blocks rather than in the answer text.
+     * Prompts leave out instructions to write reasoning in tags for such a model: Claude 4.7 and
+     * later decline them. Tag-based models, such as reasoning models on Ollama, return false.
      */
-    fun declinesReasoningTags(): Boolean = false
+    fun thinksNatively(): Boolean = false
 
     /**
      * Returns a copy of this LLM service with the specified knowledge cutoff date.

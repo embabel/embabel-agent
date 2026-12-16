@@ -221,7 +221,7 @@ internal class SetupRequiredLlmService private constructor(
 
     override fun supportsThinking(): Boolean = delegate.supportsThinking()
 
-    override fun declinesReasoningTags(): Boolean = delegate.declinesReasoningTags()
+    override fun thinksNatively(): Boolean = delegate.thinksNatively()
 
     override fun withKnowledgeCutoffDate(date: LocalDate): SetupRequiredLlmService =
         SetupRequiredLlmService(delegate.withKnowledgeCutoffDate(date))

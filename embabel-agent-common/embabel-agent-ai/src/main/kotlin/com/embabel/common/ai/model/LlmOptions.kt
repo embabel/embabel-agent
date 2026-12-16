@@ -37,8 +37,7 @@ import kotlin.jvm.internal.DefaultConstructorMarker
  * @property excludedTags when set, [ThinkingBlock][com.embabel.common.core.thinking.ThinkingBlock]s
  *   whose tag name is in this set are dropped. PREFIX and NO_PREFIX blocks pass through.
  * @property injectSystemPrompt when true and [includedTags] is set, a system prompt hint is injected
- *   instructing the model to wrap reasoning in the first included tag, unless the chosen model declines
- *   reasoning-tag instructions (see [OptionsConverter.declinesReasoningTags]), as Claude 4.7 and later do.
+ *   instructing the model to wrap reasoning in the first included tag.
  */
 class Thinking private constructor(
     @JsonProperty("enabled") enabled: Boolean? = null,

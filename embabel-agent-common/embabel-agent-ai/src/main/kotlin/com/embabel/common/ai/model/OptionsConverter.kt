@@ -34,12 +34,11 @@ interface OptionsConverter {
     fun convertOptions(options: LlmOptions, model: String): ChatOptions
 
     /**
-     * Whether prompts for [model] must leave out Embabel's instructions to write reasoning in tags:
-     * the `<think>` streaming format and the [Thinking.includedTags] hint. Claude 4.7 and later
-     * decline such prompts. This is not whether the model can think natively: older Claude models
-     * with budget-based thinking follow tag instructions and return false.
+     * Whether [model] reasons in the provider's own thinking blocks rather than in the answer text.
+     * Prompts leave out instructions to write reasoning in tags for such a model: Claude 4.7 and
+     * later decline them.
      */
-    fun declinesReasoningTags(model: String): Boolean = false
+    fun thinksNatively(model: String): Boolean = false
 }
 
 /**

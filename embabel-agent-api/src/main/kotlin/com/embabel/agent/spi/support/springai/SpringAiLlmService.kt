@@ -250,7 +250,7 @@ data class SpringAiLlmService @JvmOverloads constructor(
 
     override fun supportsThinking(): Boolean = thinkingSupported
 
-    override fun declinesReasoningTags(): Boolean = optionsConverter.declinesReasoningTags(name)
+    override fun thinksNatively(): Boolean = optionsConverter.thinksNatively(name)
 
     override fun withKnowledgeCutoffDate(date: LocalDate): SpringAiLlmService =
         copy(

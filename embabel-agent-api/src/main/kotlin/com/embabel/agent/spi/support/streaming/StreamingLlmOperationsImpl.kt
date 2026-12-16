@@ -223,7 +223,8 @@ internal class StreamingLlmOperationsImpl(
             clazz = outputClassAny,
             objectMapper = objectMapper,
             fieldFilter = interaction.fieldFilter,
-            thinkingEnabled = interaction.llm.thinking?.enabled == true && !llmService.declinesReasoningTags(),
+            // A natively thinking model declines prompts that ask for reasoning in <think> tags.
+            thinkingEnabled = interaction.llm.thinking?.enabled == true && !llmService.thinksNatively(),
         ) {
             override fun schemaGeneratorConfigBuilder(): SchemaGeneratorConfigBuilder =
                 super.schemaGeneratorConfigBuilder().also(schemaGeneratorCustomizer::customize)
@@ -277,9 +278,7 @@ internal class StreamingLlmOperationsImpl(
      * Build prompt contributions string from interaction and LLM contributors.
      */
     private fun buildPromptContributions(interaction: LlmInteraction): String =
-        buildPromptContributionsString(
-            interaction.promptContributors, llmService.promptContributors, llmService.declinesReasoningTags(),
-        )
+        buildPromptContributionsString(interaction.promptContributors, llmService.promptContributors)
 
     /**
      * Build message list with prompt contributions and any existing system messages

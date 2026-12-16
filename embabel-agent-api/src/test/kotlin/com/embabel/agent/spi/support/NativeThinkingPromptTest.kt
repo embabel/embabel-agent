@@ -37,7 +37,6 @@ import com.embabel.common.ai.model.LlmOptions
 import com.embabel.common.ai.model.ModelProvider
 import com.embabel.common.ai.model.OptionsConverter
 import com.embabel.common.ai.model.Thinking
-import com.embabel.common.ai.prompt.PromptContributor
 import com.embabel.common.textio.template.JinjavaTemplateRenderer
 import com.embabel.common.util.EmbabelObjectMapperHolder
 import io.mockk.every
@@ -50,93 +49,36 @@ import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import org.springframework.ai.chat.messages.MessageType
-import org.springframework.ai.chat.model.ChatModel
-import org.springframework.ai.chat.model.ChatResponse
 import org.springframework.ai.chat.prompt.ChatOptions
-import org.springframework.ai.chat.prompt.Prompt
-import org.springframework.ai.model.tool.ToolCallingChatOptions
 import reactor.core.publisher.Flux
-import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
-import kotlin.random.Random
 
 /**
- * Claude 4.7 and later decline prompts that ask for reasoning in `<think>` tags (embabel-agent
- * issue #1716). Tag-based models, such as reasoning models on Ollama, still need those
- * instructions to separate reasoning from the answer.
+ * Models that think natively (Claude 4.7 and later) decline prompts that ask for reasoning in
+ * `<think>` tags (embabel-agent issue #1716). Tag-based models, such as reasoning models on
+ * Ollama, still need those instructions to separate reasoning from the answer.
  */
 class NativeThinkingPromptTest {
 
     data class MonthItem(val name: String)
-    data class StarPerson(val name: String, val sign: String)
 
-    private val tagDecliningConverter = object : OptionsConverter {
+    private val nativeThinkingConverter = object : OptionsConverter {
         override fun convertOptions(options: LlmOptions, model: String): ChatOptions =
             DefaultOptionsConverter.convertOptions(options, model)
 
-        override fun declinesReasoningTags(model: String): Boolean = true
-    }
-
-    /** Answers every blocking call and keeps each prompt it was sent. */
-    private class RecordingChatModel(private val reply: String) : ChatModel {
-        val prompts = CopyOnWriteArrayList<Prompt>()
-        override fun getOptions(): ChatOptions = ToolCallingChatOptions.builder().build()
-        override fun call(prompt: Prompt): ChatResponse {
-            prompts += prompt
-            return chatResponse(reply)
-        }
+        override fun thinksNatively(model: String): Boolean = true
     }
 
     @Test
-    fun `the service reports what its options converter says about reasoning tags`() {
-        val chatModel = CountingChatModel { Flux.empty() }
-        assertTrue(SpringAiLlmService("claude-opus-5-5", "p", chatModel, tagDecliningConverter).declinesReasoningTags())
-        assertFalse(SpringAiLlmService("qwen3:8b", "p", chatModel, DefaultOptionsConverter).declinesReasoningTags())
-    }
-
-    /**
-     * The tag hint is added before a model is chosen, and a selection such as randomOf may choose a
-     * different model on each lookup. Each model the call reaches must get the prompt it can follow.
-     */
-    @Test
-    fun `blocking thinking call drops the tag hint only for the chosen model that declines tags`() {
-        val declining = RecordingChatModel("{\"name\":\"Lynda\",\"sign\":\"Scorpio\"}")
-        val tagBased = RecordingChatModel("<think>Scorpio is named.</think>{\"name\":\"Lynda\",\"sign\":\"Scorpio\"}")
-        val services = listOf(
-            SpringAiLlmService("claude-opus-5-5", "anthropic", declining, tagDecliningConverter),
-            SpringAiLlmService("qwen3:8b", "ollama", tagBased, DefaultOptionsConverter),
-        )
-        val picks = Random(42)
-        val modelProvider = mockk<ModelProvider>()
-        every { modelProvider.getLlm(any()) } answers { services[picks.nextInt(services.size)] }
-        val operations = chatClientLlmOperations(modelProvider)
-        val options = LlmOptions().withThinking(Thinking.withIncludedTags("think"))
-        val hint = PromptContributor.fixed("You must provide your reasoning wrapped in <think></think> tags.", REASONING_TAG_HINT_ROLE)
-        val interaction = LlmInteraction(id = InteractionId("mixed"), llm = options, promptContributors = listOf(hint))
-
-        repeat(20) {
-            if (declining.prompts.isNotEmpty() && tagBased.prompts.isNotEmpty()) return@repeat
-            val response = operations.createObjectWithThinking(
-                listOf(UserMessage("Lynda is a Scorpio.")), interaction, StarPerson::class.java,
-                agentProcess(), SimpleTestAgent.actions.first(),
-            )
-            assertEquals(StarPerson("Lynda", "Scorpio"), response.result)
-        }
-
-        assertTrue(declining.prompts.isNotEmpty() && tagBased.prompts.isNotEmpty(), "Both models must be reached")
-        declining.prompts.map { it.systemText() }.forEach {
-            assertFalse(it.contains("<think>"), "Expected no tag hint for the declining model, got:\n$it")
-        }
-        tagBased.prompts.map { it.systemText() }.forEach {
-            assertTrue(it.contains(hint.contribution()), "Expected the tag hint for the tag-based model, got:\n$it")
-        }
+    fun `the service reports what its options converter says about native thinking`() {
+        assertTrue(llmOperations(nativeThinkingConverter).thinksNatively(LlmOptions()))
+        assertFalse(llmOperations(DefaultOptionsConverter).thinksNatively(LlmOptions()))
     }
 
     @ParameterizedTest(name = "legacy streaming {0}")
     @ValueSource(booleans = [false, true])
-    fun `streaming with thinking sends no think format to a model that declines tags`(legacy: Boolean) {
-        val prompt = streamingPromptText(tagDecliningConverter, legacy)
+    fun `streaming with thinking sends no think format to a natively thinking model`(legacy: Boolean) {
+        val prompt = streamingPromptText(nativeThinkingConverter, legacy)
 
         assertFalse(prompt.contains("<think>"), "Expected no <think> instructions, got:\n$prompt")
         assertTrue(prompt.contains("JSONL"), "The JSON Lines format is still requested:\n$prompt")
@@ -171,25 +113,15 @@ class NativeThinkingPromptTest {
         return prompt.instructions.joinToString("\n") { it.text.orEmpty() }
     }
 
-    private fun Prompt.systemText(): String =
-        instructions.filter { it.messageType == MessageType.SYSTEM }.joinToString("\n") { it.text.orEmpty() }
-
     private fun llmOperations(
         converter: OptionsConverter,
-        chatModel: CountingChatModel,
-        legacyStreaming: Boolean,
+        chatModel: CountingChatModel = CountingChatModel { Flux.empty() },
+        legacyStreaming: Boolean = false,
     ): ChatClientLlmOperations {
         val modelProvider = mockk<ModelProvider>()
         every { modelProvider.getLlm(any()) } returns
             SpringAiLlmService("claude-opus-5-5", "provider", chatModel, converter)
-        return chatClientLlmOperations(modelProvider, legacyStreaming)
-    }
-
-    private fun chatClientLlmOperations(
-        modelProvider: ModelProvider,
-        legacyStreaming: Boolean = false,
-    ): ChatClientLlmOperations =
-        ChatClientLlmOperations(
+        return ChatClientLlmOperations(
             modelProvider = modelProvider,
             toolDecorator = DefaultToolDecorator(),
             validator = Validation.buildDefaultValidatorFactory().validator,
@@ -199,6 +131,7 @@ class NativeThinkingPromptTest {
             asyncer = ExecutorAsyncer(Executors.newCachedThreadPool()),
             useLegacyStreaming = legacyStreaming,
         )
+    }
 
     private fun agentProcess(): AgentProcess {
         val eventListener = EventSavingAgenticEventListener()

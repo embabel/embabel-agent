@@ -369,14 +369,14 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
     }
 
     /**
-     * Claude 4.7 and later decline prompts that ask for reasoning in tags (embabel-agent
-     * issue #1716), so prompts must leave the tag instructions out for them.
+     * Claude 4.7 and later think natively and decline prompts that ask for reasoning in tags
+     * (embabel-agent issue #1716), so prompts must leave the tag instructions out for them.
      */
     @Nested
-    inner class ReasoningTagTests {
+    inner class NativeThinkingTests {
 
         @Test
-        fun `Claude 4_7 and later decline reasoning tags`() {
+        fun `Claude 4_7 and later think natively`() {
             listOf(
                 AnthropicModels.CLAUDE_OPUS_4_8,
                 AnthropicModels.CLAUDE_FABLE_5_1,
@@ -384,26 +384,26 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
                 AnthropicModels.CLAUDE_SONNET_5_5,
                 "claude-fable-5-2",
             ).forEach { model ->
-                assertTrue(AnthropicOptionsConverter.declinesReasoningTags(model), "$model declines reasoning tags")
+                assertTrue(AnthropicOptionsConverter.thinksNatively(model), "$model thinks natively")
                 assertTrue(
-                    AnthropicOptionsConverter.declaring(false, null).declinesReasoningTags(model),
-                    "$model declines reasoning tags with a catalog declaration too",
+                    AnthropicOptionsConverter.declaring(false, null).thinksNatively(model),
+                    "$model thinks natively with a catalog declaration too",
                 )
             }
         }
 
         @Test
-        fun `Claude before 4_7 follows reasoning tags, budget-based thinking included`() {
+        fun `Claude before 4_7 reasons in tags`() {
             listOf(
                 AnthropicModels.CLAUDE_37_SONNET,
                 AnthropicModels.CLAUDE_SONNET_4_5,
                 "claude-sonnet-4-5-20250929",
                 AnthropicModels.CLAUDE_OPUS_4_6,
             ).forEach { model ->
-                assertFalse(AnthropicOptionsConverter.declinesReasoningTags(model), "$model follows reasoning tags")
+                assertFalse(AnthropicOptionsConverter.thinksNatively(model), "$model reasons in tags")
                 assertFalse(
-                    AnthropicOptionsConverter.declaring(true).declinesReasoningTags(model),
-                    "$model follows reasoning tags with a catalog declaration too",
+                    AnthropicOptionsConverter.declaring(true).thinksNatively(model),
+                    "$model reasons in tags with a catalog declaration too",
                 )
             }
         }

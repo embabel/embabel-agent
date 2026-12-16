@@ -28,14 +28,6 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal const val PROMPT_ELEMENT_SEPARATOR = "\n----\n"
 
-/**
- * Role of the prompt contributor that asks the model to write its reasoning in tags.
- * The hint is added before a model is chosen, and the prompt builder drops it for the chosen
- * model when [com.embabel.agent.spi.LlmService.declinesReasoningTags] is true, so a selection
- * that mixes models gives each model the prompt it can follow.
- */
-internal const val REASONING_TAG_HINT_ROLE = "reasoning_tag_hint"
-
 private val logger = LoggerFactory.getLogger("com.embabel.agent.spi.support.PromptContributions")
 
 /**
@@ -112,16 +104,12 @@ private fun firstSighting(id: String): Boolean {
  *
  * @param interactionContributors Contributors from the LlmInteraction
  * @param llmContributors Contributors from the LlmService
- * @param declinesReasoningTags whether the chosen model declines reasoning-tag instructions;
- *   contributors with role [REASONING_TAG_HINT_ROLE] are then dropped
  * @return Consolidated prompt contributions string
  */
 internal fun buildPromptContributionsString(
     interactionContributors: List<PromptContributor>,
     llmContributors: List<PromptContributor>,
-    declinesReasoningTags: Boolean = false,
 ): String = (interactionContributors + llmContributors)
-    .filterNot { declinesReasoningTags && it.role == REASONING_TAG_HINT_ROLE }
     .map { it.timedContribution() }
     .filter { it.isNotBlank() }
     .joinToString(PROMPT_ELEMENT_SEPARATOR)

@@ -45,8 +45,8 @@ object AnthropicOptionsConverter : OptionsConverter {
 
     override fun convertOptions(options: LlmOptions, model: String): ChatOptions = convert(options, model, null)
 
-    /** Claude 4.7 and later (adaptive thinking) decline prompts that ask for reasoning in tags; older models follow them. */
-    override fun declinesReasoningTags(model: String): Boolean = ClaudeCapabilities.of(model).usesAdaptiveThinking
+    /** Claude 4.7 and later think natively (adaptive thinking); older models reason in the answer text. */
+    override fun thinksNatively(model: String): Boolean = ClaudeCapabilities.of(model).usesAdaptiveThinking
 
     /**
      * This converter for a model whose catalog entry declares whether its thinking can be turned off.
@@ -59,7 +59,7 @@ object AnthropicOptionsConverter : OptionsConverter {
         override fun convertOptions(options: LlmOptions, model: String): ChatOptions =
             convert(options, model, thinkingCanBeDisabled, defaultOutputConfig)
 
-        override fun declinesReasoningTags(model: String): Boolean = AnthropicOptionsConverter.declinesReasoningTags(model)
+        override fun thinksNatively(model: String): Boolean = AnthropicOptionsConverter.thinksNatively(model)
     }
 
     private fun convert(

@@ -29,7 +29,6 @@ import com.embabel.agent.core.ProcessContext
 import com.embabel.agent.core.ToolGroupRequirement
 import com.embabel.agent.core.internal.streaming.StreamingLlmOperations
 import com.embabel.agent.core.support.LlmInteraction
-import com.embabel.agent.spi.support.REASONING_TAG_HINT_ROLE
 import com.embabel.agent.spi.support.springai.ChatClientLlmOperations
 import com.embabel.chat.UserMessage
 import com.embabel.common.ai.model.LlmOptions
@@ -588,8 +587,10 @@ class OperationContextDelegateTest {
                 private fun captureInteractionWith(
                     thinking: com.embabel.common.ai.model.Thinking,
                     outputClass: Class<*> = TestResult::class.java,
+                    thinksNatively: Boolean = false,
                 ): LlmInteraction {
-                    val (mockContext, _, _) = createMockedContext()
+                    val (mockContext, llmOperations, _) = createMockedContext()
+                    every { llmOperations.thinksNatively(any()) } returns thinksNatively
                     val mockProcessContext = mockk<ProcessContext>(relaxed = true)
                     every { mockContext.processContext } returns mockProcessContext
                     val capturedInteraction = slot<LlmInteraction>()
@@ -643,16 +644,21 @@ class OperationContextDelegateTest {
                     )
                 }
 
-                /**
-                 * The hint is added before a model is chosen. Its role lets the prompt builder drop it
-                 * for a chosen model that declines reasoning tags, as Claude 4.7 and later do (issue #1716).
-                 */
+                /** Claude 4.7 and later decline prompts that demand reasoning in tags (issue #1716). */
                 @Test
-                fun `tag hint carries the role the prompt builder drops for models that decline tags`() {
+                fun `does not inject tag hint when the model thinks natively`() {
                     listOf(TestResult::class.java, String::class.java).forEach { outputClass ->
-                        val interaction = captureInteractionWith(Thinking.withIncludedTags("think"), outputClass)
-                        val hint = interaction.promptContributors.single { it.contribution().contains("<think>") }
-                        assertEquals(REASONING_TAG_HINT_ROLE, hint.role, "Role of the tag hint for $outputClass")
+                        val interaction = captureInteractionWith(
+                            Thinking.withIncludedTags("think"),
+                            outputClass = outputClass,
+                            thinksNatively = true,
+                        )
+                        val contributions = interaction.promptContributors.map { it.contribution() }
+                        assertFalse(
+                            contributions.any { it.contains("<think>") },
+                            "Expected no tag hint for $outputClass on a natively thinking model, got $contributions"
+                        )
+                        assertTrue(interaction.llm.thinking!!.extractThinking, "Tagged reasoning is still extracted if present")
                     }
                 }
 
