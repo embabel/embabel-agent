@@ -1,0 +1,118 @@
+/*
+ * Copyright 2024-2026 Embabel Pty Ltd.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.embabel.agent.config.models.googlegenai
+
+import com.embabel.agent.api.models.GoogleGenAiModels
+import com.embabel.agent.spi.loop.LlmMessageSender
+import com.embabel.agent.spi.support.springai.SpringAiLlmService
+import com.embabel.chat.AssistantMessageWithToolCalls
+import com.embabel.chat.UserMessage
+import com.embabel.common.ai.model.LlmOptions
+import com.embabel.common.core.thinking.ThinkingOrigin
+import com.embabel.common.util.ObjectProviders
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.springframework.ai.chat.messages.AssistantMessage
+import org.springframework.ai.chat.model.ChatModel
+import org.springframework.ai.chat.model.ChatResponse
+import org.springframework.ai.chat.model.Generation
+import org.springframework.ai.chat.prompt.Prompt
+import org.springframework.ai.google.genai.GoogleGenAiChatModel
+import org.springframework.beans.factory.support.DefaultListableBeanFactory
+
+/**
+ * With thoughts included, Gemini returns its reasoning as generations of their own, marked
+ * [GoogleGenAiChatModel.THOUGHT_METADATA_KEY], before the answer or the tool calls (#1813).
+ * These tests run the auto-configured model against such responses.
+ */
+class GoogleGenAiNativeThinkingTest {
+
+    private val thought = "The user wants the hottest month in Florida. That is July."
+    private val answer = """{"name":"July","temperature":98}"""
+
+    @Test
+    fun `the answer is read from the answer part, not from the thought part before it`() {
+        val response = senderReturning(
+            part(thought, isThought = true),
+            part(answer, isThought = false),
+        ).call(listOf(UserMessage("Which month is hottest in Florida?")), emptyList())
+
+        assertEquals(answer, response.textContent)
+    }
+
+    @Test
+    fun `the thought part becomes a native thinking block`() {
+        val response = senderReturning(
+            part(thought, isThought = true),
+            part(answer, isThought = false),
+        ).call(listOf(UserMessage("Which month is hottest in Florida?")), emptyList())
+
+        assertEquals(listOf(thought), response.thinkingBlocks.map { it.content })
+        assertEquals(ThinkingOrigin.NATIVE, response.thinkingBlocks.single().origin)
+    }
+
+    @Test
+    fun `the thought text stays out of a tool-call turn, and the thought signatures are kept`() {
+        val signatures = listOf(byteArrayOf(1, 2))
+        // As GoogleGenAiChatModel builds it: every part carries the signatures of the candidate.
+        val toolCall = AssistantMessage.builder()
+            .content("")
+            .toolCalls(listOf(AssistantMessage.ToolCall("call-1", "function", "get_weather", """{"city":"Miami"}""")))
+            .properties(mapOf("thoughtSignatures" to signatures))
+            .build()
+
+        val response = senderReturning(
+            part(thought, isThought = true, "thoughtSignatures" to signatures),
+            toolCall,
+        ).call(listOf(UserMessage("What is the weather in Miami?")), emptyList())
+
+        val message = assertInstanceOf(AssistantMessageWithToolCalls::class.java, response.message)
+        assertEquals("get_weather", message.toolCalls.single().name)
+        assertTrue(response.textContent.isBlank(), "thought text in the answer: ${response.textContent}")
+        val kept = message.metadata["thoughtSignatures"] as List<*>
+        assertArrayEquals(byteArrayOf(1, 2), kept.single() as ByteArray)
+    }
+
+    private fun part(text: String, isThought: Boolean, vararg extra: Pair<String, Any>): AssistantMessage =
+        AssistantMessage.builder()
+            .content(text)
+            .properties(mapOf<String, Any>(GoogleGenAiChatModel.THOUGHT_METADATA_KEY to isThought) + extra)
+            .build()
+
+    private fun senderReturning(vararg parts: AssistantMessage): LlmMessageSender {
+        val chatModel = object : ChatModel {
+            override fun call(prompt: Prompt): ChatResponse = ChatResponse(parts.map { Generation(it) })
+        }
+        return autoConfiguredModel().copy(chatModel = chatModel).createMessageSender(LlmOptions())
+    }
+
+    private fun autoConfiguredModel(): SpringAiLlmService {
+        val beanFactory = DefaultListableBeanFactory()
+        GoogleGenAiModelsConfig(
+            apiKey = "test-key",
+            projectId = "",
+            location = "",
+            properties = GoogleGenAiProperties(),
+            observationRegistry = ObjectProviders.empty(),
+            configurableBeanFactory = beanFactory,
+        ).googleGenAiModelsInitializer()
+        return beanFactory.getBeansOfType(SpringAiLlmService::class.java).values
+            .single { it.name == GoogleGenAiModels.GEMINI_3_8_FLASH }
+    }
+}

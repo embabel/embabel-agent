@@ -16,6 +16,7 @@
 package com.embabel.agent.spi.support.springai
 
 import com.embabel.common.core.thinking.ThinkingBlock
+import org.springframework.ai.chat.messages.AssistantMessage
 import org.springframework.ai.chat.model.ChatResponse
 
 /**
@@ -29,6 +30,17 @@ import org.springframework.ai.chat.model.ChatResponse
 fun interface SpringAiNativeThinkingExtractor {
 
     fun extract(response: ChatResponse): List<ThinkingBlock>
+
+    /**
+     * Whether [output] is a generation that holds only the model's reasoning.
+     * [SpringAiLlmMessageSender] never takes such a generation as the answer, and leaves its
+     * text out when it merges the generations of a tool-call turn.
+     *
+     * The default recognises the separate reasoning generation that Anthropic models returned
+     * through Spring AI 1.x, by its `signature` metadata. Providers that mark reasoning
+     * generations differently override this, for example with [ReasoningGenerationThinkingExtractor].
+     */
+    fun isReasoning(output: AssistantMessage): Boolean = output.metadata.containsKey("signature")
 
     companion object {
         val NOOP = SpringAiNativeThinkingExtractor { emptyList() }

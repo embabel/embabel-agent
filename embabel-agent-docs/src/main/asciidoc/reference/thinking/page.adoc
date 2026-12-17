@@ -236,6 +236,15 @@ prompt while a thinking budget is active causes Anthropic's API to return a
 `reasoning_extraction` refusal (ToS enforcement). Use native thinking (no tags in prompt) _or_
 prompt-extracted tags (no budget). Both together is not supported.
 
+==== Native Thinking (Google GenAI)
+
+On a native Google GenAI model, `Thinking.withExtraction()` (or `include_thoughts: true` in the model's
+entry in `google-genai-models.yml`) asks Gemini to include its thoughts. Gemini returns each thought as a
+separate part of the response. Embabel returns these parts as thinking blocks with `ThinkingOrigin.NATIVE`,
+and reads the answer, or the typed object of `createObject`, only from the other parts.
+In a tool-call turn the thought text stays out of the assistant message, and Gemini's thought signatures
+are kept for the next request.
+
 ==== Reasoning Effort
 
 `LlmOptions.withReasoningEffort` sets how hard a reasoning model thinks, with one setting for every provider.

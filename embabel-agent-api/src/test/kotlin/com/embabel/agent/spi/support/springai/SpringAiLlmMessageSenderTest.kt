@@ -777,6 +777,70 @@ class SpringAiLlmMessageSenderTest {
         }
     }
 
+    /**
+     * Some providers return reasoning as generations of their own. The extractor's
+     * [SpringAiNativeThinkingExtractor.isReasoning] decides which those are, for answer selection
+     * and for tool-call merging alike (#1813).
+     */
+    @Nested
+    inner class ReasoningGenerationTests {
+
+        private fun output(text: String, vararg metadata: Pair<String, Any>) =
+            SpringAiAssistantMessage.builder().content(text).properties(mapOf(*metadata)).build()
+
+        private fun senderReturning(
+            vararg outputs: SpringAiAssistantMessage,
+            extractor: SpringAiNativeThinkingExtractor = SpringAiNativeThinkingExtractor.NOOP,
+        ): SpringAiLlmMessageSender {
+            val chatModel = mockk<ChatModel> {
+                every { call(any<Prompt>()) } returns ChatResponse(outputs.map { Generation(it) })
+            }
+            return SpringAiLlmMessageSender(chatModel, testChatOptions(), nativeThinkingExtractor = extractor)
+        }
+
+        private val markedReasoning = ReasoningGenerationThinkingExtractor { it.metadata["kind"] == "reasoning" }
+
+        private fun toolCallOutput() = SpringAiAssistantMessage.builder()
+            .content("")
+            .toolCalls(listOf(SpringAiAssistantMessage.ToolCall("call-1", "function", "get_weather", "{}")))
+            .build()
+
+        @Test
+        fun `the answer is the first generation that the extractor does not classify as reasoning`() {
+            val response = senderReturning(
+                output("Let me think about July", "kind" to "reasoning"),
+                output("""{"name":"July"}"""),
+                extractor = markedReasoning,
+            ).call(listOf(UserMessage("hi")), emptyList())
+
+            assertThat(response.textContent).isEqualTo("""{"name":"July"}""")
+            assertThat(response.thinkingBlocks.map { it.content }).containsExactly("Let me think about July")
+        }
+
+        @Test
+        fun `reasoning text stays out of a merged tool-call message`() {
+            val response = senderReturning(
+                output("Let me think about the weather", "kind" to "reasoning"),
+                toolCallOutput(),
+                extractor = markedReasoning,
+            ).call(listOf(UserMessage("hi")), emptyList())
+
+            assertThat(response.message).isInstanceOf(AssistantMessageWithToolCalls::class.java)
+            assertThat(response.textContent).doesNotContain("Let me think")
+        }
+
+        @Test
+        fun `by default a generation with a signature is reasoning, also in a tool-call turn`() {
+            val response = senderReturning(
+                output("Let me think about the weather", "signature" to "sig-1"),
+                toolCallOutput(),
+            ).call(listOf(UserMessage("hi")), emptyList())
+
+            assertThat(response.message).isInstanceOf(AssistantMessageWithToolCalls::class.java)
+            assertThat(response.textContent).doesNotContain("Let me think")
+        }
+    }
+
     private fun testChatOptions(): ChatOptions = mockk {
         every { model } returns "test-model"
         every { temperature } returns null
