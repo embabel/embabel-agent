@@ -16,6 +16,7 @@
 package com.embabel.agent.tools.file
 
 import java.time.Instant
+import javax.annotation.concurrent.ThreadSafe
 
 /**
  * Tracks access context
@@ -64,6 +65,7 @@ interface FileReadLog {
  * In-memory read history grouped by path.
  * An optional backing map must not be modified outside this log.
  */
+@ThreadSafe
 class DefaultFileReadLog(
     reads: MutableMap<String, FileReads> = mutableMapOf(),
 ) : FileReadLog {
