@@ -253,9 +253,9 @@ adds to `.thinking()` calls.
 
 | Claude ≤4.6 | any | Works | Works
 | Claude 4.7 to 5.0 | none | Works | Works
-| Claude 4.7 to 5.0 | set | Refused: remove the tags or the budget, or turn the hint off with `withInjectSystemPrompt(false)` | Refused: stream without a budget, or use a blocking `createObject` call
-| Claude 5.1 and later | none | Refused: remove the tags, or turn the hint off with `withInjectSystemPrompt(false)` | Works
-| Claude 5.1 and later | set | Refused: remove the tags, or turn the hint off with `withInjectSystemPrompt(false)` | Refused: stream without a budget, or use a blocking `createObject` call
+| Claude 4.7 to 5.0 | set | Refused: drop the budget; or take the tags out of your prompt, and for the `withIncludedTags` hint call `withInjectSystemPrompt(false)` | Refused: stream without a budget, or use a blocking `createObject` call
+| Claude 5.1 and later | none | Refused: take the tags out of your prompt; for the `withIncludedTags` hint, call `withInjectSystemPrompt(false)` | Works
+| Claude 5.1 and later | set | Refused: take the tags out of your prompt; for the `withIncludedTags` hint, call `withInjectSystemPrompt(false)` | Refused: stream without a budget, or use a blocking `createObject` call
 |===
 
 ==== Reasoning Effort
