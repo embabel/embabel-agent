@@ -241,6 +241,20 @@ so Anthropic's adaptive default applies and the model thinks natively even witho
 thinking with no tags in your prompt.
 Embabel can add such tag instructions itself; see the known limitations under Provider Notes.
 
+The following table shows which combinations Anthropic refuses with the `reasoning_extraction` reason.
+A thinking budget means `Thinking.withTokenBudget(n)` or another setting that enables thinking.
+
+[cols="1,1,2,2"]
+|===
+| Model | Thinking budget | Reasoning tags in your prompt or `Thinking.withIncludedTags(...)` | Streaming structured output, no tags in your prompt
+
+| Claude ≤4.6 | any | Works | Works
+| Claude 4.7 to 5.0 | none | Works | Works
+| Claude 4.7 to 5.0 | set | Refused | Refused
+| Claude 5.1 and later | none | Refused | Works
+| Claude 5.1 and later | set | Refused | Refused
+|===
+
 ==== Reasoning Effort
 
 `LlmOptions.withReasoningEffort` sets how hard a reasoning model thinks, with one setting for every provider.
