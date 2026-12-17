@@ -44,7 +44,9 @@ import com.embabel.agent.spi.loop.LlmMessageSender
 import com.embabel.agent.spi.loop.MaxIterationsExceededException
 import com.embabel.agent.spi.loop.streaming.LlmInferenceStreamEvent
 import com.embabel.agent.spi.loop.streaming.LlmMessageStreamer
+import com.embabel.agent.api.tool.callback.AfterLlmCallContext
 import com.embabel.agent.api.tool.callback.ToolCallInspector
+import com.embabel.agent.api.tool.callback.ToolLoopTransformer
 import reactor.core.publisher.Flux
 import com.embabel.agent.spi.loop.NativeStructuredOutputRequest
 import com.embabel.agent.spi.loop.RequestAwareLlmMessageSender
@@ -78,6 +80,7 @@ import io.mockk.slot
 import io.mockk.verify
 import jakarta.validation.Validation
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
@@ -2044,6 +2047,185 @@ class ToolLoopLlmOperationsTest {
      * The iteration cap comes from `embabel.agent.platform.toolloop.max-iterations` unless the
      * interaction sets its own; the configuration docs tell users to raise the setting for retry headroom.
      */
+    /**
+     * The per-call event carries what the model replied and where in the tool loop the call was.
+     */
+    @Nested
+    inner class InvocationEventReplyTests {
+
+        private fun <O> llmRequestEvent(interaction: LlmInteraction): LlmRequestEvent<O> {
+            val event = mockk<LlmRequestEvent<O>>(relaxed = true)
+            every { event.agentProcess } returns mockAgentProcess
+            every { event.interaction } returns interaction
+            return event
+        }
+
+        private fun invocationEvents() = eventListener.processEvents.filterIsInstance<LlmInvocationEvent>()
+
+        private fun response(message: Message) = LlmMessageResponse(
+            message = message,
+            textContent = message.content,
+            usage = Usage(10, 5, null),
+        )
+
+        @Test
+        fun `a single call carries its reply and iteration 1`() {
+            val reply = AssistantMessage("hello")
+            val interaction = createInteraction()
+            val operations = createTestableOperations(TestLlmMessageSender(responses = listOf(response(reply))))
+
+            operations.testDoTransformWithEvent(
+                messages = listOf(UserMessage("go")),
+                interaction = interaction,
+                outputClass = String::class.java,
+                llmRequestEvent = llmRequestEvent(interaction),
+            )
+
+            val event = invocationEvents().single()
+            assertSame(reply, event.reply)
+            assertEquals(1, event.iteration)
+        }
+
+        @Test
+        fun `each round of a tool loop carries its own reply, tool calls included`() {
+            val tool = TestTool("t", "t") { Tool.Result.text("ok") }
+            val replies = listOf(
+                AssistantMessageWithToolCalls(" ", listOf(ToolCall("c1", "t", "{}"))),
+                AssistantMessageWithToolCalls(" ", listOf(ToolCall("c2", "t", "{}"))),
+                AssistantMessage("done"),
+            )
+            val interaction = createInteraction(tools = listOf(tool))
+            val operations = createTestableOperations(TestLlmMessageSender(responses = replies.map { response(it) }))
+
+            operations.testDoTransformWithEvent(
+                messages = listOf(UserMessage("go")),
+                interaction = interaction,
+                outputClass = String::class.java,
+                llmRequestEvent = llmRequestEvent(interaction),
+            )
+
+            val events = invocationEvents()
+            assertEquals(listOf(1, 2, 3), events.map { it.iteration })
+            assertEquals(replies, events.map { it.reply })
+            assertEquals(
+                listOf("c1", "c2"),
+                events.mapNotNull { it.reply as? AssistantMessageWithToolCalls }.flatMap { it.toolCalls }.map { it.id },
+            )
+        }
+
+        @Test
+        fun `structured output carries the reply as text, before conversion`() {
+            data class StructuredResult(val value: String)
+
+            val converter = object : OutputConverter<StructuredResult> {
+                override fun convert(source: String): StructuredResult = StructuredResult(source)
+                override fun getFormat(): String = "Return a structured result"
+            }
+            val interaction = createInteraction()
+            val operations = createTestableOperations(
+                messageSender = TestLlmMessageSender(responses = listOf(response(AssistantMessage("raw reply")))),
+                outputConverter = converter,
+            )
+
+            val result = operations.testDoTransformWithEvent(
+                messages = listOf(UserMessage("go")),
+                interaction = interaction,
+                outputClass = StructuredResult::class.java,
+                llmRequestEvent = llmRequestEvent(interaction),
+            )
+
+            assertEquals(StructuredResult("raw reply"), result)
+            assertEquals("raw reply", invocationEvents().single().reply?.content)
+        }
+
+        @Test
+        fun `the reply is the one the model returned, not one a transformer changed`() {
+            val redacting = object : ToolLoopTransformer {
+                override fun transformAfterLlmCall(context: AfterLlmCallContext): Message =
+                    AssistantMessage("redacted")
+            }
+            val interaction = createInteraction().copy(toolLoopTransformers = listOf(redacting))
+            val operations = createTestableOperations(
+                TestLlmMessageSender(responses = listOf(response(AssistantMessage("original")))),
+            )
+
+            operations.testDoTransformWithEvent(
+                messages = listOf(UserMessage("go")),
+                interaction = interaction,
+                outputClass = String::class.java,
+                llmRequestEvent = llmRequestEvent(interaction),
+            )
+
+            assertEquals("original", invocationEvents().single().reply?.content)
+        }
+
+        @Test
+        fun `each streamed inference carries its assembled reply and its iteration`() {
+            val tool = TestTool("t", "t") { Tool.Result.text("ok") }
+            val replies = listOf(
+                AssistantMessageWithToolCalls(" ", listOf(ToolCall("c1", "t", "{}"))),
+                AssistantMessage("done"),
+            )
+            val stream = streamReplies(replies, createInteraction(tools = listOf(tool)))
+
+            assertEquals(listOf("done"), stream.collectList().block())
+
+            val events = invocationEvents()
+            assertEquals(listOf(1, 2), events.map { it.iteration })
+            assertEquals(replies, events.map { it.reply })
+        }
+
+        @Test
+        fun `a stream subscribed to again counts its iterations from 1`() {
+            val stream = streamReplies(listOf(AssistantMessage("done")), createInteraction())
+
+            stream.blockLast()
+            stream.blockLast()
+
+            assertEquals(listOf(1, 1), invocationEvents().map { it.iteration })
+        }
+
+        /** Streams [replies] in turn, one per inference, starting over when they run out. */
+        private fun streamReplies(replies: List<Message>, interaction: LlmInteraction): Flux<String> {
+            var inferences = 0
+            val streamer = object : LlmMessageStreamer {
+                override fun stream(
+                    messages: List<Message>,
+                    tools: List<Tool>,
+                    toolCallInspectors: List<ToolCallInspector>,
+                ): Flux<String> = Flux.empty()
+
+                override fun streamInference(
+                    messages: List<Message>,
+                    tools: List<Tool>,
+                ): Flux<LlmInferenceStreamEvent> {
+                    val reply = replies[inferences++ % replies.size]
+                    return Flux.just(
+                        LlmInferenceStreamEvent.Content(reply.content),
+                        LlmInferenceStreamEvent.Complete(reply, Usage(10, 5, null)),
+                    )
+                }
+            }
+            val llmService = mockk<LlmService<*>>(relaxed = true)
+            every { llmService.createMessageStreamer(any()) } returns streamer
+            every { mockModelProvider.getLlm(any()) } returns llmService
+            val operations = TestableToolLoopLlmOperations(
+                modelProvider = mockModelProvider,
+                toolDecorator = DefaultToolDecorator(),
+                objectMapper = objectMapper,
+                messageSender = TestLlmMessageSender(responses = emptyList()),
+                outputConverter = null,
+            )
+            return operations.createStreamingOperations(LlmOptions()).doTransformStream(
+                messages = listOf(UserMessage("go")),
+                interaction = interaction,
+                llmRequestEvent = null,
+                agentProcess = mockAgentProcess,
+                action = null,
+            ).filter { it.isNotBlank() }
+        }
+    }
+
     @Nested
     inner class MaxToolIterations {
 
