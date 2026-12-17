@@ -242,7 +242,10 @@ thinking with no tags in your prompt.
 Embabel can add such tag instructions itself; see the known limitations under Provider Notes.
 
 The following table shows which combinations Anthropic refuses with the `reasoning_extraction` reason.
-A thinking budget means `Thinking.withTokenBudget(n)` or another setting that enables thinking.
+It assumes default model options, with no reasoning effort and no thinking opt-out set.
+A budget is set when you pass `Thinking.withTokenBudget(n)` with a positive `n`.
+The tags column covers reasoning tags in your own prompt and the hint that `Thinking.withIncludedTags(...)`
+adds to `.thinking()` calls.
 
 [cols="1,1,2,2"]
 |===
@@ -250,9 +253,9 @@ A thinking budget means `Thinking.withTokenBudget(n)` or another setting that en
 
 | Claude ≤4.6 | any | Works | Works
 | Claude 4.7 to 5.0 | none | Works | Works
-| Claude 4.7 to 5.0 | set | Refused | Refused
-| Claude 5.1 and later | none | Refused | Works
-| Claude 5.1 and later | set | Refused | Refused
+| Claude 4.7 to 5.0 | set | Refused: remove the tags or the budget, or turn the hint off with `withInjectSystemPrompt(false)` | Refused: stream without a budget, or use a blocking `createObject` call
+| Claude 5.1 and later | none | Refused: remove the tags, or turn the hint off with `withInjectSystemPrompt(false)` | Works
+| Claude 5.1 and later | set | Refused: remove the tags, or turn the hint off with `withInjectSystemPrompt(false)` | Refused: stream without a budget, or use a blocking `createObject` call
 |===
 
 ==== Reasoning Effort
