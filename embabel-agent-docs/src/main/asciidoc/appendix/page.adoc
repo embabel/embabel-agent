@@ -54,9 +54,8 @@ When a goal state is found, reconstruct the path by following predecessors
 
 ==== Forward and Backward Planning Optimization
 
-After finding a plan, the planner applies two optimization passes to its action sequence.
-These passes refine that selected plan; planning-system pruning separately retains potentially
-relevant actions across alternative routes for future re-planning.
+Once A* finds a plan, the backward and forward passes simplify that plan's action sequence.
+Removing a step from one plan leaves the action available for future plans.
 
 ===== Backward Planning Optimization
 
@@ -80,22 +79,24 @@ relevant actions across alternative routes for future re-planning.
 
 ==== Pruning Planning Systems
 
-The GOAP planner prunes planning systems by tracing dependencies backward from every goal.
-It retains every action whose effects match a required condition and value, then adds that action's
-preconditions to the requirements. This repeats until no more actions are retained.
+Before planning, `OptimizingGoapPlanner.prune` removes actions that cannot contribute to any selected goal.
+It keeps the goals and preserves the original order of the remaining actions.
 
-Unlike selecting one cheapest plan per goal, this preserves alternative routes for re-planning,
-including actions that become available after an unexpected outcome or a request for clarification.
-Requirements are followed even when they are already satisfied in the current world state.
-Matching uses the exact condition value (`TRUE`, `FALSE`, or `UNKNOWN`), and each retained action
-contributes its preconditions once so cyclic dependencies terminate.
+A precondition specifies a condition and its required value (`TRUE`, `FALSE`, or `UNKNOWN`).
+An effect describes a condition and the value an action is expected to produce.
+Starting with the preconditions of all selected goals, the planner keeps every action that produces
+a matching effect. It then traces the preconditions of those actions in the same way.
+An action is removed if none of its effects matches a precondition encountered during this search.
 
-This analysis is conservative: retained actions are potentially relevant, but are not guaranteed to
-form an executable plan. The planner determines reachability and selects a plan when execution proceeds.
+For example, a goal may be reached directly or after asking the user for clarification.
+Keeping only the actions in the cheapest initial plan would discard the clarification route.
+The agent re-evaluates conditions after each action, so a route that was unavailable at the start
+may become necessary. Pruning keeps both routes so that the planner can choose an executable
+plan based on the current world state and action costs.
 
-Pruning does not use action costs or evaluate the current world state. An action whose prerequisites
-are currently unmet can still support a later route. The selected plan's backward and forward
-optimization passes do not remove those alternatives from the planning system.
+The planner indexes actions by effect once per pruning call. If two actions depend on each other's
+outputs, following their preconditions could lead back to the first action. The planner expands
+each retained action only once, so the search stops even in a dependency cycle.
 
 ===== Heuristic Function
 
@@ -112,15 +113,8 @@ optimization passes do not remove those alternatives from the planning system.
 
 === Agent Pruning Process
 
-  When pruning an agent for specific goals:
-
-. Collect the required condition/value pairs from all selected goals.
-. Retain actions producing any required condition/value pair.
-. Add retained actions' preconditions and repeat until no further actions are retained.
-. Create a new agent with the retained action set and selected goals.
-
-Actions with no dependency connection to the selected goals are removed, while alternative routes
-remain available for re-planning.
+When pruning an agent for specific goals, the framework uses the retained actions to create
+a new agent. It also keeps the conditions referenced by those actions.
 
 ==== Progress Determination Logic in A* GOAP Planning
 

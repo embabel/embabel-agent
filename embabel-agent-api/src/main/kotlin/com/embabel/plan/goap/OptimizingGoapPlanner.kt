@@ -60,37 +60,44 @@ abstract class OptimizingGoapPlanner(
     }
 
     /**
-     * Retain actions that can contribute to any goal by tracing dependencies backward.
-     * This is conservative: relevance does not guarantee an executable plan. Avoid using
-     * the current world state or action costs here so alternative routes remain available
-     * when an action has an unexpected outcome and the planner needs to re-plan.
+     * Trace dependencies backward from all goals before planning. Keep alternative routes
+     * because conditions are re-evaluated after each action and the chosen route may change.
+     * This traversal is independent of the forward and backward optimization of a single plan.
      */
     override fun prune(planningSystem: ConditionPlanningSystem): ConditionPlanningSystem {
-        // Track condition/value pairs: producing FALSE does not satisfy a requirement for TRUE.
-        val requiredConditions = planningSystem.goals.flatMap { it.preconditions.toList() }.toMutableSet()
-        val relevantActions = mutableSetOf<ConditionAction>()
-        do {
-            // Keep every producer of a required effect, rather than only the cheapest route.
-            val newlyRelevantActions = planningSystem.actions.filter { action ->
-                action !in relevantActions && action.effects.any { (condition, value) ->
-                    (condition to value) in requiredConditions
+        // Each effect is an expected output. Index all producers by both condition and value.
+        val actions = planningSystem.actions.toList()
+        val producersByEffect = mutableMapOf<Pair<String, ConditionDetermination>, MutableList<Int>>()
+        actions.forEachIndexed { index, action ->
+            for ((condition, value) in action.effects) {
+                producersByEffect.getOrPut(condition to value) { mutableListOf() }.add(index)
+            }
+        }
+
+        // A precondition can come from any goal or any action retained along any route.
+        val pendingPreconditions = ArrayDeque<Pair<String, ConditionDetermination>>()
+        planningSystem.goals.forEach { pendingPreconditions.addAll(it.preconditions.toList()) }
+        val retained = BooleanArray(actions.size)
+        while (pendingPreconditions.isNotEmpty()) {
+            // Consume each producer list once, even if multiple routes share a precondition.
+            val producers = producersByEffect.remove(pendingPreconditions.removeFirst()) ?: continue
+            for (index in producers) {
+                // An action may supply several effects. Expand it once, including in cycles.
+                if (!retained[index]) {
+                    retained[index] = true
+                    pendingPreconditions.addAll(actions[index].preconditions.toList())
                 }
             }
-            relevantActions.addAll(newlyRelevantActions)
-            // Producers may require other actions, discovered on the next pass. Each retained
-            // action contributes prerequisites once, so cycles cannot keep this loop running.
-            newlyRelevantActions.forEach { requiredConditions.addAll(it.preconditions.toList()) }
-        } while (newlyRelevantActions.isNotEmpty())
+        }
 
+        // Preserve the original action order regardless of dependency traversal order.
+        val retainedActions = actions.filterIndexedTo(mutableSetOf()) { index, _ -> retained[index] }
         loggerFor<OptimizingGoapPlanner>().info(
             "Pruning retained {} of {} actions relevant to goals",
-            relevantActions.size,
-            planningSystem.actions.size,
+            retainedActions.size,
+            actions.size,
         )
-        return planningSystem.copy(
-            // Preserve the original action order and goals in the returned planning system.
-            actions = planningSystem.actions.filter { it in relevantActions }.toSet(),
-        )
+        return planningSystem.copy(actions = retainedActions)
     }
 
     protected abstract fun planToGoalFrom(

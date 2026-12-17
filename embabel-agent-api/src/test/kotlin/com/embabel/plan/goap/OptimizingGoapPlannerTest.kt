@@ -31,6 +31,32 @@ class OptimizingGoapPlannerTest {
     inner class PlanningSystemPruningTests {
 
         @Test
+        fun `pruning a long dependency chain avoids repeated scans of action effects`() {
+            var effectReads = 0
+            val chain = (1..100).map { step ->
+                val action = ConditionAction(
+                    name = "step$step",
+                    pre = listOf("step${step - 1}"),
+                    post = listOf("step$step"),
+                )
+                object : ConditionAction by action {
+                    override val effects: EffectSpec
+                        get() {
+                            effectReads++
+                            return action.effects
+                        }
+                }
+            }
+            val planner = AStarGoapPlanner(WorldStateDeterminer.fromMap())
+            val system = ConditionPlanningSystem(chain, ConditionGoal("step100"))
+
+            val pruned = planner.prune(system)
+
+            assertEquals(chain, pruned.actions.toList())
+            assertTrue(effectReads <= 2 * chain.size, "Read action effects $effectReads times")
+        }
+
+        @Test
         fun `pruning retains more expensive alternative paths`() {
             val direct = ConditionAction("direct", pre = listOf("input"), post = listOf("done"), cost = { 0.1 })
             val clarify = ConditionAction("clarify", pre = listOf("input"), post = listOf("clarified"), cost = { 0.5 })
