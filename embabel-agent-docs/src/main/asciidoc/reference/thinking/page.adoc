@@ -188,7 +188,9 @@ models (`claude-opus-4-8`) use Anthropic's adaptive thinking API. When a token b
 the model decides internally when and how much to think; the reasoning is returned as a summarized
 block alongside the answer. Embabel marks these blocks with `ThinkingOrigin.NATIVE`.
 
-To enable native thinking, pass a token budget via `Thinking.withTokenBudget(n)`:
+Claude 5.1 and later think natively even when no budget is set, because Anthropic's adaptive default
+applies (see the warning below). To request native thinking with a budget you choose, pass it via
+`Thinking.withTokenBudget(n)`:
 
 [tabs]
 ====
