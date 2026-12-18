@@ -1,0 +1,11 @@
+Task: Return renewing customers whose completed order count is strictly below the median of all renewing customers' counts. Preserve report order. Ignore discount eligibility.
+Language: renewal-sci/1
+Author requests: 1
+Worker: c5b1fb89717b linux/amd64 SCI via Babashka 1.13.232
+Draft SHA-256: 715358e28f43e8cc4101594e1d9609222cfca990b6134ba1cc64b6f90147fb23
+Linked SHA-256: 715358e28f43e8cc4101594e1d9609222cfca990b6134ba1cc64b6f90147fb23
+Callbacks: customerService.renewing, orderService.completed, orderService.completed, orderService.completed
+Spring advice: customerService.renewing, orderService.completed, orderService.completed, orderService.completed
+Worker diagnostic: none
+Returned: RenewalReport(customerIds=[C25])
+Expected: [C25]

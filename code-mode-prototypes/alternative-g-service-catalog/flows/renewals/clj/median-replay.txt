@@ -1,0 +1,8 @@
+Retained source SHA-256: 715358e28f43e8cc4101594e1d9609222cfca990b6134ba1cc64b6f90147fb23
+[] -> [], expected [], b40e0bc60488 linux/amd64 SCI via Babashka 1.13.232
+[7] -> [], expected [], 7eabb363b4a8 linux/amd64 SCI via Babashka 1.13.232
+[4, 1, 6] -> [R1], expected [R1], 3b5f88c1b04f linux/amd64 SCI via Babashka 1.13.232
+[7, 2, 5, 9] -> [R1, R2], expected [R1, R2], 0b9df24510e4 linux/amd64 SCI via Babashka 1.13.232
+[7, 2, 7, 9] -> [R1], expected [R1], 2baca7de315b linux/amd64 SCI via Babashka 1.13.232
+[0, 4, 8, 1, 3, 3] -> [R0, R3], expected [R0, R3], 365927fbee6d linux/amd64 SCI via Babashka 1.13.232
+[6, 6, 6, 6] -> [], expected [], 406be29d9e1d linux/amd64 SCI via Babashka 1.13.232

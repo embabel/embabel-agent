@@ -1,0 +1,11 @@
+Task: Identify customers eligible for a renewal discount
+Language: renewal-sci/1
+Author requests: 1
+Worker: 02e4abfe8fdc linux/amd64 SCI via Babashka 1.13.232
+Draft SHA-256: 83f031c0b8b1b7a476be0e5175ab472da3653b84baf59c119cbd08b212cd06dc
+Linked SHA-256: 83f031c0b8b1b7a476be0e5175ab472da3653b84baf59c119cbd08b212cd06dc
+Callbacks: customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible
+Spring advice: customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible
+Worker diagnostic: none
+Returned: RenewalReport(customerIds=[C41, C73])
+Expected: [C41, C73]

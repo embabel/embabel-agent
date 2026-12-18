@@ -1,0 +1,11 @@
+Task: Of the customers who qualify for a renewal discount, return only the one with the most completed orders. Break ties in report order.
+Language: renewal-sci/1
+Author requests: 1
+Worker: 3e8ff50bef21 linux/amd64 SCI via Babashka 1.13.232
+Draft SHA-256: 8cfc12983dad8a11622d39e2e12c5be20f0e0762217c9fabf309ff12a43c61af
+Linked SHA-256: 8cfc12983dad8a11622d39e2e12c5be20f0e0762217c9fabf309ff12a43c61af
+Callbacks: customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible
+Spring advice: customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible
+Worker diagnostic: none
+Returned: RenewalReport(customerIds=[C73])
+Expected: [C73]
