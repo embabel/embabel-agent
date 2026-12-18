@@ -11,8 +11,14 @@ import com.embabel.agent.codemode.prototype.f.api.Scope
 import tools.jackson.databind.JsonNode
 import java.util.function.BiPredicate
 
-/** Host-only evidence for a released result in this execution. */
-data class ServiceCall(val operation: String, val arguments: JsonNode, val value: JsonNode, val isWrite: Boolean = false)
+/** Host-only evidence for a released result. Callers can inspect or edit their own copies. */
+class ServiceCall(val operation: String, arguments: JsonNode, value: JsonNode, val isWrite: Boolean = false) {
+    private val originalArguments = arguments.deepCopy()
+    private val originalValue = value.deepCopy()
+
+    val arguments: JsonNode get() = originalArguments.deepCopy()
+    val value: JsonNode get() = originalValue.deepCopy()
+}
 
 fun interface ServiceAssessment<I : Any, O : Any> {
     fun assess(input: I, result: O, calls: List<ServiceCall>): Assessment<O>
@@ -27,18 +33,18 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
     private val inputShape: WireType,
     private val resultShape: WireType,
     private val version: String,
-    private val access: BiPredicate<String, JsonNode>,
+    private val access: List<BiPredicate<String, JsonNode>>,
     private val assessment: ServiceAssessment<I, O>?,
     internal val language: ServiceLanguage = JavaScript,
 ) {
     @JvmOverloads
     constructor(catalog: ServiceCatalog, input: Class<I>, result: Class<O>, version: String = "1") :
         this(catalog, if (input == Unit::class.java) WireType.emptyInput() else WireType.of(input), WireType.of(result), version,
-            BiPredicate { _, _ -> true }, null)
+            emptyList(), null)
 
-    /** A live host check before dispatch and again before returning the answer to the program. */
+    /** All live checks must agree before dispatch and again before release. Each gets a private copy. */
     fun withAccess(check: BiPredicate<String, JsonNode>) =
-        ServiceEnvironment(catalog, inputShape, resultShape, version, access.and(check), assessment, language)
+        ServiceEnvironment(catalog, inputShape, resultShape, version, access + check, assessment, language)
 
     /** A write-enabled environment needs a host check of the business result. */
     fun withAssessment(check: ServiceAssessment<I, O>) =
@@ -88,11 +94,13 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
         override fun write(operation: String, args: JsonNode) = dispatch(operation, args, true)
 
         private fun dispatch(operation: String, args: JsonNode, isWrite: Boolean): Reply {
-            if (!access.test(operation, args)) return Reply.Denied
-            val reply = catalog.invoke(operation, args, isWrite)
+            val submitted = args.deepCopy()
+            fun authorized() = access.all { it.test(operation, submitted.deepCopy()) }
+            if (!authorized()) return Reply.Denied
+            val reply = catalog.invoke(operation, submitted, isWrite)
             if (reply is Reply.Released) {
-                if (!access.test(operation, args)) return Reply.Denied
-                calls += ServiceCall(operation, args, reply.value as JsonNode, isWrite)
+                if (!authorized()) return Reply.Denied
+                calls += ServiceCall(operation, submitted, reply.value as JsonNode, isWrite)
             }
             return reply
         }

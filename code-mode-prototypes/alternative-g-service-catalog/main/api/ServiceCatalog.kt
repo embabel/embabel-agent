@@ -100,6 +100,7 @@ class ServiceCatalog private constructor(
 
     /** Check live host authority before the effect and again before releasing its result. */
     fun allowWrite(operation: String, authorize: Predicate<JsonNode>): ServiceCatalog {
+        require(views.isNotEmpty()) { "Grant writes on the original service catalog before narrowing it" }
         require(operation !in bindings) { "Already bound: $operation" }
         return ServiceCatalog(views, writes + (operation to authorize))
     }
@@ -107,8 +108,8 @@ class ServiceCatalog private constructor(
     internal fun invoke(operation: String, args: JsonNode, isWrite: Boolean = false): Reply =
         bindings[operation]?.takeIf { it.function.isWrite == isWrite }?.invoke(args) ?: Reply.Denied
 
-    internal fun readOnly() = if (functions.none { it.isWrite }) this
-        else projected(bindings.values.filterNot { it.function.isWrite })
+    // Even a catalog with no active writes may retain views that can issue grants.
+    internal fun readOnly() = projected(bindings.values.filterNot { it.function.isWrite })
 
     /** Filter existing bindings so a receiver cannot reintroduce unselected methods or new grants. */
     internal fun select(services: Array<out Any>): ServiceCatalog {
@@ -245,13 +246,14 @@ private class Binding(
             if (!arguments[i].accepts(node)) return Reply.Denied
             arguments[i].decode(node)
         }
-        if (authorizeWrite?.test(args) == false) return Reply.Denied
+        // Each decision sees the arguments dispatched, independent of edits made by a previous check.
+        if (authorizeWrite?.test(args.deepCopy()) == false) return Reply.Denied
         val value = try {
             invocable.invoke(bean, *values.toTypedArray())
         } catch (e: InvocationTargetException) {
             throw e.targetException
         }
-        if (authorizeWrite?.test(args) == false) return Reply.Denied
+        if (authorizeWrite?.test(args.deepCopy()) == false) return Reply.Denied
         return Reply.Released(result.encode(checkNotNull(value) { "Null result from ${function.operation}" }))
     }
 }
