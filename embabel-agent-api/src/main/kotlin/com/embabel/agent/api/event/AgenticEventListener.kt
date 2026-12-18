@@ -15,7 +15,6 @@
  */
 package com.embabel.agent.api.event
 
-import com.embabel.agent.api.tool.TerminateAgentException
 import org.slf4j.LoggerFactory
 
 /**
@@ -33,9 +32,7 @@ interface AgenticEventListener {
     fun onPlatformEvent(event: AgentPlatformEvent) {}
 
     /**
-     * Listen to an event during the execution of an AgentProcess.
-     * Throw [TerminateAgentException] from an [AgentProcessPlanFormulatedEvent]
-     * to veto the plan: the process terminates before any action of the plan runs.
+     * Listen to an event during the execution of an AgentProcess
      */
     fun onProcessEvent(event: AgentProcessEvent) {}
 
@@ -61,9 +58,6 @@ interface AgenticEventListener {
  * Multicast event listener that forwards events to multiple listeners.
  * If any listener throws an exception, it is logged but does not stop
  * the processing of other listeners.
- * The one exception that is not swallowed is a [TerminateAgentException] thrown from an
- * [AgentProcessPlanFormulatedEvent]: it vetoes the plan, so it is rethrown once every
- * listener has received the event.
  */
 class MulticastAgenticEventListener(
     private val eventListeners: List<AgenticEventListener>,
@@ -82,20 +76,12 @@ class MulticastAgenticEventListener(
     }
 
     override fun onProcessEvent(event: AgentProcessEvent) {
-        var veto: TerminateAgentException? = null
         eventListeners.forEach {
             try {
                 it.onProcessEvent(event)
-            } catch (e: TerminateAgentException) {
-                if (event is AgentProcessPlanFormulatedEvent) {
-                    veto = veto ?: e
-                } else {
-                    logger.warn("Exception in onProcessEvent from $it", e)
-                }
             } catch (t: Throwable) {
                 logger.warn("Exception in onProcessEvent from $it", t)
             }
         }
-        veto?.let { throw it }
     }
 }

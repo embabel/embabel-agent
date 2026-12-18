@@ -86,10 +86,23 @@ return "Prerequisites validated";
 
 ===== Vetoing a Plan
 
-A listener can stop a plan before any of its actions run.
-Throw `TerminateAgentException` from `onProcessEvent` when the event is an `AgentProcessPlanFormulatedEvent`.
-The process status becomes `TERMINATED`, and every other listener still receives the event.
-A `TerminateAgentException` thrown for any other event is only logged.
+A `PlanChecker` sees every plan a process formulates, before the plan's next action runs.
+Returning `PlanVerdict.veto(reason)` terminates the process: the status becomes `TERMINATED`, no action of the plan runs,
+and a `PlanVetoedEvent` with the reason is published.
+No exception is thrown.
+
+Plan checkers are plain classes with a no-arg constructor; they don't need to be Spring beans.
+List the packages to scan for them:
+
+[source,properties]
+----
+embabel.agent.plan-checkers.packages=com.example.checks
+embabel.agent.plan-checkers.fail-on-error=false
+----
+
+With no packages set, nothing is scanned.
+Checkers run in `@Order` order, then by class name, and the first veto wins.
+A checker class that cannot be instantiated is logged and skipped, or fails startup when `fail-on-error` is `true`.
 
 [tabs]
 ====
@@ -97,32 +110,30 @@ Kotlin::
 +
 [source,kotlin]
 ----
-  class PlanPolicyListener(private val policy: PlanPolicy) : AgenticEventListener {
-      override fun onProcessEvent(event: AgentProcessEvent) {
-          if (event is AgentProcessPlanFormulatedEvent && !policy.allows(event.plan)) {
-              throw TerminateAgentException("Plan not allowed by policy")
-          }
-      }
-  }
+class NoRefundPlanChecker : PlanChecker {
+
+    override fun check(process: AgentProcess, plan: Plan, worldState: WorldState): PlanVerdict =
+        if (plan.actions.any { it.name == "issueRefund" }) PlanVerdict.veto("Refunds need a human")
+        else PlanVerdict.allow()
+}
 ----
 
 Java::
 +
 [source,java]
 ----
-public class PlanPolicyListener implements AgenticEventListener {
+public class JavaNoRefundPlanChecker implements PlanChecker {
+
     @Override
-    public void onProcessEvent(AgentProcessEvent event) {
-        if (event instanceof AgentProcessPlanFormulatedEvent planEvent
-                && !policy.allows(planEvent.getPlan())) {
-            throw new TerminateAgentException("Plan not allowed by policy");
+    public PlanVerdict check(AgentProcess process, Plan plan, WorldState worldState) {
+        if (plan.getActions().stream().anyMatch(action -> action.getName().equals("issueRefund"))) {
+            return PlanVerdict.veto("Refunds need a human");
         }
+        return PlanVerdict.allow();
     }
 }
 ----
 ====
-
-Register the listener as a Spring bean to check every process, or pass it in `ProcessOptions.listeners` for one process.
 
 ==== Action Termination
 

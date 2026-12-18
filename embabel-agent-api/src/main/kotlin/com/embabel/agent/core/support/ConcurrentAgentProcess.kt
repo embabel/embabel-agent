@@ -84,6 +84,7 @@ open class ConcurrentAgentProcess(
             if (planVetoed(plan, worldState)) {
                 return this
             }
+            sendProcessRunningEvent(plan, worldState)
 
             val achievableActions =
                 agent.actions.filter {
