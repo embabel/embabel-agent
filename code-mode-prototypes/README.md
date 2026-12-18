@@ -1,8 +1,10 @@
 # Embabel code mode prototype
 
-**Team review** · [Kotlin and Java API](docs/api-review.md) · [Runtime and SPIs](docs/architecture.md) · [Remote renewal results](docs/renewal-results.md)
+**Team review** · [Start here — decisions, security and demos](docs/team-review.md) · [Kotlin and Java API](docs/api-review.md) · [Runtime and SPIs](docs/architecture.md) · [Remote renewal results](docs/renewal-results.md)
 
 **Hardening review** · [Policy boundaries, write evidence and local/remote tests](docs/hardening.md)
+
+**Local calculation** · [Run JavaScript in an isolated guest VM or use bounded integer formulas](docs/local-execution.md)
 
 An Action can ask a model to write a small program against selected application services.
 The program runs in a worker. The host checks each call against the current catalog, invokes
