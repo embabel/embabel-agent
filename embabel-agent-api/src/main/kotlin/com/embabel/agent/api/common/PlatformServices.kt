@@ -28,6 +28,7 @@ import com.embabel.agent.core.AgentProcessRepository
 import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.internal.LlmOperations
 import com.embabel.agent.spi.OperationScheduler
+import com.embabel.agent.spi.action.ActionInterceptor
 import com.embabel.agent.spi.config.spring.AgentPlatformProperties
 import com.embabel.chat.ConversationFactoryProvider
 import com.embabel.common.ai.model.DecisionServiceRegistry
@@ -107,6 +108,11 @@ interface PlatformServices {
     fun conversationFactoryProvider(): ConversationFactoryProvider
 
     fun withEventListener(agenticEventListener: AgenticEventListener): PlatformServices
+
+    /**
+     * Interceptors called around each action, in list order. None by default.
+     */
+    fun actionInterceptors(): List<ActionInterceptor> = emptyList()
 
     /**
      * Returns the platform-level default QoS properties for actions.
