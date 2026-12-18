@@ -33,6 +33,7 @@ import com.embabel.common.ai.autoconfig.RegisteredModel
 import com.embabel.common.ai.model.LlmOptions
 import com.embabel.common.ai.model.OptionsConverter
 import com.embabel.common.ai.model.PerTokenPricingModel
+import com.embabel.common.util.resolveApiKey
 import io.micrometer.observation.ObservationRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.ai.mistralai.MistralAiChatModel
@@ -161,8 +162,11 @@ class MistralAiModelsConfig @Autowired constructor(
     private val logger = LoggerFactory.getLogger(MistralAiModelsConfig::class.java)
 
     private val baseUrl: String? = envBaseUrl ?: properties.baseUrl
-    private val apiKey: String = envApiKey ?: properties.apiKey
-    ?: error("Mistral AI API key required: set MISTRAL_API_KEY env var or embabel.agent.platform.models.mistralai.api-key")
+    private val apiKey: String = resolveApiKey(
+        envApiKey = envApiKey,
+        propertyApiKey = properties.apiKey,
+        missingKeyMessage = "Mistral AI API key required: set MISTRAL_API_KEY env var or embabel.agent.platform.models.mistralai.api-key",
+    )
 
     /** This provider's HTTP clients, with its own transport when it sets a timeout of its own. */
     internal val httpClients = ProviderHttpClients.resolve(

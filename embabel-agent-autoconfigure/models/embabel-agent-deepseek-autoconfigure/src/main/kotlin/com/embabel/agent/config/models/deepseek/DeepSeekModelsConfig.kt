@@ -30,6 +30,7 @@ import com.embabel.common.ai.model.LlmOptions
 import com.embabel.common.ai.model.OptionsConverter
 import com.embabel.common.ai.model.PerTokenPricingModel
 import com.embabel.common.util.ExcludeFromJacocoGeneratedReport
+import com.embabel.common.util.resolveApiKey
 import io.micrometer.observation.ObservationRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.ai.deepseek.DeepSeekChatModel
@@ -155,8 +156,11 @@ class DeepSeekModelsConfig @Autowired constructor(
     private val logger = LoggerFactory.getLogger(DeepSeekModelsConfig::class.java)
 
     private val baseUrl: String? = envBaseUrl ?: properties.baseUrl
-    private val apiKey: String = envApiKey ?: properties.apiKey
-    ?: error("DeepSeek API key required: set DEEPSEEK_API_KEY env var or embabel.agent.platform.models.deepseek.api-key")
+    private val apiKey: String = resolveApiKey(
+        envApiKey = envApiKey,
+        propertyApiKey = properties.apiKey,
+        missingKeyMessage = "DeepSeek API key required: set DEEPSEEK_API_KEY env var or embabel.agent.platform.models.deepseek.api-key",
+    )
 
     /** This provider's HTTP clients, with its own transport when it sets a timeout of its own. */
     internal val httpClients = ProviderHttpClients.resolve(
