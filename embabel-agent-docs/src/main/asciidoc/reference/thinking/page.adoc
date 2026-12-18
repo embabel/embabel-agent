@@ -258,6 +258,17 @@ adds to `.thinking()` calls.
 | Claude 5.1 and later | set | Refused: take the tags out of your prompt; for the `withIncludedTags` hint, call `withInjectSystemPrompt(false)` | Refused: stream without a budget, or use a blocking `createObject` call
 |===
 
+==== Native Thinking (Google GenAI)
+
+On a native Google GenAI model, `Thinking.withExtraction()` (or `include_thoughts: true` in the model's
+entry in `google-genai-models.yml`) asks Gemini to include its thoughts. Gemini returns each thought as a
+separate part of the response. Embabel returns these parts as thinking blocks with `ThinkingOrigin.NATIVE`,
+and reads the answer, or the typed object of `createObject`, only from the other parts.
+In a tool-call turn the thought text stays out of the assistant message, and Gemini's thought signatures
+are kept for the next request.
+If Gemini splits the answer over several parts, Embabel joins them. A response of thoughts only, for example
+when the model runs out of output tokens while thinking, gives a blank answer rather than the thought text.
+
 ==== Reasoning Effort
 
 `LlmOptions.withReasoningEffort` sets how hard a reasoning model thinks, with one setting for every provider.
@@ -375,9 +386,13 @@ be empty despite the model reasoning internally. Support is planned as a follow-
 
 ===== Google GenAI
 
-Thinking extraction is partially supported via Spring AI (`includeThoughts`, `thinkingBudget`).
-Behavior may vary by model and Spring AI integration version.
+Native thinking is supported for blocking calls (see <<Native Thinking (Google GenAI)>> above).
 
 Opting out of thinking (`withoutThinking()`) sends `thinkingBudget = 0` only for models whose
 entry in `google-genai-models.yml` sets `thinking.can_be_disabled: true`. For other models the
 opt-out is ignored and a warning is logged once per model.
+
+Known limitations:
+
+- *Streaming:* Thought parts are not yet handled on the streaming path. Thinking blocks are only
+  available from blocking (`createObject`) calls.

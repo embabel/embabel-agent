@@ -107,30 +107,26 @@ internal class SpringAiLlmMessageSender(
 
         // --- Select the answer generation [A] and capture reasoning [B] separately ---
         //
-        // Anthropic splits a thinking response into two generations:
-        //   - reasoning generation: .text = thinking prose, metadata["signature"] set
-        //   - answer generation:    .text = JSON result,    metadata["anthropicThinkingContents"] set
-        // Both budget-based (Claude ≤4.6) and adaptive (Claude ≥4.7) thinking use this split.
-        // Non-thinking responses have a single generation with no "signature" key.
+        // Some providers return reasoning as generations of their own, next to the answer
+        // (Google GenAI with thoughts included, Anthropic through Spring AI 1.x).
+        // nativeThinkingExtractor.isReasoning() recognises them, so how a provider marks
+        // reasoning stays in that provider's extractor.
         //
         // [A] assistantMessage below selects the answer generation — its text is parsed by
-        //     JacksonOutputConverter into the typed result. The reasoning generation is skipped
-        //     here by filtering out any generation whose metadata contains "signature".
+        //     JacksonOutputConverter into the typed result. Reasoning generations are never the
+        //     answer, so a response of reasoning only gives a blank answer, which the tool loop's
+        //     EmptyResponsePolicy then handles.
         //
-        // [B] thinkingBlocks below captures the reasoning generation via nativeThinkingExtractor,
-        //     which reads metadata["anthropicThinkingContents"] from the answer generation.
+        // [B] thinkingBlocks below captures the reasoning via nativeThinkingExtractor.extract().
         //
         // Bedrock note: some Bedrock models return multiple generations where the first is empty
         //     and the second contains tool calls — findGenerationWithToolCalls() handles that first.
+        check(response.results.isNotEmpty()) {                       // [A0] no generations — fail loudly
+            "ChatResponse has no generations (model returned no content blocks)"
+        }
         val assistantMessage = findGenerationWithToolCalls(response)  // [A1] tool-call generation (Bedrock)
-            ?: response.results.map { it.output }                     // [A2] answer generation (thinking split)
-                .firstOrNull { output ->
-                    !output.metadata.containsKey("signature") // skip reasoning generation
-                        && !output.text.isNullOrBlank()               // skip blank generations
-                }
-            ?: response.results.firstOrNull()?.output                 // [A3] safety net: first generation
-            ?: throw IllegalStateException(                           // [A4] no generations — fail loudly
-                "ChatResponse has no generations (model returned no content blocks)")
+            ?: findAnswer(response)                                   // [A2] answer generation (thinking split)
+            ?: blankAnswer(response)                                  // [A3] reasoning only: blank answer
         val embabelMessage = assistantMessage.toEmbabelMessage()
 
         val usage = response.metadata?.usage?.toEmbabelUsage(promptTokensExcludeCache, nativeUsageReader)
@@ -146,6 +142,47 @@ internal class SpringAiLlmMessageSender(
     }
 
     /**
+     * The answer of a response without tool calls: the first generation with text that is not
+     * reasoning, joined with the later generations that
+     * [SpringAiNativeThinkingExtractor.continuesAnswer] says continue it. If no such generation has
+     * text, the first one that is not reasoning.
+     *
+     * @return the answer, or null if every generation is reasoning
+     */
+    private fun findAnswer(response: ChatResponse): org.springframework.ai.chat.messages.AssistantMessage? {
+        val answers = response.results.map { it.output }.filterNot { nativeThinkingExtractor.isReasoning(it) }
+        val start = answers.indexOfFirst { !it.text.isNullOrBlank() }
+        if (start < 0) {
+            return answers.firstOrNull()
+        }
+        val first = answers[start]
+        val parts = listOf(first) + answers.drop(start + 1).filter { nativeThinkingExtractor.continuesAnswer(first, it) }
+        if (parts.size == 1) {
+            return first
+        }
+        return org.springframework.ai.chat.messages.AssistantMessage.builder()
+            .content(parts.joinToString("") { it.text.orEmpty() })
+            .properties(first.metadata)
+            .build()
+    }
+
+    /**
+     * A blank answer for a response of reasoning only, for example from a model that ran out of
+     * output tokens while thinking. It keeps the metadata of every generation, so provider state
+     * such as thoughtSignatures is not lost.
+     */
+    private fun blankAnswer(response: ChatResponse): org.springframework.ai.chat.messages.AssistantMessage =
+        org.springframework.ai.chat.messages.AssistantMessage.builder()
+            .content("")
+            .properties(mergedMetadata(response.results.map { it.output }))
+            .build()
+
+    private fun mergedMetadata(outputs: List<org.springframework.ai.chat.messages.AssistantMessage>): Map<String, Any> =
+        outputs
+            .mapNotNull { it.metadata }
+            .fold(emptyMap()) { acc, metadata -> acc + metadata }
+
+    /**
      * Find the best generation to use from the response.
      *
      * Some providers (e.g., Bedrock) may return multiple generations where
@@ -153,9 +190,9 @@ internal class SpringAiLlmMessageSender(
      *
      * Strategy:
      * 1. Collect all tool calls from all generations
-     * 2. Collect all text content from all generations
+     * 2. Collect the text content of all generations that are not reasoning
      * 3. If there are tool calls, create a merged AssistantMessage with all tool calls and combined text
-     * 4. If no tool calls, return null to fall back to first generation
+     * 4. If no tool calls, return null to fall back to [findAnswer]
      *
      * This ensures we don't lose valuable content (text or tool calls) from any generation.
      *
@@ -169,16 +206,17 @@ internal class SpringAiLlmMessageSender(
             .flatMap { it.toolCalls ?: emptyList() }
 
         if (allToolCalls.isEmpty()) {
-            return null // No tool calls found, let caller use first generation
+            return null // No tool calls found, let caller use findAnswer
         }
 
         // Collect all metadata from all generations
-        val allMetaData: Map<String, Any> = allOutputs
-            .mapNotNull { it.metadata }
-            .fold(emptyMap()) { acc, metadata -> acc + metadata }
+        val allMetaData = mergedMetadata(allOutputs)
 
-        // Collect all non-empty text from all generations
+        // Collect all non-empty text from all generations, except reasoning: that reaches the
+        // caller as thinking blocks, and must not become part of the answer. Metadata above is
+        // still merged from every generation, so provider state such as thoughtSignatures is kept.
         val allText = allOutputs
+            .filterNot { nativeThinkingExtractor.isReasoning(it) }
             .mapNotNull { it.text?.takeIf { text -> text.isNotBlank() } }
             .joinToString("\n")
 

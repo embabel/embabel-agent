@@ -233,6 +233,7 @@ class GoogleGenAiModelsConfig(
             knowledgeCutoffDate = modelDef.knowledgeCutoffDate,
             pricingModel = modelDef.pricingModel,
             toolResponseContentAdapter = TOOL_RESPONSE_CONTENT_ADAPTER,
+            nativeThinkingExtractor = GoogleGenAiNativeThinkingExtractor,
             nativeUsageReader = GoogleGenAiNativeUsageReader,
         )
     }
