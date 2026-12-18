@@ -36,6 +36,12 @@ class ApiKeysResolverTest {
     }
 
     @Test
+    fun `spaces around a key are removed`() {
+        assertEquals("env-key", resolveApiKey(" env-key ", null, missing))
+        assertEquals("property-key", resolveApiKey(null, " property-key ", missing))
+    }
+
+    @Test
     fun `a blank environment variable and a blank property throw`() {
         listOf(null, "", "   ").forEach { blank ->
             val e = assertThrows<IllegalStateException> { resolveApiKey("", blank, missing) }

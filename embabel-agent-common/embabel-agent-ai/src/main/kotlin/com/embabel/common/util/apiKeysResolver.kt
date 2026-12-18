@@ -20,12 +20,12 @@ package com.embabel.common.util
  *
  * Uses [envApiKey] (the environment variable) if it isn't blank, else [propertyApiKey]
  * (the configuration property) if it isn't blank, else throws [IllegalStateException]
- * with [missingKeyMessage].
+ * with [missingKeyMessage]. Spaces around the key are removed.
  *
  * A blank environment variable counts as unset: Docker Compose passes
  * `OPENAI_API_KEY=${OPENAI_API_KEY:-}`, which sets the variable to an empty string.
  */
 fun resolveApiKey(envApiKey: String?, propertyApiKey: String?, missingKeyMessage: String): String =
-    envApiKey?.takeIf { it.isNotBlank() }
-        ?: propertyApiKey?.takeIf { it.isNotBlank() }
+    envApiKey?.trim()?.takeIf { it.isNotEmpty() }
+        ?: propertyApiKey?.trim()?.takeIf { it.isNotEmpty() }
         ?: error(missingKeyMessage)
