@@ -31,7 +31,8 @@ internal class ScenarioProof(name: String, directory: Path?) {
     private val author = live ?: ScriptedLlmOperations().returnObject(
         Draft(Files.readString(Path.of("alternative-g-service-catalog", "flows", "$name.js")))
     )
-    val sandbox = ServiceSandbox(remote ?: RhinoProvider())
+    val provider = remote ?: RhinoProvider()
+    val sandbox = ServiceSandbox(provider)
     val log = FlowLog("G.$name/" + if (remote == null) "recorded-local" else "remote-live")
     private val advised = CopyOnWriteArrayList<String>()
     private var attempts = 0

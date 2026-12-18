@@ -1,0 +1,15 @@
+== G.payout/remote-live ==
+01 [proposed               ] Program                      source SHA-256 031ddb595abf116c9ea6cebfbaa84b45be1833104d73778e608d3e1041521310, digest f2694e21c377976e2ae405acab249ba8143ae4c00f4b74860367f716b8158856
+02 [existing               ] Remote worker                4df6d7c7eb9d linux/x64 Node v26.15.0, linked SHA-256 e5d76a531ffd78c27e84a0ea9d3f01256379a076e7a8b1405447d0388f6bee55
+03 [existing               ] Spring proxy calls           payoutLedger.available, payoutLedger.post, payoutLedger.post, payoutLedger.post
+04 [proposed               ] Payout(cents=537, eastPercent=50) balances=[269, 263, 268] ACCEPTED value=Split(east=269, west=268) gaps=[] RELEASED, RELEASED, RELEASED, RELEASED
+05 [existing               ] Remote worker                e5dd586cf28c linux/x64 Node v26.15.0, linked SHA-256 e5d76a531ffd78c27e84a0ea9d3f01256379a076e7a8b1405447d0388f6bee55
+06 [existing               ] Spring proxy calls           payoutLedger.available
+07 [proposed               ] Payout(cents=901, eastPercent=70) balances=[0, 800, 0] ACCEPTED value=Split(east=0, west=0) gaps=[] RELEASED
+08 [existing               ] Remote worker                1365c689131d linux/x64 Node v26.15.0, linked SHA-256 e5d76a531ffd78c27e84a0ea9d3f01256379a076e7a8b1405447d0388f6bee55
+09 [existing               ] Spring proxy calls           payoutLedger.available, payoutLedger.post, payoutLedger.post
+10 [proposed               ] Payout(cents=101, eastPercent=0) balances=[0, 699, 101] ACCEPTED value=Split(east=0, west=101) gaps=[] RELEASED, RELEASED, RELEASED
+11 [existing               ] Remote worker                2c692845168c linux/x64 Node v26.15.0, linked SHA-256 e5d76a531ffd78c27e84a0ea9d3f01256379a076e7a8b1405447d0388f6bee55
+12 [existing               ] Spring proxy calls           payoutLedger.available, payoutLedger.post, payoutLedger.post
+13 [proposed               ] Payout(cents=537, eastPercent=50) balances=[0, 800, 0] FAILED value=null gaps=[Worker failed] RELEASED, RELEASED, FAILED
+14 [existing               ] Author                       1 model request for 4 fresh containers

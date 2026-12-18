@@ -1,0 +1,11 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Task: Read the available balance once. If there are too few cents return zero for both shares without posting. Otherwise round cents times eastPercent / 100 to the nearest cent, ties up. West gets the remainder. Debit pool for the full amount, then credit east then west, skipping zero credits. Return each share. Inputs are positive cents up to 1000 and an integer percentage from 0 to 100.
+Input: {cents: integer, eastPercent: integer}
+Return: {east: integer, west: integer}
+payoutLedger.available() -> integer   [up to 1 calls]
+  PayoutLedger. Balance available in the pool, in cents
+WRITE payoutLedger.post(account: string, delta: integer) -> integer   [up to 3 calls]
+  PayoutLedger. Add signed cents to pool, east or west. Returns the account's new balance
