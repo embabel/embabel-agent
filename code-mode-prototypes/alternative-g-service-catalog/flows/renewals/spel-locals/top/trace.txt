@@ -1,0 +1,11 @@
+Task: Of the customers who qualify for a renewal discount, return only the one with the most completed orders. Break ties in report order.
+Language: renewal-spel-locals/1
+Author requests: 1
+Worker: f7f6fd02f16b linux/amd64 SpEL 7.0.9 +locals
+Draft SHA-256: 1babaaca6c6ddc8805a320c3a7359998ef66d4426eeacf29121ac6943e69ba9b
+Linked SHA-256: 1babaaca6c6ddc8805a320c3a7359998ef66d4426eeacf29121ac6943e69ba9b
+Callbacks: customerService.renewing, orderService.completed, orderService.completed, orderService.completed, pricingService.eligible, pricingService.eligible, pricingService.eligible
+Spring advice: customerService.renewing, orderService.completed, orderService.completed, orderService.completed, pricingService.eligible, pricingService.eligible, pricingService.eligible
+Worker diagnostic: none
+Returned: RenewalReport(customerIds=[C73])
+Expected: [C73]

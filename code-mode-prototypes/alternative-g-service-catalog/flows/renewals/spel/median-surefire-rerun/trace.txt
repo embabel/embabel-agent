@@ -1,0 +1,11 @@
+Task: Return renewing customers whose completed order count is strictly below the median of all renewing customers' counts. Preserve report order. Ignore discount eligibility.
+Language: renewal-spel/1
+Author requests: 1
+Worker: 0c28027ebe1f linux/amd64 SpEL 7.0.9
+Draft SHA-256: 020d6f7854925b0103769b938c464a68d37119dcae854b90ce5027283b21ab1e
+Linked SHA-256: 020d6f7854925b0103769b938c464a68d37119dcae854b90ce5027283b21ab1e
+Callbacks: customerService.renewing, orderService.completed, orderService.completed, orderService.completed
+Spring advice: customerService.renewing, orderService.completed, orderService.completed, orderService.completed
+Worker diagnostic: EXCEPTION_DURING_FUNCTION_CALL
+Returned: null
+Expected: [C25]

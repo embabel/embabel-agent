@@ -1,0 +1,10 @@
+{#renewing().![{#this,#completed(#this)}]}.![{#this,#size(#this)==0?0:#sort(#this.![#this[1]])[#floor(#size(#this)/2.0)]}].![{
+#size(#this[0])>0?{#this[0][0],#this[1]}:null,
+#size(#this[0])>1?{#this[0][1],#this[1]}:null,
+#size(#this[0])>2?{#this[0][2],#this[1]}:null,
+#size(#this[0])>3?{#this[0][3],#this[1]}:null,
+#size(#this[0])>4?{#this[0][4],#this[1]}:null,
+#size(#this[0])>5?{#this[0][5],#this[1]}:null,
+#size(#this[0])>6?{#this[0][6],#this[1]}:null,
+#size(#this[0])>7?{#this[0][7],#this[1]}:null
+}][0].?[#this!=null and #this[0][1]<#this[1]].![#this[0][0]]

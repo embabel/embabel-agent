@@ -1,0 +1,11 @@
+Task: Identify customers eligible for a renewal discount
+Language: renewal-spel/1
+Author requests: 1
+Worker: 99d065ce76bc linux/amd64 SpEL 7.0.9
+Draft SHA-256: 9734edf029319c95c5ef00046f4f9dbecba8246b6cc2e3e83dbdc120a05c41d2
+Linked SHA-256: 9734edf029319c95c5ef00046f4f9dbecba8246b6cc2e3e83dbdc120a05c41d2
+Callbacks: customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible
+Spring advice: customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible
+Worker diagnostic: none
+Returned: RenewalReport(customerIds=[C41, C73])
+Expected: [C41, C73]

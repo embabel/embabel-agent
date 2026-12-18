@@ -1,0 +1,6 @@
+{
+  #bind('rows', #renewing().![{#this, #completed(#this)}]),
+  #bind('counts', #sort(#rows.![#this[1]])),
+  #bind('middle', #floor(#size(#counts) / 2.0)),
+  #rows.?[#this[1] < #counts[#middle]].![#this[0]]
+}[3]

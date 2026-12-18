@@ -1,0 +1,10 @@
+{#renewing().![{#this,#completed(#this)}]}.![{#this,#sort(#this.![#this[1]])}].![{#this[0],#size(#this[1]) == 0 ? 0 : #this[1][#floor(#size(#this[1])/2.0)]}].![{
+#size(#this[0]) > 0 and #this[0][0][1] < #this[1] ? #this[0][0][0] : null,
+#size(#this[0]) > 1 and #this[0][1][1] < #this[1] ? #this[0][1][0] : null,
+#size(#this[0]) > 2 and #this[0][2][1] < #this[1] ? #this[0][2][0] : null,
+#size(#this[0]) > 3 and #this[0][3][1] < #this[1] ? #this[0][3][0] : null,
+#size(#this[0]) > 4 and #this[0][4][1] < #this[1] ? #this[0][4][0] : null,
+#size(#this[0]) > 5 and #this[0][5][1] < #this[1] ? #this[0][5][0] : null,
+#size(#this[0]) > 6 and #this[0][6][1] < #this[1] ? #this[0][6][0] : null,
+#size(#this[0]) > 7 and #this[0][7][1] < #this[1] ? #this[0][7][0] : null
+}][0].?[#this != null]

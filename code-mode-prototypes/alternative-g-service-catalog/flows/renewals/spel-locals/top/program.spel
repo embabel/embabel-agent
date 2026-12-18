@@ -1,0 +1,1 @@
+{#bind('rows', #renewing().![{#this, #completed(#this)}].?[#eligible(#this[1])]), #bind('counts', #sort(#rows.![#this[1]])), #size(#rows) == 0 ? {} : {#rows.^[#this[1] == #counts[#size(#counts) - 1]][0]}}[2]

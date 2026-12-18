@@ -1,0 +1,8 @@
+Retained source SHA-256: b2bfb9212d76e1cf04ae9143e4e8a7ef52c0396170d8c2547d432c0221762409
+[] -> [], expected [], ad0fbd261e3d linux/amd64 SpEL 7.0.9 +locals
+[7] -> [], expected [], f63858d108bc linux/amd64 SpEL 7.0.9 +locals
+[4, 1, 6] -> [R1], expected [R1], 8dced98e5641 linux/amd64 SpEL 7.0.9 +locals
+[7, 2, 5, 9] -> [R1, R2], expected [R1, R2], db4e1d5d2f54 linux/amd64 SpEL 7.0.9 +locals
+[7, 2, 7, 9] -> [R1], expected [R1], 9ba866541bd4 linux/amd64 SpEL 7.0.9 +locals
+[0, 4, 8, 1, 3, 3] -> [R0, R3], expected [R0, R3], 39107ff48452 linux/amd64 SpEL 7.0.9 +locals
+[6, 6, 6, 6] -> [], expected [], 2111f45334a9 linux/amd64 SpEL 7.0.9 +locals

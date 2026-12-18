@@ -1,0 +1,20 @@
+Write a single Spring Expression Language (SpEL 7) expression returning a list of customer ID strings.
+Three synchronous callbacks: #renewing() returns the customer ID list in report order,
+#completed(id) returns its order count and #eligible(n) tests the count for discount eligibility.
+Local pure functions: #sort(list) returns an ascending numeric copy, #size(list) returns its size,
+#floor(number) returns an integer. Use only these six functions. There are no other variables.
+SimpleEvaluationContext: no assignments, method calls, types, constructors, lambdas or bean references.
+Use SpEL selection .?[...] and projection .![...], #this, inline lists {...}, indexing and ternaries.
+Respect call limits. Compute from the data returned at runtime. Handle ties and empty input.
+Return only source, without Markdown, comments or any explanatory text.
+The worker wraps your returned sequence as customerIds in the declared report.
+The qualified names below describe the host operations. Only use the short names above in the expression.
+Task: Of the customers who qualify for a renewal discount, return only the one with the most completed orders. Break ties in report order.
+Input: {}
+Return: {customerIds: string[]}
+customerService.renewing() -> string[]   [up to 1 calls]
+  CustomerService. All customer IDs up for renewal, in report order
+orderService.completed(customerId: string) -> integer   [up to 8 calls]
+  OrderService. Number of completed orders for this customer
+pricingService.eligible(completedOrders: integer) -> boolean   [up to 8 calls]
+  PricingService. Whether this completed order count qualifies for a renewal discount
