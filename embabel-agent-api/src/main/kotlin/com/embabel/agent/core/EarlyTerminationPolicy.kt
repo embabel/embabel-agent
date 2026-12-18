@@ -18,6 +18,7 @@ package com.embabel.agent.core
 import com.embabel.agent.api.event.AbstractAgentProcessEvent
 import com.embabel.agent.core.EarlyTerminationPolicy.Companion.maxActions
 import com.embabel.agent.core.support.AbstractAgentProcess
+import com.embabel.agent.core.support.BillingLedger
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 
@@ -186,8 +187,7 @@ internal data class MaxCostEarlyTerminationPolicy(
                     "Cannot enforce monetary budget: no price for ${unpriced.sorted().joinToString()}", this,
                 )
             }
-            val warned = unpricedModelsWarnedBy(agentProcess)
-            unpriced.filter { warned.add(it) }.forEach {
+            unpriced.filter { markWarned(agentProcess, it) }.forEach {
                 logger.warn(
                     "Process {}: no price for model '{}', so its calls count as \$0 against the default budget; " +
                         "set a pricing model, or an explicit budget cost to stop such runs", agentProcess.id, it,
@@ -221,14 +221,10 @@ internal data object ProcessBudgetEarlyTerminationPolicy : EarlyTerminationPolic
         agentProcess.processOptions.budget.earlyTerminationPolicy().shouldTerminate(agentProcess)
 }
 
-// For AgentProcess implementations without a tracker of their own.
-private val warnedByForeignProcess = java.util.WeakHashMap<AgentProcess, MutableSet<String>>()
-
-private fun unpricedModelsWarnedBy(agentProcess: AgentProcess): MutableSet<String> =
-    (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels
-        ?: synchronized(warnedByForeignProcess) {
-            warnedByForeignProcess.getOrPut(agentProcess) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
-        }
+/** True the first time [model] is recorded as warned for [agentProcess], in the ledger of its own platform. */
+private fun markWarned(agentProcess: AgentProcess, model: String): Boolean =
+    (agentProcess as? AbstractAgentProcess)?.unpricedModelTracker?.warnedModels?.add(model)
+        ?: agentProcess.processContext.platformServices.agentProcessRepository.let { BillingLedger.of(it) }.markModelWarned(agentProcess.id, model)
 
 private data class FirstOfEarlyTerminationPolicy(
     private val earlyTerminationPolicies: List<EarlyTerminationPolicy>,

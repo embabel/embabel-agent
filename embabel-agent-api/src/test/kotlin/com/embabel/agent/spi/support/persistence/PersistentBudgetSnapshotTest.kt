@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.spi.support.persistence
 
+import com.embabel.agent.core.support.BillingLedger
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent

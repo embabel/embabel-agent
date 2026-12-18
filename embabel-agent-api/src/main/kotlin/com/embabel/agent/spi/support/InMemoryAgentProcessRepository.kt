@@ -17,6 +17,8 @@ package com.embabel.agent.spi.support
 
 import com.embabel.agent.core.AbstractAgentProcessRepository
 import com.embabel.agent.core.AgentProcess
+import com.embabel.agent.core.support.AbstractAgentProcess
+import com.embabel.agent.core.support.BillingLedger
 import com.embabel.agent.spi.config.spring.ProcessRepositoryProperties
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -35,7 +37,7 @@ class InMemoryAgentProcessRepository(
     private val map: ConcurrentHashMap<String, AgentProcess> = ConcurrentHashMap()
     private val accessOrder: ConcurrentLinkedQueue<String> = ConcurrentLinkedQueue()
     private val lock = ReentrantReadWriteLock()
-    private val evictionPolicy = HierarchyAwareEvictionPolicy(properties.windowSize)
+    private val evictionPolicy = HierarchyAwareEvictionPolicy(properties.windowSize) { retireBilling(it) }
 
     override fun findById(id: String): AgentProcess? = lock.read {
         map[id]
@@ -54,6 +56,7 @@ class InMemoryAgentProcessRepository(
         }
 
         map[processId] = agentProcess
+        (agentProcess as? AbstractAgentProcess)?.registerBilling()
 
         // Only track root processes for eviction.
         // Child processes are evicted together with their parent hierarchy.
@@ -72,9 +75,19 @@ class InMemoryAgentProcessRepository(
     override fun delete(agentProcess: AgentProcess) {
         lock.write {
             val processId = agentProcess.id
-            map.remove(processId)
+            retireBilling(map.remove(processId) ?: agentProcess)
             accessOrder.remove(processId)
         }
+    }
+
+    /**
+     * Removes the process's entry from this repository's ledger and from the ledger of the repository
+     * its services use, which differs when a persistent repository wraps this one. Any process type
+     * counts: a custom one can have an entry through a public ledger write or a budget warning.
+     */
+    private fun retireBilling(process: AgentProcess) {
+        BillingLedger.of(this).remove(process.id)
+        BillingLedger.of(process.processContext.platformServices.agentProcessRepository).remove(process.id)
     }
 
     /**
@@ -86,6 +99,7 @@ class InMemoryAgentProcessRepository(
      * Clear all entries from the repository for testing purposes.
      */
     fun clear() = lock.write {
+        map.values.forEach(::retireBilling)
         map.clear()
         accessOrder.clear()
     }

@@ -24,6 +24,23 @@ Each event exposes:
 - `iteration` (LLM calls only) — the 1-based round of the tool loop that made the call, or null when it is not known
 - `agentProcess` — the agent process that triggered the call (use `agentProcess.id` to group, `agentProcess.agent.name` to label)
 
+==== Reading a process's cost
+
+The `billingLedger` extension property of `PlatformServices` (Java: `PlatformServicesKt.getBillingLedger(services)`) reads the ledger of the services' own repository. It records what each agent process has spent, keyed by process id.
+Read it with `billingLedger.totals(processId)`, which sums the process and its child processes, or `ownTotals(processId)` for the process alone.
+`BillingTotals` carries cost, usage, invocation counts, whether any cost is an estimate, and the unpriced models.
+`billingLedger.state(processId)` returns the serializable own state.
+
+The cost methods on `AgentProcess`, such as `cost()`, `totalCost()` and `unpricedModels()`, still work and read the same figures.
+
+Entries follow the process repository, not the process:
+
+- A process enters the ledger under its id when the in-memory repository saves it or when it first records spend, restores state or marks a warning. Writing through the ledger and through the process reach the same entry, and reading a process that was never saved or written to adds nothing.
+- An ephemeral process is never kept by a repository, so it never enters the ledger. It still reports its own spend through its own methods.
+- The repository removes the entry by id, for any kind of process, when it deletes, clears or evicts it, including every process in an evicted hierarchy. A reference you kept to that process still reports its own spend, but a parent no longer sees it.
+- Reading an id with no entry adds nothing. `totals` still sums that id's registered children, and `ownTotals` and `state` return empty figures.
+- A child process that is not a standard concrete class, such as a custom `AgentProcess` overriding `cost()`, is read through its own cost, usage, model, count and flag methods, so its parent's `cost()`, `usage()` and budgets still include it. `billingLedger.totals` reads the same way.
+
 ==== Thinking and cache tokens
 
 - Thinking counts as output. `Usage.completionTokens` includes it, and `Usage.billableUsage.thinkingTokens` reports it on its own when the provider reports it.

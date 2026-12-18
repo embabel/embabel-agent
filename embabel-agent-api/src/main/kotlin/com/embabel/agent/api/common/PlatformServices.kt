@@ -25,6 +25,7 @@ import com.embabel.agent.api.event.observation.InternalObservabilityApi
 import com.embabel.agent.api.event.observation.NoOpAgentInstrumentation
 import com.embabel.agent.core.AgentPlatform
 import com.embabel.agent.core.AgentProcessRepository
+import com.embabel.agent.core.support.BillingLedger
 import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.internal.LlmOperations
 import com.embabel.agent.spi.OperationScheduler
@@ -117,3 +118,11 @@ interface PlatformServices {
      */
     fun actionQosProperties(): AgentPlatformProperties.ActionQosProperties
 }
+
+/**
+ * What every process of this platform has spent, keyed by process id: the ledger of the receiving
+ * services' own [PlatformServices.agentProcessRepository], so a wrapper that swaps the repository
+ * reads the ledger its processes write to.
+ */
+val PlatformServices.billingLedger: BillingLedger
+    get() = BillingLedger.of(agentProcessRepository)
