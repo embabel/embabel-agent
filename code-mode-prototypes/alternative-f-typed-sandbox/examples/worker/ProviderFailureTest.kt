@@ -9,6 +9,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
 import tools.jackson.databind.JsonNode
 import java.io.IOException
+import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.FutureTask
@@ -165,6 +166,29 @@ class ProviderFailureTest {
         assertEquals(1, writes)
         assertTrue(outcome.writeMayHaveRun)
         assertEquals(listOf(Receipt("issue", Disposition.RELEASED, true)), outcome.receipts)
+    }
+
+    @ParameterizedTest
+    @EnumSource(CallbackThread::class)
+    fun `a slow close cannot change an acknowledged cancellation into a timeout`(mode: CallbackThread) {
+        val release = CountDownLatch(1)
+        val cleaned = CountDownLatch(1)
+        val provider = object : Provider() {
+            override fun await() = AttemptEnd.Cancelled
+            override fun close() {
+                release.await(3, TimeUnit.SECONDS)
+                cleaned.countDown()
+            }
+        }
+        val dispatch = CallerDispatch(Attempt("fixture", "{}", Duration.ofSeconds(1)), HostPort { _, _ ->
+            fail("No callbacks expected")
+        })
+        try {
+            assertEquals(AttemptEnd.Cancelled, dispatch.run(provider, mode))
+        } finally {
+            release.countDown()
+        }
+        assertTrue(cleaned.await(2, TimeUnit.SECONDS))
     }
 
     @Test fun `a provider write that finishes during cleanup cannot rescue an early success`() {

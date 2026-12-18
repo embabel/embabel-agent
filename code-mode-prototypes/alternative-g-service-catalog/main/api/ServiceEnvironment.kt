@@ -3,6 +3,7 @@ package com.embabel.agent.codemode.prototype.g.api
 import com.embabel.agent.codemode.prototype.g.spi.ServiceLanguage
 import com.embabel.agent.codemode.prototype.g.spi.JavaScript
 import com.embabel.agent.codemode.prototype.f.api.Assessment
+import com.embabel.agent.codemode.prototype.f.api.GuardedDispatch
 import com.embabel.agent.codemode.prototype.f.api.Operation
 import com.embabel.agent.codemode.prototype.f.api.Program
 import com.embabel.agent.codemode.prototype.f.api.ProgramContract
@@ -87,21 +88,21 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
         contract.operations.forEach { appendLine(it.signature) }
     }
 
-    private fun bind(request: I) = object : Scope<O> {
+    private fun bind(request: I) = object : Scope<O>, GuardedDispatch {
         override val input = inputShape.encode(request)
         // A caller may reuse its mutable request while the worker is running.
         @Suppress("UNCHECKED_CAST")
         private val assessmentInput = assessment?.let { inputShape.decode(input) as I }
         private val calls = mutableListOf<ServiceCall>()
 
-        override fun read(operation: String, args: JsonNode) = dispatch(operation, args, false)
-        override fun write(operation: String, args: JsonNode) = dispatch(operation, args, true)
+        override fun read(operation: String, args: JsonNode) = dispatch(operation, args, false) { true }
+        override fun write(operation: String, args: JsonNode) = dispatch(operation, args, true) { true }
 
-        private fun dispatch(operation: String, args: JsonNode, isWrite: Boolean): Reply {
+        override fun dispatch(operation: String, args: JsonNode, isWrite: Boolean, enter: () -> Boolean): Reply {
             val submitted = args.deepCopy()
             fun authorized() = access.all { it.test(operation, submitted.deepCopy()) }
             if (!authorized()) return if (isWrite) Reply.NotDispatched else Reply.Denied
-            val reply = catalog.invoke(operation, submitted, isWrite)
+            val reply = catalog.invoke(operation, submitted, isWrite, enter)
             if (reply is Reply.Released) {
                 if (!authorized()) return Reply.Denied
                 calls += ServiceCall(operation, submitted, reply.value as JsonNode, isWrite)
@@ -117,8 +118,8 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
             } catch (_: ReflectiveOperationException) {
                 null
             } ?: return Assessment.Rejected("Result rejected by its constructor")
-            return assessment?.assess(checkNotNull(assessmentInput), candidate, java.util.List.copyOf(calls))
-                ?: Assessment.Supported(candidate)
+            val check = assessment ?: return Assessment.Supported(candidate)
+            return checkNotNull(check.assess(checkNotNull(assessmentInput), candidate, java.util.List.copyOf(calls)))
         }
     }
 }

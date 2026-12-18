@@ -80,7 +80,8 @@ public class JavaProjectionFailureTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "{\"quantity\":{\"unit\":\"\",\"amount\":2}}",
-            "{\"quantity\":{\"unit\":\"kg\",\"amount\":-1}}"
+            "{\"quantity\":{\"unit\":\"kg\",\"amount\":-1}}",
+            "{\"quantity\":{\"unit\":\"kg\",\"amount\":9007199254740993.0}}"
     })
     void invalidComponentsProducedByAConstructorCannotReachTheWrite(String arguments) {
         var outcome = submit(arguments);
@@ -89,6 +90,19 @@ public class JavaProjectionFailureTest {
         assertNull(outcome.getValue());
         assertEquals(List.of(new Receipt("ledger.post", Disposition.DENIED, true, false)), outcome.getReceipts());
         assertFalse(outcome.getWriteMayHaveRun());
+    }
+
+    @Test
+    void anAbsentDecisionFromAConfiguredAssessmentCannotApproveAWrittenResult() {
+        provider.arguments = "{\"quantity\":{\"unit\":\"kg\",\"amount\":2}}";
+        var catalog = ServiceCatalog.of(ledger).allowWrite("ledger.post", args -> true);
+        var env = new ServiceEnvironment<>(catalog, String.class, Integer.class)
+                .withAssessment((input, value, calls) -> null);
+        var outcome = sandbox.run(env, env.program("supplied"), "request");
+        assertEquals(1, ledger.writes);
+        assertTrue(outcome.getWriteMayHaveRun());
+        assertEquals(Status.FAILED, outcome.getStatus());
+        assertNull(outcome.getValue());
     }
 
     @Test

@@ -5,10 +5,12 @@ import com.embabel.agent.codemode.prototype.f.spi.AttemptEnd
 import com.embabel.agent.codemode.prototype.f.spi.HostPort
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.usecases.FlowLog
-import tools.jackson.core.JacksonException
-import tools.jackson.databind.DeserializationFeature
-import tools.jackson.databind.ObjectMapper
-import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.databind.JsonNode
+
+/** Service binding can run additional grant checks. Defer the dispatch decision until they finish. */
+internal interface GuardedDispatch {
+    fun dispatch(operation: String, args: JsonNode, isWrite: Boolean, enter: () -> Boolean): Reply
+}
 
 /** CALLER lets a synchronous host participate in the caller's existing thread-bound scopes. */
 enum class CallbackThread { PROVIDER, CALLER }
@@ -20,10 +22,6 @@ class Sandbox @JvmOverloads constructor(
     private val callbacks: CallbackThread = CallbackThread.PROVIDER,
     private val policy: SandboxPolicy = SandboxPolicy(),
 ) {
-    private val json = jacksonMapperBuilder()
-        .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-        .build()
-
     internal fun <O : Any> preflight(contract: ProgramContract<*, O>): Outcome<O>? =
         compatible(contract) ?: if (policy.allows(Boundary.AUTHOR)) null else refused("Authoring refused")
 
@@ -54,14 +52,14 @@ class Sandbox @JvmOverloads constructor(
         } catch (_: IllegalArgumentException) {
             return refused("Input does not match the contract")
         }
-        val projected = json.writeValueAsString(scope.input)
+        val projected = SandboxJson.mapper.writeValueAsString(scope.input)
         if (!policy.fitsValue(projected)) return refused("Input exceeds limit")
         val source = link(program.source)
         if (source.isBlank() || !policy.fits(source)) return refused("Invalid linked program size")
         if (!policy.allows(Boundary.START)) return refused("Execution refused")
         val attempt = Attempt(source, projected, contract.deadline, contract.languageId)
         log?.proposed("Sandbox.start", "${provider.profile.name} ${program.digest} under ${contract.version}")
-        val port = CallPort(contract.operations, scope, json, policy, log, callbacks,
+        val port = CallPort(contract.operations, scope, policy, log, callbacks,
             System.nanoTime() + contract.deadline.toNanos())
         val end = try {
             CallerDispatch(attempt, port).run(provider, callbacks, port::close)
@@ -94,14 +92,9 @@ class Sandbox @JvmOverloads constructor(
                     return finish(Status.FAILED, listOf("Host operation failed"))
                 }
                 if (!policy.fitsValue(end.json)) return finish(Status.REJECTED, listOf("Result exceeds limit"))
-                val raw = try {
-                    json.readTree(end.json)
-                } catch (_: JacksonException) {
-                    return finish(Status.REJECTED, listOf("Invalid result JSON"))
-                }
-                if (raw.isMissingNode) return finish(Status.REJECTED, listOf("Missing result"))
+                val raw = SandboxJson.parse(end.json) ?: return finish(Status.REJECTED, listOf("Invalid result JSON"))
                 val result = try {
-                    scope.judge(raw)
+                    checkNotNull(scope.judge(raw))
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     return finish(Status.CANCELLED, listOf("Assessment interrupted"))
@@ -125,7 +118,6 @@ class Sandbox @JvmOverloads constructor(
 private class CallPort(
     operations: List<Operation>,
     private val scope: Scope<*>,
-    private val json: ObjectMapper,
     private val policy: SandboxPolicy,
     private val log: FlowLog?,
     private val callbacks: CallbackThread,
@@ -174,7 +166,9 @@ private class CallPort(
             if (closed && (callbacks == CallbackThread.PROVIDER || phase != Phase.DISPATCHED)) return DENIED
             val withheld = closed || expired() || invalid
             val recorded = if (withheld && disposition == Disposition.RELEASED) Disposition.WITHHELD else disposition
-            val receipt = history.last().copy(disposition = recorded, writeMayHaveRun = isWrite && dispatched)
+            val receipt = history.last().copy(
+                disposition = recorded, writeMayHaveRun = isWrite && dispatched && phase == Phase.DISPATCHED,
+            )
             history[history.lastIndex] = receipt
             phase = Phase.READY
             if (recorded == Disposition.DENIED || recorded == Disposition.FAILED) closed = true
@@ -182,34 +176,38 @@ private class CallPort(
             if (withheld) DENIED else payload
         }
         fun denied(dispatched: Boolean = false) = answer(Disposition.DENIED, DENIED, dispatched)
+        fun failed() = if (synchronized(this) { phase == Phase.DISPATCHED }) answer(Disposition.FAILED, FAILED) else denied()
         if (!allowed || !policy.fitsValue(argumentsJson)) return denied()
-        val args = try {
-            json.readTree(argumentsJson)
-        } catch (_: JacksonException) {
-            return denied()
-        }
+        val args = SandboxJson.parse(argumentsJson) ?: return denied()
         if (!args.isObject || !policy.allows(Boundary.CALL)) return denied()
-        synchronized(this) {
-            if (closed || invalid || expired()) return denied()
+
+        fun enter(): Boolean = synchronized(this) {
+            if (closed || invalid || expired() || phase != Phase.CHECKING) return false
             phase = Phase.DISPATCHED
+            true
         }
         return try {
-            val reply = if (isWrite) scope.write(operation, args) else scope.read(operation, args)
+            val reply = when {
+                scope is GuardedDispatch -> scope.dispatch(operation, args, isWrite, ::enter)
+                !enter() -> return denied()
+                isWrite -> scope.write(operation, args)
+                else -> scope.read(operation, args)
+            }
             when (reply) {
                 Reply.NotDispatched -> denied()
                 Reply.Denied -> denied(dispatched = true)
                 Reply.Withheld -> answer(Disposition.WITHHELD, """{"kind":"withheld"}""")
                 is Reply.Released -> {
-                    val payload = json.writeValueAsString(mapOf("kind" to "ok", "value" to reply.value))
+                    val payload = SandboxJson.mapper.writeValueAsString(mapOf("kind" to "ok", "value" to reply.value))
                     if (!policy.fitsValue(payload) || !policy.allows(Boundary.RELEASE)) denied(dispatched = true)
                     else answer(Disposition.RELEASED, payload)
                 }
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            answer(Disposition.FAILED, FAILED)
+            failed()
         } catch (_: Exception) {
-            answer(Disposition.FAILED, FAILED)
+            failed()
         }
     }
 

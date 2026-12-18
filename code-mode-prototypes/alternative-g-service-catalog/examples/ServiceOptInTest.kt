@@ -102,6 +102,17 @@ class ServiceOptInTest {
 
     class WriteOnly { @CodeModeWrite fun reserve() = 1 }
 
+    @Test
+    fun `a write-only service has no operations until explicitly granted`() {
+        val empty = ServiceCatalog.of(WriteOnly())
+        assertTrue(empty.functions.isEmpty())
+        assertEquals(Reply.Denied, empty.invoke("writeOnly.reserve", json.createObjectNode(), true))
+        val writable = empty.allowWrite("writeOnly.reserve") { true }
+        assertTrue(writable.functions.single().isWrite)
+        assertTrue(writable.readOnly().functions.isEmpty())
+        assertEquals(Reply.Released(json.readTree("1")), writable.invoke("writeOnly.reserve", json.createObjectNode(), true))
+    }
+
     class Ambiguous {
         @CodeModeRead fun count() = 1
         fun count(sku: String) = sku.length
@@ -113,7 +124,7 @@ class ServiceOptInTest {
         assertEquals("totals.count", catalog.functions.single().operation)
         val invalid = listOf(
             Conflict(), ProxyFactory(Conflict()).proxy, ConflictingImplementation(), DoubleGrant(),
-            ProxyFactory(OutsideProxy()).proxy, WriteOnly(), Ambiguous(),
+            ProxyFactory(OutsideProxy()).proxy, Ambiguous(),
         )
         for (bean in invalid) {
             assertThrows(IllegalArgumentException::class.java, { ServiceCatalog.of(bean) }, bean.javaClass.name)

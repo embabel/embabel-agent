@@ -80,9 +80,18 @@ internal class CallerDispatch(private val attempt: Attempt, private val host: Ho
                         active.getAndSet(null)?.requestStop()
                         AttemptEnd.Cancelled
                     } else {
-                        val answer = handle.await()
-                        if (phase.getAndSet(Phase.CLOSED) == Phase.CALLING && answer is AttemptEnd.Returned)
+                        val answer = try {
+                            handle.await()
+                        } catch (_: Exception) {
+                            AttemptEnd.Lost
+                        }
+                        val pending = phase.getAndSet(Phase.CLOSED) == Phase.CALLING
+                        val terminal = if (pending && answer is AttemptEnd.Returned)
                             AttemptEnd.Failed("Result before callback completion") else answer
+                        // Slow cleanup cannot turn known cancellation or loss into a deadline expiry.
+                        // A candidate result still needs a clean close before it can be assessed.
+                        if (terminal !is AttemptEnd.Returned) end.complete(terminal)
+                        terminal
                     }
                 } finally {
                     disconnect()

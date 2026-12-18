@@ -79,10 +79,9 @@ class ServiceCatalog private constructor(
                 it.isAnnotationPresent(CodeModeRead::class.java) ||
                     (named != null && it.isAnnotationPresent(ScriptRead::class.java))
             }
-            require(reads.isNotEmpty()) { "No code mode reads on ${view.name}" }
-            val enabledWrites = methods.filter {
-                it.isAnnotationPresent(CodeModeWrite::class.java) && "${service.name}.${it.name}" in writes
-            }
+            val eligible = methods.filter { it.isAnnotationPresent(CodeModeWrite::class.java) }
+            require(reads.isNotEmpty() || eligible.isNotEmpty()) { "No code mode operations on ${view.name}" }
+            val enabledWrites = eligible.filter { "${service.name}.${it.name}" in writes }
             (reads + enabledWrites).map { method ->
                 require(methods.count { it.name == method.name } == 1) { "Overloaded script method $method" }
                 // An interface and its implementation must not issue independent budgets for the same call.
@@ -104,8 +103,9 @@ class ServiceCatalog private constructor(
         return ServiceCatalog(views, writes + (operation to authorize))
     }
 
-    internal fun invoke(operation: String, args: JsonNode, isWrite: Boolean = false): Reply =
-        bindings[operation]?.takeIf { it.function.isWrite == isWrite }?.invoke(args) ?: Reply.Denied
+    internal fun invoke(
+        operation: String, args: JsonNode, isWrite: Boolean = false, enter: () -> Boolean = { true },
+    ): Reply = bindings[operation]?.takeIf { it.function.isWrite == isWrite }?.invoke(args, enter) ?: Reply.Denied
 
     // Even a catalog with no active writes may retain views that can issue grants.
     internal fun readOnly() = projected(bindings.values.filterNot { it.function.isWrite })
@@ -163,14 +163,16 @@ class ServiceCatalog private constructor(
             val views = mutableSetOf<Class<*>>()
             fun visit(type: Class<*>) {
                 if (type.isAnnotationPresent(ScriptService::class.java) ||
-                    (includeMethodOnly && type.declaredMethods.any { it.isAnnotationPresent(CodeModeRead::class.java) })
+                    (includeMethodOnly && type.declaredMethods.any {
+                        it.isAnnotationPresent(CodeModeRead::class.java) || it.isAnnotationPresent(CodeModeWrite::class.java)
+                    })
                 ) views += type
                 type.interfaces.forEach(::visit)
             }
             val type = ClassUtils.getUserClass(AopUtils.getTargetClass(bean))
             visit(type)
             ClassUtils.getAllInterfacesForClass(bean.javaClass).forEach(::visit)
-            require(views.isNotEmpty()) { "No code mode reads on ${type.name} or its interfaces" }
+            require(views.isNotEmpty()) { "No code mode operations on ${type.name} or its interfaces" }
             return views.map { it to bean }
         }
     }
@@ -238,7 +240,7 @@ private class Binding(
             java.util.List.copyOf(parameters), result.signature, budget, hasWrite)
     }
 
-    fun invoke(args: JsonNode): Reply {
+    fun invoke(args: JsonNode, enter: () -> Boolean): Reply {
         val refusal = if (function.isWrite) Reply.NotDispatched else Reply.Denied
         if (!args.isObject || args.size() != arguments.size) return refusal
         val values = function.parameters.mapIndexed { i, parameter ->
@@ -246,7 +248,7 @@ private class Binding(
             arguments[i].decodeOrNull(node) ?: return refusal
         }
         // Each decision sees the arguments dispatched, independent of edits made by a previous check.
-        if (authorizeWrite?.test(args.deepCopy()) == false) return refusal
+        if (authorizeWrite?.test(args.deepCopy()) == false || !enter()) return refusal
         val value = try {
             invocable.invoke(bean, *values.toTypedArray())
         } catch (e: InvocationTargetException) {
