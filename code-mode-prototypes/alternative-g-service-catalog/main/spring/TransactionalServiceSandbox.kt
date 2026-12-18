@@ -24,12 +24,18 @@ open class SpringServiceSandbox(
     constructor(provider: SandboxProvider, manager: PlatformTransactionManager, vararg required: Control) :
         this(provider, manager, SandboxPolicy(), *required)
 
-    private val atomic by lazy { TransactionalServiceSandbox(provider, manager, policy, *required) }
+    private val controls = required.copyOf()
+    private val atomic by lazy { TransactionalServiceSandbox(provider, manager, policy, *controls) }
     private val outside = TransactionTemplate(manager).apply {
         propagationBehavior = TransactionDefinition.PROPAGATION_NOT_SUPPORTED
     }
 
     internal override fun transactional(): ServiceSandbox = atomic
+
+    internal final override fun writeRefusal(): String? =
+        if (TransactionSynchronizationManager.isCurrentTransactionReadOnly())
+            "The current Spring transaction is read-only"
+        else null
 
     internal final override fun author(draft: () -> Program): Program = checkNotNull(outside.execute {
         check(!TransactionSynchronizationManager.isActualTransactionActive()) {
