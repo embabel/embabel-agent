@@ -40,7 +40,8 @@ class ProcessWitness {
 data class WitnessResult(val samples: Int)
 
 @Agent(description = "Observe the current process inside a code mode Action")
-class WitnessAgent(private val witness: ProcessWitness, override val sandbox: ServiceSandbox) : CodeModeSupport {
+class WitnessAgent(private val witness: ProcessWitness, sandbox: ServiceSandbox) :
+    CodeModeSupport by CodeModeSupport.using(sandbox) {
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Return the number of host observations")
     fun compare(task: UserInput, context: OperationContext): WitnessResult {
@@ -60,7 +61,12 @@ class CallerActionTest {
         val log = FlowLog("G.process/${provider.profile.name}")
         for (mode in CallbackThread.entries) {
             val witness = ProcessWitness()
-            val agent = WitnessAgent(witness, ServiceSandbox(provider, mode))
+            val sandbox = when (mode) {
+                CallbackThread.CALLER -> ServiceSandbox(provider)
+                CallbackThread.PROVIDER -> ServiceSandbox(provider, mode)
+            }
+            val agent = WitnessAgent(witness, sandbox)
+            assertFalse(agent.javaClass.methods.any { it.name == "getSandbox" })
             val metadata = AgentMetadataReader().createAgentMetadata(agent) as CoreAgent
             val draft = Draft("function main(input) { processWitness.sample(); return processWitness.sample(); }")
             val platform = IntegrationTestUtils.dummyAgentPlatform(ScriptedLlmOperations().returnObject(draft))

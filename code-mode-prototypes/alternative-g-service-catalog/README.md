@@ -18,14 +18,14 @@ class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by env
     @Action
     @AchievesGoal(description = "Return an investigation with a suggested handoff")
     fun investigate(request: UserRequest, context: OperationContext): Investigation =
-        context.codeMode().createObject<Investigation>(request.text)
+        context.codeMode().withAllApproved().createObject<Investigation>(request.text)
 }
 ```
 
 Java callers pass the context to the same environment.
 
 ```java
-var result = environment.codeMode(context).createObject(request.text(), Investigation.class);
+var result = environment.codeMode(context).withAllApproved().createObject(request.text(), Investigation.class);
 ```
 
 Register the factory once. It receives the live `OperationContext` on every
@@ -69,17 +69,15 @@ on a suggestion, validate it against current host metadata and permissions.
 
 ### Choose a smaller scope
 
-With no selectors, the Action gets everything in the environment for this process
-and caller. The first selector starts an explicit list. Combine different selectors
-in any order. Repeating one may only narrow its previous selection. Each chain is
-independent, so the original invocation still has its full view.
+A registered environment requires a selection before authoring. The previous
+example uses `withAllApproved()` for a deliberately scoped factory. A narrower
+Action can select receivers, exact operation names and metadata independently.
+Repeat a selector only to reduce the set. Each chain leaves its source unchanged.
 
 ```kotlin
-val all = context.codeMode()
-val supportOnly = all
+val supportOnly = context.codeMode()
     .withServices(services)
-    .withBlackboard("caseFile")
-    .withTools("incident")
+    .withOperations("blackboard.caseFile", "tools.incident")
     .withActions(escalation)
     .withAgents("support")
 
@@ -89,20 +87,19 @@ val report = supportOnly.createObject<Triage>(request.text)
 | Selector | Pass in | What the program gets |
 | --- | --- | --- |
 | `withServices(pricingService, renewalLedger)` | Exact registered proxies | Their approved service methods |
-| `withBlackboard("caseFile")` | Names of exposed fact accessors | Only those typed facts |
+| `withOperations("blackboard.caseFile", "tools.incident")` | Exact names in the application catalog | Only these functions on the selected receivers |
 | `withActions(escalation)` | Approved platform Action names | Filtered rows from `actions.list()` |
 | `withAgents("support")` | Approved agent names | Filtered rows from `agents.list()` |
-| `withTools("incident")` | Published tool methods | Only the named tool bindings |
-| `withKnowledge("search")` | Published retrieval methods | The selected retrieval functions |
-| `withAi("classify")` | Published AI methods | The selected delegated tasks |
 
 The application chooses what each function may read and which arguments it accepts.
 For example, a runbook function still owns the choice of searchable documents.
 The selectors operate on exposed names, without automatic access to private facts,
 arbitrary Spring beans or the underlying tool registry. An empty selection includes
-nothing from that group. Unknown entries fail before authoring. The six framework
-namespaces are reserved in a registered environment. Passing their backing objects to
-`withServices` cannot expand the available operations.
+nothing from that group. Unknown entries fail before authoring. Exact operation
+names restrict a receiver even when it also appears in `withServices`. The two
+platform metadata adapters require their own selectors. The application supplied
+`blackboard`, `tools`, `knowledge` and `ai` as ordinary views. `@LlmTool` alone
+never adds a method to the catalog. See the [tool discovery test](examples/ServiceOptInTest.kt).
 
 The [triage Action](examples/environment/ScopedInvestigationTest.kt) starts with
 seven namespaces, two Actions and two agents. The [author prompt](flows/triage.prompt.txt)
@@ -169,8 +166,9 @@ Inspect `target/live-g-investigation/`, `target/live-g-triage/`, `target/live-g-
 
 The [Kotlin example](examples/live/DiscountActionTest.kt) injects three services and a
 `ServiceSandbox` into an agent that implements [CodeModeSupport](main/api/CodeModeInvocation.kt).
-That interface supplies the Kotlin member extension `context.codeMode()`. The prototype
-leaves Embabel's `OperationContext` unchanged.
+Delegating to `CodeModeSupport.using(sandbox)` supplies the Kotlin member extension
+`context.codeMode()` without a public sandbox getter. The prototype leaves
+Embabel's `OperationContext` unchanged.
 
 ```kotlin
 @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
@@ -218,8 +216,9 @@ var report = CodeMode.using(context, sandbox)
 ### Selection and limits
 
 - Without a registered environment, start with zero services. `withServices` accepts instances, an iterable or a
-  `ServiceCatalog`. Each call makes a new selection and replaces the previous one.
-  There is no automatic scan or lookup on the Blackboard.
+  `ServiceCatalog`. The first call binds a catalog. Configure any explicit write grants
+  before narrowing. Subsequent selections keep the selected receivers and their
+  existing grants. Replacing the catalog requires a new invocation.
 - `@CodeModeRead` opts a method in. `@CodeModeWrite` requires an additional grant from
   the caller. A write-only view contributes zero operations until a grant is added.
   Registration rejects unmarked views, conflicting markers and ambiguous bindings before the model call. The host also rejects calls absent from the catalog.
@@ -229,7 +228,7 @@ var report = CodeMode.using(context, sandbox)
 - The invocation uses the same catalog for the prompt, JavaScript functions and host
   dispatch. A named interface can narrow the available operations explicitly with
   `withServices(ServiceCatalog.from(spring, Usage::class.java))`.
-- `createObject` sends the task to the author and passes an empty object to the program.
+- `createObject` projects reads on both setup paths. It sends the task to the author and passes an empty object to the program.
   It returns the decoded value only for an accepted run. `CodeModeException.outcome`
   preserves the sandbox status, program when available, gaps and receipts. Authoring
   exceptions propagate. The invocation does not retry or change providers.
@@ -405,9 +404,9 @@ val sandbox = ServiceSandbox(provider)
 var sandbox = new ServiceSandbox(provider);
 ```
 
-A selected Spring proxy or a binding obtained through `ServiceCatalog.from` or
-`discover` selects caller dispatch for the whole attempt. A plain-object catalog
-defaults to provider dispatch. An explicit `CallbackThread` overrides this choice.
+Service calls run on the waiting caller thread by default for all receiver types.
+`ServiceSandbox(provider, CallbackThread.PROVIDER)` opts into provider dispatch.
+Standalone `Sandbox` still defaults to provider dispatch.
 [Method security and denied writes](../docs/method-security.md) covers the effect on callers and receipts.
 
 With `CALLER`, F's
@@ -714,7 +713,7 @@ JVM and a remote container.
 - Use a dedicated authoring Action without model tools or sensitive prompt contributions.
   A service call crosses the supplied proxy. An explicit provider-thread callback can lack
   the caller's authentication or thread-bound JDBC transaction. The Spring adapter and
-  the default service sandbox with a Spring proxy use the waiting caller. Request-scoped services
+  the default service sandbox use the waiting caller. Request-scoped services
   and tool decorators remain untested.
 - The child JVM is a test provider with a deadline and 64 callbacks per execution. It has
   no OS-level network or filesystem isolation. Production containment requires another

@@ -10,12 +10,12 @@ import java.util.function.Function
  * this Action and process. Only the resulting annotated signatures reach the author.
  */
 class ProgrammingEnvironment @JvmOverloads constructor(
-    override val sandbox: ServiceSandbox,
+    private val sandbox: ServiceSandbox,
     private val language: ServiceLanguage = JavaScript,
     private val bindings: Function<OperationContext, ServiceCatalog>,
 ) : CodeModeSupport {
     override fun OperationContext.codeMode(): CodeModeInvocation {
         val catalog = bindings.apply(this)
-        return CodeModeInvocation(CodeMode(this), sandbox, catalog, selections = emptyMap(), language = language)
+        return CodeModeInvocation(CodeMode(this), sandbox, catalog, language = language, registered = true)
     }
 }

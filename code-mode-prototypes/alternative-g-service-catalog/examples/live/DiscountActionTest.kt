@@ -40,8 +40,8 @@ class DiscountAgent(
     private val customerService: CustomerService,
     private val orderService: OrderService,
     private val pricingService: PricingService,
-    override val sandbox: ServiceSandbox,
-) : CodeModeSupport {
+    sandbox: ServiceSandbox,
+) : CodeModeSupport by CodeModeSupport.using(sandbox) {
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Identify customers eligible for a renewal discount")
     fun review(request: UserInput, context: OperationContext): RenewalReport =

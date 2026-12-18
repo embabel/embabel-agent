@@ -1,6 +1,8 @@
 package com.embabel.agent.codemode.prototype.g.examples
 
+import com.embabel.agent.codemode.prototype.f.api.CallbackThread
 import com.embabel.agent.codemode.prototype.f.api.Reply
+import com.embabel.agent.codemode.prototype.f.api.SandboxPolicy
 import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.ScriptParam
@@ -82,28 +84,36 @@ class ServiceCatalogTest {
     }
 
     @Test
-    fun `one sandbox chooses caller dispatch per selected Spring binding and keeps plain objects independent`() {
+    fun `plain objects and Spring services use caller dispatch unless explicitly overridden`() {
         AnnotationConfigApplicationContext(Beans::class.java).use { context ->
             val inventory = context.getBean(Inventory::class.java)
             val plain = ServiceCatalog.of(Inventory())
             val spring = ServiceCatalog.from(context, Stock::class.java)
             val prices = Prices()
             val mixed = ServiceCatalog.combine(listOf(spring, ServiceCatalog.of(prices)))
-            val sandbox = ServiceSandbox(RhinoProvider())
+            val provider = RhinoProvider()
+            val defaultSandbox = ServiceSandbox(provider)
             val caller = Thread.currentThread()
-            fun checkThread(catalog: ServiceCatalog, onCaller: Boolean, expression: String = "stock.count(sku)") {
+            fun checkThread(
+                catalog: ServiceCatalog,
+                expression: String = "stock.count(sku)",
+                sandbox: ServiceSandbox = defaultSandbox,
+                onCaller: Boolean = true,
+            ) {
                 val env = ServiceEnvironment(catalog, String::class.java, Int::class.javaObjectType)
                     .withAccess { _, _ -> (Thread.currentThread() === caller) == onCaller }
                 val result = sandbox.run(env, env.program("function main(sku) { return $expression; }"), "ABC")
                 assertEquals(Status.ACCEPTED, result.status)
                 assertEquals(3, result.value)
             }
-            checkThread(plain, false)
-            checkThread(spring, true)
-            checkThread(mixed, true, "prices.quote(sku, 1)")
-            checkThread(mixed.select(arrayOf(inventory)), true)
-            checkThread(mixed.select(arrayOf(prices)), false, "prices.quote(sku, 1)")
-            checkThread(plain, false)
+            checkThread(plain)
+            checkThread(spring)
+            checkThread(mixed, "prices.quote(sku, 1)")
+            checkThread(mixed.select(arrayOf(inventory)))
+            checkThread(mixed.select(arrayOf(prices)), "prices.quote(sku, 1)", ServiceSandbox(provider, SandboxPolicy()))
+            val detached = ServiceSandbox(provider, CallbackThread.PROVIDER)
+            checkThread(mixed, sandbox = detached, onCaller = false)
+            checkThread(mixed, "prices.quote(sku, 1)", detached, onCaller = false)
         }
     }
 

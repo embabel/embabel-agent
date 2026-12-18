@@ -64,10 +64,10 @@ fun review(request: UserInput, context: OperationContext): RenewalReport =
         .createObject<RenewalReport>(request.content)
 ```
 
-On this registered path, omitting selectors exposes all approved reads to `createObject`.
-Use a small per-caller catalog. The first selector starts an explicit list. The
+A registered invocation needs a selection. Choose `withAllApproved()` explicitly to use
+the full per-caller catalog. Both setup paths limit `createObject` to reads. The
 [triage example](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt)
-adds a fact and tool and lists approved Actions and agents without executing them.
+selects two application methods with `withOperations("blackboard.caseFile", "tools.incident")` and lists approved Actions and agents without executing them.
 [Java callers](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java)
 pass the result class explicitly.
 
@@ -171,7 +171,7 @@ can follow a committed effect. Keep reconciliation in the application.
 | [Team review](https://github.com/embabel/embabel-agent/tree/james/docs/code-mode-team-guide/code-mode-prototypes) · [JVM arithmetic](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-jvm-evaluator/code-mode-prototypes/providers/integer) · [JS isolate](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-jvm-script/code-mode-prototypes/providers/javascript-isolate) | Review the [in-process boundaries and measurements](local-execution.md). Which optional starter should ship first? |
 | [Live caller](https://github.com/embabel/embabel-agent/tree/james/test/code-mode-live-caller/code-mode-prototypes/alternative-g-service-catalog/examples/live) | Follow the two annotated calls and the proxy advice. What counts as sufficient evidence to retry? |
 | [Hardening](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-hardening/code-mode-prototypes) · [Contract change](https://github.com/embabel/embabel-agent/commit/488cb1f681787c42afda3f3f76e03d36ffe512f6) · [Transport change](https://github.com/embabel/embabel-agent/commit/e1f6c2f42751eb08ec1612cfc1dfa1790b2b69ad) | Start with the [policy and failure cases](hardening.md). Which controls should every deployment require? |
-| [Combined API review](https://github.com/embabel/embabel-agent/tree/james/docs/code-mode-review/code-mode-prototypes/docs) · [Shared runtime](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-runtime/code-mode-prototypes) | Review the [Kotlin and Java API](api-review.md) and [execution sequence](architecture.md). Should a registered catalog expose all approved reads by default? |
+| [Combined API review](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-query-beans/code-mode-prototypes/docs) · [Shared runtime](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-runtime/code-mode-prototypes) | Review the [Kotlin and Java API](api-review.md) and [execution sequence](architecture.md). Which Actions should opt into the full catalog with `withAllApproved()`? |
 | [SpEL](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-spel/code-mode-prototypes) · [SCI](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-sci/code-mode-prototypes) | Compare the [failed median and successful variants](renewal-results.md#where-the-median-broke). These adapters cover the renewal contract only. |
 
 [baseline]: https://github.com/embabel/embabel-agent/tree/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes

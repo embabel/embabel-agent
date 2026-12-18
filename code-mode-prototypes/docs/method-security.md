@@ -36,7 +36,7 @@ class MethodSecurityConfig
 val sandbox = ServiceSandbox(provider)
 ```
 
-[ServiceSandbox](../alternative-g-service-catalog/main/api/ServiceSandbox.kt) chooses the dispatch thread from the **selected bindings for this attempt**. A Spring AOP proxy or a binding resolved through `ServiceCatalog.from(context, ...)` or `discover(context)` makes the waiting caller service all callbacks, including any plain objects in a mixed catalog. A catalog of plain objects defaults to the provider thread. A raw object passed to `of` without a proxy carries no information about how Spring constructed it. Explicit `CallbackThread.CALLER` or `CallbackThread.PROVIDER` overrides the choice.
+[ServiceSandbox](../alternative-g-service-catalog/main/api/ServiceSandbox.kt) uses the waiting caller for every selected receiver, including plain objects. Narrowing a mixed catalog or changing its language cannot change that default. `ServiceSandbox(provider, CallbackThread.PROVIDER)` explicitly dispatches on the provider thread. See the [dispatch controls](../alternative-g-service-catalog/examples/ServiceCatalogTest.kt).
 
 [SpringServiceSandbox](../alternative-g-service-catalog/main/spring/TransactionalServiceSandbox.kt) always uses caller dispatch and supplies the transaction manager for `.transactional()`. Standalone `Sandbox` keeps its provider-thread default. On the tested provider threads the caller's authentication was missing. On the waiting thread the proxy saw the original security context, JDBC resources and MDC. No token went to the worker. Use this mode with synchronous, blocking-capable callers and narrowly scoped grants.
 

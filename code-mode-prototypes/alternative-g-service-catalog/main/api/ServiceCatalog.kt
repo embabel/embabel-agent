@@ -55,16 +55,13 @@ class ServiceCatalog private constructor(
     private val views: List<Pair<Class<*>, Any>>,
     private val writes: Map<String, Predicate<JsonNode>> = emptyMap(),
     selected: List<Binding>? = null,
-    private val fromContext: Boolean = false,
 ) {
     private val bindings: Map<String, Binding>
-    internal val hasSpringBindings: Boolean
     val functions: List<ServiceFunction>
 
     init {
         val entries = (selected ?: register()).sortedBy { it.function.operation }
         bindings = entries.associateBy { it.function.operation }
-        hasSpringBindings = entries.any { it.spring }
         require(bindings.size == entries.size) { "Duplicate operation in programming environment" }
         functions = java.util.List.copyOf(entries.map { it.function })
     }
@@ -91,8 +88,7 @@ class ServiceCatalog private constructor(
                 // An interface and its implementation must not issue independent budgets for the same call.
                 val target = AopUtils.getMostSpecificMethod(method, AopUtils.getTargetClass(bean))
                 require(grants.getOrPut(bean) { mutableSetOf() }.add(target)) { "Duplicate grant for $target" }
-                Binding(service, bean, method, target, writes["${service.name}.${method.name}"],
-                    fromContext || AopUtils.isAopProxy(bean))
+                Binding(service, bean, method, target, writes["${service.name}.${method.name}"])
             }
         }
         require(entries.filter { it.function.isWrite }.map { it.function.operation }.toSet() == writes.keys) {
@@ -105,7 +101,7 @@ class ServiceCatalog private constructor(
     fun allowWrite(operation: String, authorize: Predicate<JsonNode>): ServiceCatalog {
         require(views.isNotEmpty()) { "Grant writes on the original service catalog before narrowing it" }
         require(operation !in bindings) { "Already bound: $operation" }
-        return ServiceCatalog(views, writes + (operation to authorize), fromContext = fromContext)
+        return ServiceCatalog(views, writes + (operation to authorize))
     }
 
     internal fun invoke(operation: String, args: JsonNode, isWrite: Boolean = false): Reply =
@@ -120,33 +116,42 @@ class ServiceCatalog private constructor(
 
     /** Filter existing bindings so a receiver cannot reintroduce unselected methods or new grants. */
     internal fun select(services: Array<out Any>): ServiceCatalog {
-        val available = bindings.values.filter { it.function.service !in frameworkNamespaces }
+        val available = bindings.values.filter { it.function.service !in metadataNamespaces }
         require(services.all { bean -> available.any { it.bean === bean } }) { "Service outside the programming environment" }
         return projected(available.filter { binding -> services.any { it === binding.bean } })
     }
 
-    internal fun select(namespace: String, names: Set<String>): ServiceCatalog {
-        require(namespace in frameworkNamespaces)
-        if (names.isEmpty()) return projected(emptyList())
-        // A metadata namespace exposes a single list(). Narrow its rows before releasing them.
-        if (namespace == "actions" || namespace == "agents") {
-            return when (val view = bindings["$namespace.list"]?.bean) {
-                is ActionCatalog -> of(view.select(names))
-                is AgentCatalog -> of(view.select(names))
-                else -> throw IllegalArgumentException("No registered $namespace catalog")
-            }
+    /** Names are exact catalog operations. Only the metadata adapters may filter rows of their lists. */
+    internal fun operations(names: Set<String>) = projected(names.map { name ->
+        requireNotNull(bindings[name]?.takeUnless { it.function.service in metadataNamespaces }) {
+            "Unknown operation or metadata list: $name"
         }
-        return projected(names.map { name ->
-            requireNotNull(bindings["$namespace.$name"]) { "Operation outside the programming environment: $namespace.$name" }
-        })
+    })
+
+    internal fun metadata(namespace: String, names: Set<String>): ServiceCatalog {
+        require(namespace in metadataNamespaces)
+        if (names.isEmpty()) return projected(emptyList())
+        return when (val view = bindings["$namespace.list"]?.bean) {
+            is ActionCatalog -> of(view.select(names))
+            is AgentCatalog -> of(view.select(names))
+            else -> throw IllegalArgumentException("No registered $namespace catalog")
+        }
     }
 
+    /** Once an exact name is selected, the receiver's other methods cannot return via withServices. */
+    internal fun siblingsOf(exact: ServiceCatalog): Set<String> = bindings.values.filter { candidate ->
+        candidate.function.operation !in exact.bindings && exact.bindings.values.any { it.bean === candidate.bean }
+    }.mapTo(mutableSetOf()) { it.function.operation }
+
+    internal fun excluding(removed: Set<String>): ServiceCatalog =
+        if (removed.isEmpty()) this else projected(bindings.filterKeys { it !in removed }.values.toList())
+
     companion object {
-        private val frameworkNamespaces = setOf("blackboard", "actions", "agents", "tools", "knowledge", "ai")
+        private val metadataNamespaces = setOf("actions", "agents")
 
         private fun projected(bindings: List<Binding>) = ServiceCatalog(emptyList(), selected = bindings)
 
-        internal fun combine(catalogs: Collection<ServiceCatalog>) = projected(catalogs.flatMap { it.bindings.values })
+        internal fun combine(catalogs: Collection<ServiceCatalog>) = projected(catalogs.flatMap { it.bindings.values }.distinct())
 
         /** Look up annotations without initializing unrelated FactoryBeans to infer their product types. */
         @JvmStatic
@@ -154,13 +159,13 @@ class ServiceCatalog private constructor(
             val services = context.getBeanNamesForType(Any::class.java, true, false)
                 .filter { context.findAnnotationOnBean(it, ScriptService::class.java, false) != null }
                 .map { context.getBean(it) }
-            return ServiceCatalog(services.flatMap { views(it, includeMethodOnly = false) }, fromContext = true)
+            return ServiceCatalog(services.flatMap { views(it, includeMethodOnly = false) })
         }
 
         /** Select only the named views, even when a bean implements several service interfaces. */
         @JvmStatic
         fun from(context: ApplicationContext, vararg views: Class<*>): ServiceCatalog =
-            ServiceCatalog(views.map { it to context.getBean(it) }, fromContext = true)
+            ServiceCatalog(views.map { it to context.getBean(it) })
 
         /** Only explicitly supplied receivers can opt in with a method annotation alone. */
         @JvmStatic
@@ -188,7 +193,7 @@ class ServiceCatalog private constructor(
 
 private class Binding(
     service: ScriptService, val bean: Any, method: Method, target: Method,
-    private val authorizeWrite: Predicate<JsonNode>?, val spring: Boolean,
+    private val authorizeWrite: Predicate<JsonNode>?,
 ) {
     private val invocable: Method
     private val arguments: List<WireType>

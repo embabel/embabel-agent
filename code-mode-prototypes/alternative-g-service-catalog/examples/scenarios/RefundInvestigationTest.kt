@@ -44,8 +44,8 @@ class RefundInvestigationTest {
 @Agent(description = "Investigate customer refunds")
 internal class RefundInvestigator(
     private val reports: SalesReports,
-    override val sandbox: ServiceSandbox,
-) : CodeModeSupport {
+    sandbox: ServiceSandbox,
+) : CodeModeSupport by CodeModeSupport.using(sandbox) {
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Return the requested refund report")
     fun investigate(request: UserInput, context: OperationContext): Report =

@@ -83,14 +83,19 @@ class WriteGrantTest {
     }
 
     @Test
-    fun `unassessed write execution is refused before calling the author or service`() {
+    fun `createObject hides granted writes while a raw write contract still requires assessment`() {
         val catalog = reads.allowWrite("account.credit") { true }
         val context = FakeOperationContext.create()
-        assertThrows(IllegalArgumentException::class.java) {
-            com.embabel.agent.codemode.prototype.g.api.CodeMode.using(context, sandbox)
-                .withServices(catalog).createObject<Int>("Credit my account")
-        }
-        assertTrue(context.llmInvocations.isEmpty())
+        context.expectResponse(Draft("""
+            function main(input) {
+                if (typeof account.credit !== 'undefined') throw new Error('Unexpected write access');
+                return account.balance();
+            }
+        """.trimIndent()))
+        val balance = com.embabel.agent.codemode.prototype.g.api.CodeMode.using(context, sandbox)
+            .withServices(catalog).createObject<Int>("Read my account")
+        assertEquals(0, balance)
+        assertFalse("account.credit" in context.llmInvocations.single().prompt)
         val env = ServiceEnvironment(catalog, Unit::class.java, Int::class.java)
         assertThrows(IllegalArgumentException::class.java) { sandbox.run(env, env.program(script), Unit) }
         assertEquals(0, account.count)

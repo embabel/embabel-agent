@@ -12,8 +12,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-class InvocationTest : CodeModeSupport {
-    override val sandbox = ServiceSandbox(RhinoProvider())
+class InvocationTest : CodeModeSupport by CodeModeSupport.using(ServiceSandbox(RhinoProvider())) {
     private val context = FakeOperationContext.create()
 
     class Stock {
@@ -29,7 +28,10 @@ class InvocationTest : CodeModeSupport {
     @Test
     fun `a selection is immutable and scoped to one invocation`() {
         val stock = context.codeMode().withServices(Stock())
-        val rates = stock.withServices(listOf(Rates()))
+        val rateService = Rates()
+        assertThrows(IllegalArgumentException::class.java) { stock.withServices(rateService) }
+        assertThrows(IllegalArgumentException::class.java) { stock.withServices(ServiceCatalog.of(rateService)) }
+        val rates = context.codeMode().withServices(listOf(rateService))
         context.expectResponse(Draft("""
             function main(input) {
               if (typeof stock !== 'undefined') throw new Error('Prior scope');

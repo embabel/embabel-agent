@@ -34,8 +34,7 @@ class TriageAgent(
     fun triage(request: UserRequest, context: OperationContext): Triage =
         context.codeMode()
             .withServices(services)
-            .withBlackboard("caseFile")
-            .withTools("incident")
+            .withOperations("blackboard.caseFile", "tools.incident")
             .withActions(escalation)
             .withAgents("support")
             .createObject<Triage>(request.text)

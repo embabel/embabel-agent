@@ -35,7 +35,7 @@ class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by env
     @Action
     @AchievesGoal(description = "Return an investigation with a suggested handoff")
     fun investigate(request: UserRequest, context: OperationContext): Investigation =
-        context.codeMode().createObject<Investigation>(request.text)
+        context.codeMode().withAllApproved().createObject<Investigation>(request.text)
 }
 
 data class Ticket(val id: String)
@@ -57,6 +57,7 @@ class InvestigationTest {
     fun remote(@TempDir scratch: Path) = investigate(scratch)
 
     private fun investigate(scratch: Path?) {
+        assertFalse(Investigator::class.java.methods.any { it.name == "getSandbox" })
         val model = EnvironmentModel("""
             function main(input) {
               var f = blackboard.caseFile();

@@ -1,13 +1,25 @@
 package com.embabel.agent.codemode.prototype.g.examples;
 
+import com.embabel.agent.codemode.prototype.f.api.Assessment;
 import com.embabel.agent.codemode.prototype.f.api.Draft;
+import com.embabel.agent.codemode.prototype.f.api.Status;
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider;
 import com.embabel.agent.codemode.prototype.g.api.CodeMode;
 import com.embabel.agent.codemode.prototype.g.api.CodeModeRead;
+import com.embabel.agent.codemode.prototype.g.api.CodeModeWrite;
+import com.embabel.agent.codemode.prototype.g.api.ProgrammingEnvironment;
 import com.embabel.agent.codemode.prototype.g.api.ScriptParam;
+import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog;
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox;
 import com.embabel.agent.test.unit.FakeOperationContext;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.JsonNode;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -15,14 +27,26 @@ public class JavaInvocationTest {
     public record StockReport(int available) {}
 
     public static class InventoryService {
+        private int reserved;
+
         @CodeModeRead(description = "Units available for sale")
         public int available(@ScriptParam(name = "sku") String sku) {
-            return "tea".equals(sku) ? 12 : 0;
+            return "tea".equals(sku) ? 12 - reserved : 0;
+        }
+
+        @CodeModeWrite
+        public int reserve(@ScriptParam(name = "sku") String sku) {
+            reserved++;
+            return available(sku);
         }
 
         public void restock() {
             fail("Restocking must stay private to the application");
         }
+    }
+
+    public static class Pricing {
+        @CodeModeRead public int price() { return 100; }
     }
 
     @Test
@@ -47,5 +71,76 @@ public class JavaInvocationTest {
         assertTrue(prompt.contains("inventoryService.available(sku: string) -> integer"));
         assertTrue(prompt.contains("Units available for sale"));
         assertFalse(prompt.contains("restock"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void bothSetupPathsRetainTheGrantAndAssessTheSelectedWrite(boolean registered) {
+        var context = FakeOperationContext.create();
+        var sandbox = new ServiceSandbox(new RhinoProvider());
+        var inventory = new InventoryService();
+        var pricing = new Pricing();
+        var checks = new ArrayList<String>();
+        Predicate<JsonNode> grant = args -> {
+            var sku = args.path("sku").asString();
+            checks.add(sku);
+            return "tea".equals(sku);
+        };
+        var invocation = registered
+                ? new ProgrammingEnvironment(sandbox, ignored -> ServiceCatalog.of(inventory, pricing)
+                        .allowWrite("inventoryService.reserve", grant)).codeMode(context)
+                : CodeMode.using(context, sandbox).withServices(inventory, pricing)
+                        .allowWrite("inventoryService.reserve", grant);
+        context.expectResponse(new Draft("""
+                function main(input) {
+                  if (typeof pricing !== 'undefined') throw new Error('Unexpected service');
+                  return inventoryService.reserve('tea');
+                }
+                """));
+
+        var outcome = invocation.withServices(inventory)
+                .run("Reserve one tea", Integer.class, (amount, calls) -> {
+                    assertEquals(1, calls.size());
+                    var call = calls.getFirst();
+                    assertTrue(call.isWrite());
+                    assertEquals("inventoryService.reserve", call.getOperation());
+                    assertEquals("tea", call.getArguments().path("sku").asString());
+                    assertEquals(call.getValue().asInt(), amount);
+                    return new Assessment.Supported<>(amount);
+                });
+
+        assertEquals(Status.ACCEPTED, outcome.getStatus(), outcome.getGaps().toString());
+        assertEquals(11, outcome.getValue());
+        assertEquals(1, inventory.reserved);
+        assertEquals(List.of("tea", "tea"), checks);
+        var prompt = context.getLlmInvocations().getFirst().getPrompt();
+        assertTrue(prompt.contains("WRITE inventoryService.reserve"));
+        assertFalse(prompt.contains("pricing.price"));
+    }
+
+    @Test
+    void exactOperationSelectionExcludesAnOtherwiseGrantedSiblingFromAnAssessedRun() {
+        var context = FakeOperationContext.create();
+        var inventory = new InventoryService();
+        var environment = new ProgrammingEnvironment(new ServiceSandbox(new RhinoProvider()),
+                ignored -> ServiceCatalog.of(inventory).allowWrite("inventoryService.reserve", args -> true));
+        context.expectResponse(new Draft("""
+                function main(input) {
+                  if (typeof inventoryService.reserve !== 'undefined') throw new Error('Unexpected write');
+                  return inventoryService.available('tea');
+                }
+                """));
+
+        var outcome = environment.codeMode(context)
+                .withOperations("inventoryService.available")
+                .run("Count tea", Integer.class, (amount, calls) -> {
+                    assertEquals(1, calls.size());
+                    assertFalse(calls.getFirst().isWrite());
+                    return new Assessment.Supported<>(amount);
+                });
+
+        assertEquals(Status.ACCEPTED, outcome.getStatus(), outcome.getGaps().toString());
+        assertEquals(12, outcome.getValue());
+        assertFalse(context.getLlmInvocations().getFirst().getPrompt().contains("inventoryService.reserve"));
     }
 }

@@ -62,7 +62,6 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
     }
 
     internal val functions get() = catalog.functions
-    internal val hasSpringBindings get() = catalog.hasSpringBindings
 
     internal val contract = ProgramContract<I, O>(
         "${language.id}/$version",

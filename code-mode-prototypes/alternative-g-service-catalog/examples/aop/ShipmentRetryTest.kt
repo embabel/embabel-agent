@@ -48,7 +48,8 @@ class LabelPrinter(private val jdbc: JdbcTemplate, private val reuse: Boolean) {
 }
 
 @Agent(description = "Issue a shipping label")
-internal class ShippingAgent(private val printer: LabelPrinter, override val sandbox: ServiceSandbox) : CodeModeSupport {
+internal class ShippingAgent(private val printer: LabelPrinter, sandbox: ServiceSandbox) :
+    CodeModeSupport by CodeModeSupport.using(sandbox) {
     val accepted = mutableListOf<Int>()
 
     @Action

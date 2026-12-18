@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.g.examples
 
+import com.embabel.agent.api.annotation.LlmTool
+import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.codemode.prototype.f.api.Reply
 import com.embabel.agent.codemode.prototype.g.api.CodeModeRead
 import com.embabel.agent.codemode.prototype.g.api.CodeModeWrite
@@ -17,6 +19,29 @@ import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class ServiceOptInTest {
     private val json = jacksonObjectMapper()
+
+    class StockViews {
+        @LlmTool(description = "Request the public catalog")
+        fun browse() = 1
+
+        @LlmTool(name = "lookup", description = "Get stock levels")
+        @CodeModeRead("Units available")
+        fun available() = 2
+
+        @CodeModeRead("Reserved units")
+        fun reserved() = 3
+    }
+
+    @Test
+    fun `tool discovery and code mode opt in independently without duplicating a dual annotation`() {
+        val stock = StockViews()
+        assertEquals(listOf("browse", "lookup"), Tool.fromInstance(stock).map { it.definition.name }.sorted())
+        val catalog = ServiceCatalog.of(stock)
+        assertEquals(listOf("stockViews.available", "stockViews.reserved"), catalog.functions.map { it.operation })
+        assertEquals(Reply.Denied, catalog.invoke("stockViews.browse", json.readTree("{}")))
+        assertEquals(Reply.Denied, catalog.invoke("stockViews.lookup", json.readTree("{}")))
+        assertEquals(Reply.Released(json.readTree("2")), catalog.invoke("stockViews.available", json.readTree("{}")))
+    }
 
     interface Inventory {
         fun available(sku: String): Int

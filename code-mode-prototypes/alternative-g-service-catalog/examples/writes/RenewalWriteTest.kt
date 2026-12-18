@@ -67,8 +67,8 @@ internal class ApplyDiscountAgent(
     private val orders: OrderService,
     private val pricing: PricingService,
     private val approval: Approval,
-    override val sandbox: ServiceSandbox,
-) : CodeModeSupport {
+    sandbox: ServiceSandbox,
+) : CodeModeSupport by CodeModeSupport.using(sandbox) {
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Record the outcome of one attempt")
     fun apply(request: UserInput, context: OperationContext): DiscountAttempt {

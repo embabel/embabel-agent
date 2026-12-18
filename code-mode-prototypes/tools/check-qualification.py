@@ -9,12 +9,12 @@ import xml.etree.ElementTree as ET
 # For optional suites count only executed tests. Local results never qualify the remote lane.
 CORE = {
     'ProviderFailureTest': 18, 'CallerDispatchTest': 6, 'CallerDispatchLifecycleTest': 5, 'SandboxPolicyTest': 8,
-    'JavaCodeModeTest': 3, 'JavaInvoiceTest': 3, 'JavaProjectionFailureTest': 7,
+    'JavaInvocationTest': 4, 'JavaCodeModeTest': 3, 'JavaInvoiceTest': 3, 'JavaProjectionFailureTest': 7,
     'JavaValueSandboxTest': 3, 'ValueReconciliationTest': 7, 'ValueSandboxTest': 3,
-    'InventoryBatchTest': 6, 'ServiceDisconnectTest': 2, 'ServiceOptInTest': 4,
+    'InventoryBatchTest': 6, 'ServiceDisconnectTest': 2, 'ServiceOptInTest': 5,
     'ReadOnlyHostTest': 3, 'SpringControlSnapshotTest': 1, 'RemoteFramesTest': 8,
     'MethodSecurityIntegrationTest': 3, 'ServiceEvidenceTest': 4,
-    'ProgrammingEnvironmentPolicyTest': 12, 'LanguageAdmissionTest': 4,
+    'ProgrammingEnvironmentPolicyTest': 17, 'LanguageAdmissionTest': 4,
 }
 # Each suite has exactly one additional remote test except the wholly remote provider suite.
 PAIRED = {
