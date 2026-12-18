@@ -34,7 +34,9 @@ check the count below the median on two datasets, fresh guest state, malformed i
 size and result checks, suppressed guest errors, unavailable Java and Node globals,
 resource exhaustion and refusal of a configuration that would permit native access.
 On macOS ARM64 with Temurin 25.0.5.1 and Maven 3.9.11 all nine tests passed with no
-skips. Other platforms have not been tested here.
+skips. A separate run of the example above returned 2. With the native image JARs
+omitted from the module path, the same call failed at context construction before
+evaluating any JavaScript. Other platforms have not been tested here.
 
 The [POM](pom.xml) pins Polyglot and
 [the Community JavaScript isolate](https://repo.maven.apache.org/maven2/org/graalvm/polyglot/js-isolate-community/25.6.5.1/js-isolate-community-25.6.5.1.pom)
@@ -42,7 +44,8 @@ to 25.6.5.1. The aggregate dependency includes native images for four platforms.
 Surefire explicitly grants native access to the host module `org.graalvm.truffle` and
 places the extracted runtime under `target/graal`. Deployment needs a trusted location
 from which the host can load the matching image. See [GraalVM's embedding guide](https://www.graalvm.org/latest/reference-manual/embed-languages/#polyglot-isolates)
-for platform-specific artifacts and runtime requirements.
+for platform-specific artifacts and runtime requirements. JDK 25 reported a deprecation
+warning for Truffle's use of `sun.misc.Unsafe`.
 
 ## What the boundary covers
 
