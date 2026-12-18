@@ -104,8 +104,13 @@ internal object LlmRetryDecision {
         UnsupportedRequestParameterRetry.extractUnsupportedParameters(t).isNotEmpty()
 
     /**
-     * True when the first marker in the cause chain is [NonRetryable]. Lets retries that do not
-     * use [isRetryable] (such as the data-binding retry) still honour the marker.
+     * True if the failure, or one of its causes, is marked [NonRetryable].
+     * If a [Retryable] marker comes first in the cause chain, the [Retryable] marker wins
+     * and this function returns false.
+     *
+     * The data-binding retry has its own retry rules and does not call [isRetryable].
+     * The data-binding retry calls [isMarkedNonRetryable] instead, so a failure marked
+     * [NonRetryable] still stops the data-binding retry.
      */
     fun isMarkedNonRetryable(t: Throwable): Boolean = marker(t) == false
 
