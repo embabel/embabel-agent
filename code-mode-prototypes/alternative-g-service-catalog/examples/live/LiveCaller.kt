@@ -6,7 +6,6 @@ import com.embabel.agent.api.annotation.Agent
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.codemode.prototype.f.api.Assessment
-import com.embabel.agent.codemode.prototype.f.api.CallbackThread
 import com.embabel.agent.codemode.prototype.f.api.Disposition
 import com.embabel.agent.codemode.prototype.f.api.Program
 import com.embabel.agent.codemode.prototype.f.api.Status
@@ -129,7 +128,7 @@ fun main(args: Array<String>) {
                     reply = null
                     val remote = RemoteProvider()
                     val run = runCatching {
-                        ServiceSandbox(remote, CallbackThread.CALLER).run(environment, authored.getOrThrow(), Unit)
+                        ServiceSandbox(remote).run(environment, authored.getOrThrow(), Unit)
                     }
                     val outcome = run.getOrNull()
                     val session = remote.sessions.singleOrNull()
@@ -143,8 +142,10 @@ fun main(args: Array<String>) {
                         when (reply) {
                             "OK" -> status == Status.ACCEPTED && outcome.value == true &&
                                 outcome.receipts.last().disposition == Disposition.RELEASED
+                            // The external bridge throws a business exception after dispatch.
                             "DENIED" -> status == Status.FAILED && outcome.value == null &&
-                                outcome.receipts.last().disposition == Disposition.FAILED
+                                outcome.receipts.last().disposition == Disposition.FAILED &&
+                                outcome.receipts.last().denialPhase == null
                             else -> false
                         }
                     if (!verified) failures.add("Case $i failed evidence checks")

@@ -52,6 +52,58 @@ class ProviderFailureTest {
     private fun run(provider: Provider, mode: CallbackThread, policy: SandboxPolicy = SandboxPolicy()) =
         Sandbox(provider, callbacks = mode, policy = policy).run(contract, program, "request")
 
+    @ParameterizedTest
+    @EnumSource(CallbackThread::class)
+    fun `a denied second call preserves earlier effects and transport uncertainty`(mode: CallbackThread) {
+        val twoWrites = ProgramContract<String, Int>(
+            "1", "request", "receipt", listOf(Operation("issue", "{} -> int", 2, true)),
+            { request -> object : Scope<Int> {
+                override val input = request
+                var issued = false
+                override fun write(operation: String, args: JsonNode): Reply {
+                    if (issued) return Reply.AuthorizationDenied(DenialPhase.BEFORE_INVOCATION)
+                    issued = true
+                    return Reply.Released(1)
+                }
+                override fun judge(result: JsonNode): Assessment<Int> = fail("Never accept a fallback")
+            } },
+        )
+        val saved = Program.supplied(twoWrites, "script")
+        for ((end, status) in listOf(
+            AttemptEnd.Returned("1") to Status.AUTHORIZATION_DENIED,
+            AttemptEnd.Failed("uncaught") to Status.AUTHORIZATION_DENIED,
+            AttemptEnd.Lost to Status.INDETERMINATE,
+            AttemptEnd.Cancelled to Status.CANCELLED,
+            AttemptEnd.TimedOut to Status.TIMED_OUT,
+        )) {
+            val provider = object : Provider() {
+                override fun await(): AttemptEnd {
+                    port.call("issue", "{}")
+                    assertEquals("""{"kind":"denied"}""", port.call("issue", "{}"))
+                    return end
+                }
+            }
+            val result = Sandbox(provider, callbacks = mode).run(twoWrites, saved, "request")
+            assertEquals(status, result.status)
+            assertNull(result.value)
+            assertTrue(result.writeMayHaveRun)
+            assertEquals(listOf(
+                Receipt("issue", Disposition.RELEASED, true),
+                Receipt("issue", Disposition.DENIED, true, false, DenialPhase.BEFORE_INVOCATION),
+            ), result.receipts)
+        }
+    }
+
+    @Test
+    fun `a provider error string is not authorization evidence`() {
+        val provider = object : Provider() {
+            override fun await() = AttemptEnd.Failed("AUTHORIZATION_DENIED BEFORE_INVOCATION")
+        }
+        val result = run(provider, CallbackThread.PROVIDER)
+        assertEquals(Status.FAILED, result.status)
+        assertTrue(result.receipts.isEmpty())
+    }
+
     private fun assertLostAfterWrite(outcome: Outcome<Int>, disposition: Disposition = Disposition.RELEASED) {
         assertSame(program, outcome.program)
         assertEquals(Status.INDETERMINATE, outcome.status)

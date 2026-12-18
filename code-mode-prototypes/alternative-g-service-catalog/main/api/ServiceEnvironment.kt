@@ -2,7 +2,9 @@ package com.embabel.agent.codemode.prototype.g.api
 
 import com.embabel.agent.codemode.prototype.g.spi.ServiceLanguage
 import com.embabel.agent.codemode.prototype.g.spi.JavaScript
+import com.embabel.agent.codemode.prototype.g.spring.SpringAuthorization
 import com.embabel.agent.codemode.prototype.f.api.Assessment
+import com.embabel.agent.codemode.prototype.f.api.DenialPhase
 import com.embabel.agent.codemode.prototype.f.api.GuardedDispatch
 import com.embabel.agent.codemode.prototype.f.api.Operation
 import com.embabel.agent.codemode.prototype.f.api.Program
@@ -60,6 +62,7 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
     }
 
     internal val functions get() = catalog.functions
+    internal val hasSpringBindings get() = catalog.hasSpringBindings
 
     internal val contract = ProgramContract<I, O>(
         "${language.id}/$version",
@@ -100,11 +103,11 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
 
         override fun dispatch(operation: String, args: JsonNode, isWrite: Boolean, enter: () -> Boolean): Reply {
             val submitted = args.deepCopy()
-            fun authorized() = access.all { it.test(operation, submitted.deepCopy()) }
-            if (!authorized()) return if (isWrite) Reply.NotDispatched else Reply.Denied
+            fun authorized() = SpringAuthorization.allows { access.all { it.test(operation, submitted.deepCopy()) } }
+            if (!authorized()) return Reply.AuthorizationDenied(DenialPhase.BEFORE_INVOCATION)
             val reply = catalog.invoke(operation, submitted, isWrite, enter)
             if (reply is Reply.Released) {
-                if (!authorized()) return Reply.Denied
+                if (!authorized()) return Reply.AuthorizationDenied(DenialPhase.AFTER_INVOCATION)
                 calls += ServiceCall(operation, submitted, reply.value as JsonNode, isWrite)
             }
             return reply

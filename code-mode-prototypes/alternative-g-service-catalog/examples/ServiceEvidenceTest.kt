@@ -1,10 +1,12 @@
 package com.embabel.agent.codemode.prototype.g.api
 
+import com.embabel.agent.codemode.prototype.f.api.DenialPhase
 import com.embabel.agent.codemode.prototype.f.api.Assessment
 import com.embabel.agent.codemode.prototype.f.api.Reply
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
+import org.springframework.security.access.AccessDeniedException
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.node.ObjectNode
 import tools.jackson.module.kotlin.jacksonObjectMapper
@@ -66,8 +68,29 @@ class ServiceEvidenceTest {
             .withAccess { _, args -> args.path("order").path("units").asInt() == 1 }
             .withAssessment { _, order, _ -> Assessment.Supported(order) }
         val scope = env.contract.bind.apply(Unit)
-        assertEquals(Reply.NotDispatched, scope.write(operation, json.readTree("""{"order":{"units":3}}""")))
+        assertEquals(Reply.AuthorizationDenied(DenialPhase.BEFORE_INVOCATION), scope.write(operation, json.readTree("""{"order":{"units":3}}""")))
         assertEquals(emptyList<Order>(), inventory.reservations)
+    }
+
+    @Test
+    fun `an access exception in either grant is timed at the check that raised it`() {
+        val args = json.readTree("""{"order":{"units":3}}""")
+        for (serviceGrant in listOf(true, false)) {
+            for (phase in listOf(DenialPhase.BEFORE_INVOCATION, DenialPhase.AFTER_INVOCATION)) {
+                inventory.reservations.clear()
+                fun checkGrant(): Boolean {
+                    if (phase == DenialPhase.BEFORE_INVOCATION || inventory.reservations.isNotEmpty()) {
+                        throw AccessDeniedException("Private host policy")
+                    }
+                    return true
+                }
+                val granted = catalog.allowWrite(operation) { !serviceGrant || checkGrant() }
+                val scope = ServiceEnvironment(granted, Unit::class.java, Order::class.java)
+                    .withAccess { _, _ -> serviceGrant || checkGrant() }.contract.bind.apply(Unit)
+                assertEquals(Reply.AuthorizationDenied(phase), scope.write(operation, args))
+                assertEquals(phase == DenialPhase.AFTER_INVOCATION, inventory.reservations.isNotEmpty())
+            }
+        }
     }
 
     @Test

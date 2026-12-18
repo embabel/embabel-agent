@@ -1,6 +1,6 @@
 package com.embabel.agent.codemode.prototype.g.aop
 
-import com.embabel.agent.codemode.prototype.f.api.CallbackThread
+import com.embabel.agent.codemode.prototype.f.api.DenialPhase
 import com.embabel.agent.codemode.prototype.f.api.Disposition
 import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.spi.Attempt
@@ -14,6 +14,7 @@ import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
 import com.embabel.agent.codemode.prototype.g.remote.RemoteProvider
+import com.embabel.agent.codemode.prototype.g.spring.CodeModeMethodSecurity
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
@@ -52,7 +53,7 @@ class ResultSecurityTest {
                 }
             """.trimIndent())
             val wire = StatementWire(provider)
-            val sandbox = ServiceSandbox(wire, CallbackThread.CALLER)
+            val sandbox = ServiceSandbox(wire)
 
             fun exercise(principal: String, id: String, expected: String?) {
                 val token = UsernamePasswordAuthenticationToken.authenticated(principal, null, emptyList())
@@ -74,14 +75,17 @@ class ResultSecurityTest {
                     assertSame(program, result.program)
                     val receipt = result.receipts.single()
                     assertEquals("statementService.read", receipt.operation)
+                    assertFalse(result.writeMayHaveRun)
                     if (expected == null) {
-                        assertEquals("""{"kind":"failed"}""", wire.replies.last())
-                        assertEquals(AttemptEnd.Returned(""""caught:failed""""), wire.ends.last())
-                        assertEquals(Disposition.FAILED, receipt.disposition)
-                        assertEquals(Status.FAILED, result.status)
-                        assertEquals(listOf("Host operation failed"), result.gaps)
+                        assertEquals("""{"kind":"denied"}""", wire.replies.last())
+                        assertEquals(AttemptEnd.Returned(""""caught:denied""""), wire.ends.last())
+                        assertEquals(DenialPhase.AFTER_INVOCATION, receipt.denialPhase)
+                        assertEquals(Disposition.DENIED, receipt.disposition)
+                        assertEquals(Status.AUTHORIZATION_DENIED, result.status)
+                        assertEquals(listOf("Authorization denied"), result.gaps)
                         assertNull(result.value)
                     } else {
+                        assertNull(receipt.denialPhase)
                         assertEquals(Disposition.RELEASED, receipt.disposition)
                         assertEquals(Status.ACCEPTED, result.status)
                         assertEquals(expected, result.value)
@@ -142,5 +146,5 @@ class StatementService(private val reads: StatementReads) {
 
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity(proxyTargetClass = true)
-@Import(StatementService::class, StatementReads::class)
+@Import(CodeModeMethodSecurity::class, StatementService::class, StatementReads::class)
 class StatementSecurity

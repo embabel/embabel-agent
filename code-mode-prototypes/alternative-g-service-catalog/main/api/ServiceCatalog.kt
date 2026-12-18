@@ -1,12 +1,13 @@
 package com.embabel.agent.codemode.prototype.g.api
 
 import com.embabel.agent.codemode.prototype.f.api.Reply
+import com.embabel.agent.codemode.prototype.f.api.DenialPhase
+import com.embabel.agent.codemode.prototype.g.spring.SpringAuthorization
 import org.springframework.aop.support.AopUtils
 import org.springframework.context.ApplicationContext
 import org.springframework.core.annotation.AnnotatedElementUtils
 import org.springframework.util.ClassUtils
 import tools.jackson.databind.JsonNode
-import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
@@ -54,13 +55,16 @@ class ServiceCatalog private constructor(
     private val views: List<Pair<Class<*>, Any>>,
     private val writes: Map<String, Predicate<JsonNode>> = emptyMap(),
     selected: List<Binding>? = null,
+    private val fromContext: Boolean = false,
 ) {
     private val bindings: Map<String, Binding>
+    internal val hasSpringBindings: Boolean
     val functions: List<ServiceFunction>
 
     init {
         val entries = (selected ?: register()).sortedBy { it.function.operation }
         bindings = entries.associateBy { it.function.operation }
+        hasSpringBindings = entries.any { it.spring }
         require(bindings.size == entries.size) { "Duplicate operation in programming environment" }
         functions = java.util.List.copyOf(entries.map { it.function })
     }
@@ -87,7 +91,8 @@ class ServiceCatalog private constructor(
                 // An interface and its implementation must not issue independent budgets for the same call.
                 val target = AopUtils.getMostSpecificMethod(method, AopUtils.getTargetClass(bean))
                 require(grants.getOrPut(bean) { mutableSetOf() }.add(target)) { "Duplicate grant for $target" }
-                Binding(service, bean, method, target, writes["${service.name}.${method.name}"])
+                Binding(service, bean, method, target, writes["${service.name}.${method.name}"],
+                    fromContext || AopUtils.isAopProxy(bean))
             }
         }
         require(entries.filter { it.function.isWrite }.map { it.function.operation }.toSet() == writes.keys) {
@@ -100,7 +105,7 @@ class ServiceCatalog private constructor(
     fun allowWrite(operation: String, authorize: Predicate<JsonNode>): ServiceCatalog {
         require(views.isNotEmpty()) { "Grant writes on the original service catalog before narrowing it" }
         require(operation !in bindings) { "Already bound: $operation" }
-        return ServiceCatalog(views, writes + (operation to authorize))
+        return ServiceCatalog(views, writes + (operation to authorize), fromContext = fromContext)
     }
 
     internal fun invoke(operation: String, args: JsonNode, isWrite: Boolean = false): Reply =
@@ -149,13 +154,13 @@ class ServiceCatalog private constructor(
             val services = context.getBeanNamesForType(Any::class.java, true, false)
                 .filter { context.findAnnotationOnBean(it, ScriptService::class.java, false) != null }
                 .map { context.getBean(it) }
-            return ServiceCatalog(services.flatMap { views(it, includeMethodOnly = false) })
+            return ServiceCatalog(services.flatMap { views(it, includeMethodOnly = false) }, fromContext = true)
         }
 
         /** Select only the named views, even when a bean implements several service interfaces. */
         @JvmStatic
         fun from(context: ApplicationContext, vararg views: Class<*>): ServiceCatalog =
-            ServiceCatalog(views.map { it to context.getBean(it) })
+            ServiceCatalog(views.map { it to context.getBean(it) }, fromContext = true)
 
         /** Only explicitly supplied receivers can opt in with a method annotation alone. */
         @JvmStatic
@@ -183,7 +188,7 @@ class ServiceCatalog private constructor(
 
 private class Binding(
     service: ScriptService, val bean: Any, method: Method, target: Method,
-    private val authorizeWrite: Predicate<JsonNode>?,
+    private val authorizeWrite: Predicate<JsonNode>?, val spring: Boolean,
 ) {
     private val invocable: Method
     private val arguments: List<WireType>
@@ -251,14 +256,13 @@ private class Binding(
             arguments[i].decodeOrNull(node) ?: return refusal
         }
         // Each decision sees the arguments dispatched, independent of edits made by a previous check.
-        if (authorizeWrite?.test(args.deepCopy()) == false || !enter()) return refusal
-        val value = try {
-            invocable.invoke(bean, *values.toTypedArray())
-        } catch (e: InvocationTargetException) {
-            throw e.targetException
+        fun granted() = authorizeWrite == null || SpringAuthorization.allows { authorizeWrite.test(args.deepCopy()) }
+        if (!granted()) return Reply.AuthorizationDenied(DenialPhase.BEFORE_INVOCATION)
+        if (!enter()) return refusal
+        return SpringAuthorization.invoke(bean, invocable, values.toTypedArray()) { value ->
+            if (!granted()) Reply.AuthorizationDenied(DenialPhase.AFTER_INVOCATION)
+            else Reply.Released(result.encode(checkNotNull(value) { "Null result from ${function.operation}" }))
         }
-        if (authorizeWrite?.test(args.deepCopy()) == false) return Reply.Denied
-        return Reply.Released(result.encode(checkNotNull(value) { "Null result from ${function.operation}" }))
     }
 }
 

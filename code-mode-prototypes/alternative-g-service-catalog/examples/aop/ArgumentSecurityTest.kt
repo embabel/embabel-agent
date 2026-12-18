@@ -1,6 +1,7 @@
 package com.embabel.agent.codemode.prototype.g.aop
 
 import com.embabel.agent.codemode.prototype.f.api.CallbackThread
+import com.embabel.agent.codemode.prototype.f.api.DenialPhase
 import com.embabel.agent.codemode.prototype.f.api.Disposition
 import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
@@ -10,6 +11,7 @@ import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
 import com.embabel.agent.codemode.prototype.g.remote.RemoteProvider
+import com.embabel.agent.codemode.prototype.g.spring.CodeModeMethodSecurity
 import org.aopalliance.intercept.MethodInterceptor
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
@@ -62,7 +64,7 @@ class ArgumentSecurityTest {
                   catch (e) { return "fallback"; }
                 }
             """.trimIndent())
-            val caller = ServiceSandbox(provider, CallbackThread.CALLER)
+            val caller = ServiceSandbox(provider)
             val previous = SecurityContextHolder.getContext()
             try {
                 fun checkRead(user: String?, authority: String, owner: String, denied: Class<out Exception>? = null) {
@@ -76,30 +78,37 @@ class ArgumentSecurityTest {
                     else assertThrows(denied) { service.read(owner) }
                     trace.verify(user, owner, denied)
 
-                    fun callback(sandbox: ServiceSandbox, defaultThread: Boolean = false) {
-                        val error = if (defaultThread) AuthenticationCredentialsNotFoundException::class.java else denied
+                    fun callback(sandbox: ServiceSandbox, providerThread: Boolean = false) {
+                        val error = if (providerThread) AuthenticationCredentialsNotFoundException::class.java else denied
                         val result = sandbox.run(env, saved, owner)
                         val receipt = result.receipts.single()
                         assertSame(saved, result.program)
                         assertEquals("personalStatements.read", receipt.operation)
                         assertFalse(receipt.isWrite)
+                        assertFalse(result.writeMayHaveRun)
                         if (error == null) {
+                            assertNull(receipt.denialPhase)
                             assertEquals(Disposition.RELEASED, receipt.disposition)
                             assertEquals(Status.ACCEPTED, result.status)
                             assertEquals(expected, result.value)
                         } else {
                             // The guest caught the exception. Its well-typed fallback must still be discarded.
-                            assertEquals(Disposition.FAILED, receipt.disposition)
-                            assertEquals(Status.FAILED, result.status)
-                            assertEquals(listOf("Host operation failed"), result.gaps)
+                            val phase = if (error == AuthenticationCredentialsNotFoundException::class.java)
+                                DenialPhase.UNKNOWN else DenialPhase.BEFORE_INVOCATION
+                            assertEquals(phase, receipt.denialPhase)
+                            assertEquals(Disposition.DENIED, receipt.disposition)
+                            assertEquals(Status.AUTHORIZATION_DENIED, result.status)
+                            assertEquals(listOf("Authorization denied"), result.gaps)
                             assertNull(result.value)
                         }
-                        trace.verify(if (defaultThread) null else user, owner, error, defaultThread)
+                        trace.verify(if (providerThread) null else user, owner, error, providerThread)
                         assertSame(context, SecurityContextHolder.getContext())
                     }
 
                     callback(caller)
-                    if (user == "alex" && denied == null) callback(ServiceSandbox(provider), defaultThread = true)
+                    if (user == "alex" && denied == null) {
+                        callback(ServiceSandbox(provider, CallbackThread.PROVIDER), providerThread = true)
+                    }
                 }
 
                 checkRead("alex", "statement:read", "alex")
@@ -139,10 +148,10 @@ class StatementTrace {
     @Volatile var thread: Thread? = null
     @Volatile var failure: Exception? = null
 
-    fun verify(user: String?, owner: String, error: Class<out Exception>?, defaultThread: Boolean = false) {
+    fun verify(user: String?, owner: String, error: Class<out Exception>?, providerThread: Boolean = false) {
         assertEquals(listOf(owner), owners)
         assertEquals(user, principal)
-        assertEquals(!defaultThread, thread === Thread.currentThread())
+        assertEquals(!providerThread, thread === Thread.currentThread())
         if (error == null) assertNull(failure) else assertInstanceOf(error, failure)
         assertEquals(if (error == null) listOf(owner) else emptyList<String>(), bodies)
         owners.clear()
@@ -155,5 +164,5 @@ class StatementTrace {
 
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity(proxyTargetClass = true)
-@Import(PersonalStatements::class, StatementTrace::class)
+@Import(CodeModeMethodSecurity::class, PersonalStatements::class, StatementTrace::class)
 class StatementConfig

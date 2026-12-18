@@ -82,6 +82,10 @@ Action + OperationContext -> CodeMode -> PromptRunner.createObject -> Draft
                                            +-- Outcome with program, value, gaps and receipts
 ```
 
+For a known permission refusal, the host's `Scope` returns `Reply.AuthorizationDenied(DenialPhase.BEFORE_INVOCATION)` or `Reply.AuthorizationDenied(DenialPhase.AFTER_INVOCATION)`. Use `Reply.AuthorizationDenied()` when timing is unknown. This is a host decision. The provider passes the generic denied response to the worker and reports how execution ended. A worker error alone cannot produce `Status.AUTHORIZATION_DENIED`. [The SPI tests](examples/worker/ProviderFailureTest.kt) cover a second refusal after an earlier write and transport loss.
+
+Inspect `receipt.denialPhase` per operation and `outcome.writeMayHaveRun` across the entire attempt. A denied result can follow a committed write. The [Spring comparison](../docs/method-security.md) shows the same refusal with and without an enclosing transaction.
+
 A Spring wiring sketch with a provider chosen by the application follows. The test provider exists only in test scope.
 
 ```kotlin

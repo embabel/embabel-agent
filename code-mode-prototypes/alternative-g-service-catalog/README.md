@@ -398,14 +398,19 @@ Choose the dispatch policy when wiring the sandbox. Application code keeps using
 `context.codeMode().withServices(...)` and explicit write grants.
 
 ```kotlin
-val sandbox = ServiceSandbox(provider, CallbackThread.CALLER)
+val sandbox = ServiceSandbox(provider)
 ```
 
 ```java
-var sandbox = new ServiceSandbox(provider, CallbackThread.CALLER);
+var sandbox = new ServiceSandbox(provider);
 ```
 
-The default remains `PROVIDER` for compatibility. With `CALLER`, F's
+A selected Spring proxy or a binding obtained through `ServiceCatalog.from` or
+`discover` selects caller dispatch for the whole attempt. A plain-object catalog
+defaults to provider dispatch. An explicit `CallbackThread` overrides this choice.
+[Method security and denied writes](../docs/method-security.md) covers the effect on callers and receipts.
+
+With `CALLER`, F's
 [dispatcher](../alternative-f-typed-sandbox/main/api/CallerDispatch.kt) runs the
 transport on a helper virtual thread. A synchronous call posts the operation and JSON
 arguments to a one-slot queue for this run. The thread inside `Sandbox.run` handles it
@@ -424,7 +429,7 @@ It compared the actual thread, security context, authentication token and Spring
 resource by reference, checked the MDC tenant value, observed transaction completion
 and queried committed rows. The virtual caller established its scopes before entering G.
 
-| Observation | Direct | Remote default | Remote with identity adapter | Remote on caller, platform or virtual |
+| Observation | Direct | Remote explicit provider | Remote with identity adapter | Remote Spring default, platform or virtual |
 |---|---|---|---|---|
 | Aspect ran on caller | Yes | No | No | Yes |
 | Security at proxy | Original | Missing | Rebuilt token | Original |
@@ -435,17 +440,19 @@ and queried committed rows. The virtual caller established its scopes before ent
 | Caller rolls back after success | $0 remains | Untested | $10 remains | $0 remains |
 | Caller tries to commit after service exception | Unexpected rollback | Untested | Caller marker commits | Unexpected rollback |
 
-[Remote trace](flows/G.aop_remote-live.txt) · [Local child JVM](flows/G.aop_local.txt) ·
+Earlier traces used `DEFAULT` for what is now explicit provider dispatch. [Remote trace](flows/G.aop_remote-live.txt) · [Local child JVM](flows/G.aop_local.txt) ·
 [Test-only identity adapter](examples/aop/CallerIdentityProvider.kt)
 
-The default callback saw no authentication. The adapter reconstructed a synthetic
+The explicit provider callback saw no authentication. The adapter reconstructed a synthetic
 identity for the duration of each call. It left the caller's transaction and MDC behind.
 Both caller-thread variants joined the existing transaction under Spring's default
 `REQUIRED` propagation. The test observed a separate caller marker and the discount
 disappear together. A joined service exception marked the transaction rollback-only
 even though G translated that exception to `FAILED`. Attempting to commit raised
 `UnexpectedRollbackException`. The host aspect distinguished missing credentials,
-insufficient authority and a method failure. G returned a generic failure for each.
+insufficient authority and a method failure. The current host reports
+`AUTHORIZATION_DENIED` for missing authentication or insufficient authority and
+`FAILED` for the application exception.
 
 ### Where rollback stops
 
@@ -462,7 +469,7 @@ program's outcome and the transaction's outcome.
 - Without an outer transaction, we paused the service for 5.4 seconds after inserting.
   The five-second worker deadline expired. The owner finished the call without
   interruption, recorded a receipt and observed one committed row before returning
-  `TIMED_OUT`. The default provider path retains its earlier race.
+  `TIMED_OUT`. The explicit provider path retains its earlier race.
 
 The [Spring adapter](#one-transaction-for-a-generated-program) implements this policy.
 For comparison, a manual transaction around a plain caller-thread sandbox looks like this.
@@ -489,7 +496,7 @@ need separate treatment. The queue makes no exactly-once or isolation guarantee.
 - A [real Action with a scripted draft](examples/aop/CallerActionTest.kt) sampled
   `AgentProcess.get()` directly and through two ordered service calls. The
   [remote run](flows/G.process_remote-js.txt) and [local run](flows/G.process_rhino-worker.txt)
-  saw the same process object both times in caller mode. Both default callbacks saw null.
+  saw the same process object both times in caller mode. Both explicit provider callbacks saw null.
   Only counts crossed the wire.
 - The [JDK 25 preview control](../tools/StructuredCallerProbe.java) forked a
   `StructuredTaskScope` child. It inherited the scoped request ID. A direct call in
@@ -705,9 +712,9 @@ JVM and a remote container.
   The host checks requests, service responses and output independently. Errors throw in the
   guest, and catching a denied call cannot remove its receipt.
 - Use a dedicated authoring Action without model tools or sensitive prompt contributions.
-  A service call crosses the supplied proxy. The plain sandbox defaults to a separate
-  host callback thread without the caller's authentication or thread-bound JDBC transaction.
-  The Spring adapter dispatches callbacks on the waiting caller. Request-scoped services
+  A service call crosses the supplied proxy. An explicit provider-thread callback can lack
+  the caller's authentication or thread-bound JDBC transaction. The Spring adapter and
+  the default service sandbox with a Spring proxy use the waiting caller. Request-scoped services
   and tool decorators remain untested.
 - The child JVM is a test provider with a deadline and 64 callbacks per execution. It has
   no OS-level network or filesystem isolation. Production containment requires another

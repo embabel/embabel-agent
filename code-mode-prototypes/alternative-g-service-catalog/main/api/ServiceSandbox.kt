@@ -9,10 +9,10 @@ import com.embabel.agent.codemode.prototype.f.api.SandboxPolicy
 import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 
-/** Keep F's admission and program identity. Install the language bindings only when the worker starts. */
+/** A catalog with any Spring proxy or context binding uses the caller thread for the entire attempt unless explicitly overridden. */
 open class ServiceSandbox(
     provider: SandboxProvider,
-    callbacks: CallbackThread,
+    callbacks: CallbackThread?,
     policy: SandboxPolicy,
     vararg required: Control,
 ) {
@@ -20,11 +20,15 @@ open class ServiceSandbox(
         this(provider, callbacks, SandboxPolicy(), *required)
 
     constructor(provider: SandboxProvider, policy: SandboxPolicy, vararg required: Control) :
-        this(provider, CallbackThread.PROVIDER, policy, *required)
+        this(provider, null, policy, *required)
 
-    constructor(provider: SandboxProvider, vararg required: Control) : this(provider, CallbackThread.PROVIDER, *required)
+    constructor(provider: SandboxProvider, vararg required: Control) : this(provider, SandboxPolicy(), *required)
 
-    private val runtime = Sandbox(provider, callbacks = callbacks, policy = policy)
+    private val runtime = Sandbox(provider, callbacks = callbacks ?: CallbackThread.PROVIDER, policy = policy)
+    private val springRuntime = if (callbacks == null) Sandbox(provider, callbacks = CallbackThread.CALLER, policy = policy)
+        else runtime
+    private fun runtimeFor(environment: ServiceEnvironment<*, *>) =
+        if (environment.hasSpringBindings) springRuntime else runtime
     private val requirements = required.toSet()
 
     internal open fun transactional(): ServiceSandbox =
@@ -46,7 +50,7 @@ open class ServiceSandbox(
     }
 
     internal fun <O : Any> preflight(environment: ServiceEnvironment<*, O>): Outcome<O>? =
-        hostRefusal(environment) ?: runtime.preflight(contract(environment))
+        hostRefusal(environment) ?: runtimeFor(environment).preflight(contract(environment))
 
     open fun <I : Any, O : Any> run(
         environment: ServiceEnvironment<I, O>,
@@ -55,7 +59,7 @@ open class ServiceSandbox(
     ): Outcome<O> {
         hostRefusal(environment)?.let { return it }
         environment.validate()
-        return runtime.runLinked(contract(environment), program, input) {
+        return runtimeFor(environment).runLinked(contract(environment), program, input) {
             environment.language.link(it, environment.functions)
         }
     }

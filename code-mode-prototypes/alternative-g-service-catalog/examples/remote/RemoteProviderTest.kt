@@ -1,5 +1,6 @@
 package com.embabel.agent.codemode.prototype.g.remote
 
+import com.embabel.agent.codemode.prototype.f.api.DenialPhase
 import com.embabel.agent.codemode.prototype.f.api.Disposition
 import com.embabel.agent.codemode.prototype.f.api.Receipt
 import com.embabel.agent.codemode.prototype.f.api.Status
@@ -53,8 +54,8 @@ class RemoteProviderTest {
             }
         """.trimIndent())
         val result = sandbox.run(env.withAccess { _, _ -> false }, program, "R1")
-        assertEquals(Status.REJECTED, result.status)
-        assertEquals(listOf(Receipt("incidents.open", Disposition.DENIED)), result.receipts)
+        assertEquals(Status.AUTHORIZATION_DENIED, result.status)
+        assertEquals(listOf(Receipt("incidents.open", Disposition.DENIED, denialPhase = DenialPhase.BEFORE_INVOCATION)), result.receipts)
         assertTrue(services.reads.isEmpty())
         assertNull(result.value)
     }

@@ -63,13 +63,12 @@ class ServicePolicyParityTest {
             false
         }
 
-        val deniedWrite = Receipt("vault.issue", Disposition.DENIED, isWrite = true)
+        val deniedWrite = Receipt("vault.issue", Disposition.DENIED, isWrite = true,
+            denialPhase = DenialPhase.AFTER_INVOCATION)
         val lookup = sandbox.run(denied, read, "A")
         val issue = sandbox.run(denied, write, "A")
-        assertEquals(Status.REJECTED, lookup.status)
-        assertEquals(Status.REJECTED, issue.status)
-        checkDenied(lookup, Receipt("vault.lookup", Disposition.DENIED))
-        checkDenied(issue, deniedWrite.copy(writeMayHaveRun = false))
+        checkDenied(lookup, Receipt("vault.lookup", Disposition.DENIED, denialPhase = DenialPhase.BEFORE_INVOCATION))
+        checkDenied(issue, deniedWrite.copy(writeMayHaveRun = false, denialPhase = DenialPhase.BEFORE_INVOCATION))
         assertFalse(issue.writeMayHaveRun)
         assertEquals(listOf("vault.lookup", "vault.issue"), checks)
         assertTrue(grants.isEmpty())
@@ -84,8 +83,7 @@ class ServicePolicyParityTest {
 
     private fun checkDenied(outcome: Outcome<String>, receipt: Receipt) {
         assertEquals(listOf(receipt), outcome.receipts)
-        assertNotEquals(Status.ACCEPTED, outcome.status)
-        assertNotEquals(Status.PARTIAL, outcome.status)
+        assertEquals(Status.AUTHORIZATION_DENIED, outcome.status)
         assertNull(outcome.value)
         assertTrue(outcome.gaps.none { PROTECTED in it })
     }

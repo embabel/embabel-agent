@@ -1,5 +1,6 @@
 package com.embabel.agent.codemode.prototype.g.scenarios
 
+import com.embabel.agent.codemode.prototype.f.api.DenialPhase
 import com.embabel.agent.codemode.prototype.f.api.Disposition
 import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
@@ -105,8 +106,9 @@ class QueryBeanTest {
         assertSame(saved, denied.program)
         assertEquals("salesReports.sql", denied.receipts.single().operation)
         assertEquals(Disposition.DENIED, denied.receipts.single().disposition)
-        // The recorded program lets the binding error escape, so the worker fails before returning a candidate.
-        assertEquals(Status.FAILED, denied.status)
+        // Letting the binding error escape must preserve the host authorization decision.
+        assertEquals(Status.AUTHORIZATION_DENIED, denied.status)
+        assertEquals(DenialPhase.BEFORE_INVOCATION, denied.receipts.single().denialPhase)
         assertNull(denied.value)
         assertEquals(listOf("west"), entered.toList())
 

@@ -74,6 +74,8 @@ interface Scope<O : Any> {
 sealed interface Reply {
     data class Released(val value: Any) : Reply
     data object Withheld : Reply
+    /** Trusted host evidence only. Workers cannot supply the phase or a security exception. */
+    data class AuthorizationDenied(val phase: DenialPhase = DenialPhase.UNKNOWN) : Reply
     /** A trusted scope can distinguish a refusal before dispatch from one after a possible effect. */
     data object NotDispatched : Reply
     data object Denied : Reply
@@ -110,16 +112,24 @@ internal fun digest(parts: List<String>): String {
 }
 
 enum class Disposition { RELEASED, WITHHELD, DENIED, FAILED, IN_FLIGHT }
+/** Timing relative to the bound method, independent of transaction completion. */
+enum class DenialPhase { BEFORE_INVOCATION, AFTER_INVOCATION, UNKNOWN }
 /** A host decision about a reply. Delivery and the business transaction are separate facts. */
 data class Receipt @JvmOverloads constructor(
     val operation: String, val disposition: Disposition, val isWrite: Boolean = false,
     val writeMayHaveRun: Boolean = isWrite,
+    /** Null for non-authorization outcomes, including a malformed call or exhausted budget. */
+    val denialPhase: DenialPhase? = null,
 ) {
     init {
         require(if (isWrite) writeMayHaveRun || disposition == Disposition.DENIED else !writeMayHaveRun)
+        if (denialPhase != null) {
+            require(disposition == Disposition.DENIED)
+            require(writeMayHaveRun == (isWrite && denialPhase != DenialPhase.BEFORE_INVOCATION))
+        }
     }
 }
-enum class Status { ACCEPTED, PARTIAL, REJECTED, REFUSED, FAILED, TIMED_OUT, CANCELLED, INDETERMINATE }
+enum class Status { ACCEPTED, PARTIAL, REJECTED, REFUSED, FAILED, TIMED_OUT, CANCELLED, INDETERMINATE, AUTHORIZATION_DENIED }
 
 /** Only ACCEPTED and PARTIAL have a value. A preflight refusal can precede authoring. */
 class Outcome<O : Any> internal constructor(

@@ -93,7 +93,7 @@ class ProxyParityTest {
             for (path in Pathway.entries) {
                 fun exercise() {
                     fixture.check(path, Case.AUTHORIZED_CALLER)
-                    if (path != Pathway.DEFAULT) {
+                    if (path != Pathway.PROVIDER) {
                         fixture.check(path, Case.WRONG_AUTHORITY)
                         fixture.check(path, Case.FAIL_AFTER_INSERT)
                         fixture.check(path, Case.OUTER_ROLLBACK)
@@ -141,7 +141,7 @@ class ProxyParityTest {
     }
 }
 
-private enum class Pathway { DIRECT, DEFAULT, IDENTITY, CALLER, VIRTUAL }
+private enum class Pathway { DIRECT, PROVIDER, IDENTITY, CALLER, VIRTUAL }
 private enum class Case { AUTHORIZED_CALLER, WRONG_AUTHORITY, FAIL_AFTER_INSERT, OUTER_ROLLBACK, OUTER_FAILURE }
 
 private class Matrix(
@@ -213,21 +213,45 @@ private class Matrix(
 
     private fun callback(path: Pathway, case: Case) {
         val sandbox = when (path) {
-            Pathway.CALLER, Pathway.VIRTUAL -> ServiceSandbox(provider, CallbackThread.CALLER)
-            Pathway.IDENTITY -> ServiceSandbox(identity)
-            else -> ServiceSandbox(provider)
+            Pathway.CALLER -> ServiceSandbox(provider)
+            Pathway.VIRTUAL -> ServiceSandbox(provider, SandboxPolicy())
+            Pathway.PROVIDER -> ServiceSandbox(provider, CallbackThread.PROVIDER)
+            Pathway.IDENTITY -> ServiceSandbox(identity, CallbackThread.PROVIDER)
+            Pathway.DIRECT -> error("Direct calls bypass the worker")
         }
         val outcome = sandbox.run(env, program, request)
-        val success = path != Pathway.DEFAULT && case in setOf(Case.AUTHORIZED_CALLER, Case.OUTER_ROLLBACK)
         val receipt = outcome.receipts.single()
         val worker = (provider as? RemoteProvider)?.sessions?.last()?.worker ?: "child JVM"
         log.proposed("Callback", "$worker ${outcome.status} $receipt")
         assertSame(program, outcome.program)
         assertTrue(receipt.isWrite)
         assertEquals(APPLY, receipt.operation)
-        assertEquals(if (success) Status.ACCEPTED else Status.FAILED, outcome.status)
-        assertEquals(if (success) Disposition.RELEASED else Disposition.FAILED, receipt.disposition)
-        if (success) assertEquals(1_000, outcome.value) else assertNull(outcome.value)
+        val denial = when {
+            path == Pathway.PROVIDER -> DenialPhase.UNKNOWN
+            case == Case.WRONG_AUTHORITY -> DenialPhase.BEFORE_INVOCATION
+            else -> null
+        }
+        assertEquals(denial, receipt.denialPhase)
+        assertEquals(denial != DenialPhase.BEFORE_INVOCATION, receipt.writeMayHaveRun)
+        assertEquals(receipt.writeMayHaveRun, outcome.writeMayHaveRun)
+        when {
+            denial != null -> {
+                assertEquals(Status.AUTHORIZATION_DENIED, outcome.status)
+                assertEquals(Disposition.DENIED, receipt.disposition)
+                assertEquals(listOf("Authorization denied"), outcome.gaps)
+                assertNull(outcome.value)
+            }
+            case == Case.FAIL_AFTER_INSERT || case == Case.OUTER_FAILURE -> {
+                assertEquals(Status.FAILED, outcome.status)
+                assertEquals(Disposition.FAILED, receipt.disposition)
+                assertNull(outcome.value)
+            }
+            else -> {
+                assertEquals(Status.ACCEPTED, outcome.status)
+                assertEquals(Disposition.RELEASED, receipt.disposition)
+                assertEquals(1_000, outcome.value)
+            }
+        }
     }
 
     private fun verify(path: Pathway, case: Case, callerName: String) {
@@ -238,11 +262,11 @@ private class Matrix(
         val error = events.singleOrNull { it.phase == "aspect-error" }?.error
         val rows = jdbc.queryForList("select cents from discount", Int::class.javaObjectType)
         val onCaller = path in setOf(Pathway.DIRECT, Pathway.CALLER, Pathway.VIRTUAL)
-        val denied = path == Pathway.DEFAULT || case == Case.WRONG_AUTHORITY
+        val denied = path == Pathway.PROVIDER || case == Case.WRONG_AUTHORITY
         val hasOuter = case == Case.OUTER_ROLLBACK || case == Case.OUTER_FAILURE
         val joins = onCaller && hasOuter
         val rollback = joins || case == Case.FAIL_AFTER_INSERT || case == Case.OUTER_FAILURE
-        val principal = if (path == Pathway.DEFAULT) null else callerName
+        val principal = if (path == Pathway.PROVIDER) null else callerName
         val tenant = if (onCaller) "tenant-blue" else null
         log.existing("$path $case", "thread=${aspect.thread.name}#${aspect.thread.threadId()} proxy=#${System.identityHashCode(aspect.proxy)} " +
             "principal=${aspect.principal} tenant=${aspect.tenant} tx=${body?.transaction} error=${error?.javaClass?.simpleName} cents=$rows")
@@ -272,7 +296,7 @@ private class Matrix(
             log.existing("Identity scope", "principal before=null, after=null on ${aspect.thread.name}#${aspect.thread.threadId()}")
         }
         when {
-            path == Pathway.DEFAULT -> assertTrue(error is AuthenticationCredentialsNotFoundException)
+            path == Pathway.PROVIDER -> assertTrue(error is AuthenticationCredentialsNotFoundException)
             case == Case.WRONG_AUTHORITY -> assertTrue(error is AccessDeniedException)
             case == Case.FAIL_AFTER_INSERT || case == Case.OUTER_FAILURE -> assertTrue(error is IllegalStateException)
             else -> assertNull(error)

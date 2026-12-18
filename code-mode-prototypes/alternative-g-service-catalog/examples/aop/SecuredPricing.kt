@@ -2,6 +2,7 @@ package com.embabel.agent.codemode.prototype.g.aop
 
 import com.embabel.agent.codemode.prototype.g.api.CodeModeRead
 import com.embabel.agent.codemode.prototype.g.api.CodeModeWrite
+import com.embabel.agent.codemode.prototype.g.spring.CodeModeMethodSecurity
 import org.aspectj.lang.ProceedingJoinPoint
 import org.aspectj.lang.annotation.Around
 import org.aspectj.lang.annotation.Aspect
@@ -92,7 +93,7 @@ class CallTrace(private val dataSource: DataSource) {
 @EnableMethodSecurity(proxyTargetClass = true)
 @EnableAspectJAutoProxy(proxyTargetClass = true)
 @EnableTransactionManagement(proxyTargetClass = true)
-@Import(SecuredPricing::class, DiscountAudit::class, CallTrace::class)
+@Import(CodeModeMethodSecurity::class, SecuredPricing::class, DiscountAudit::class, CallTrace::class)
 class PricingConfig {
     @Bean(destroyMethod = "shutdown")
     fun dataSource() = EmbeddedDatabaseBuilder().generateUniqueName(true).setType(EmbeddedDatabaseType.H2).build()

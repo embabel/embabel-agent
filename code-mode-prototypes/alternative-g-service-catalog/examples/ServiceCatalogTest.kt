@@ -1,10 +1,14 @@
 package com.embabel.agent.codemode.prototype.g.examples
 
 import com.embabel.agent.codemode.prototype.f.api.Reply
+import com.embabel.agent.codemode.prototype.f.api.Status
+import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.ScriptParam
 import com.embabel.agent.codemode.prototype.g.api.ScriptRead
 import com.embabel.agent.codemode.prototype.g.api.ScriptService
 import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog
+import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
+import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
 import org.aopalliance.intercept.MethodInterceptor
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -74,6 +78,32 @@ class ServiceCatalogTest {
                 assertEquals(Reply.Released(json.readTree("3")), reply)
                 assertEquals(1, calls)
             }
+        }
+    }
+
+    @Test
+    fun `one sandbox chooses caller dispatch per selected Spring binding and keeps plain objects independent`() {
+        AnnotationConfigApplicationContext(Beans::class.java).use { context ->
+            val inventory = context.getBean(Inventory::class.java)
+            val plain = ServiceCatalog.of(Inventory())
+            val spring = ServiceCatalog.from(context, Stock::class.java)
+            val prices = Prices()
+            val mixed = ServiceCatalog.combine(listOf(spring, ServiceCatalog.of(prices)))
+            val sandbox = ServiceSandbox(RhinoProvider())
+            val caller = Thread.currentThread()
+            fun checkThread(catalog: ServiceCatalog, onCaller: Boolean, expression: String = "stock.count(sku)") {
+                val env = ServiceEnvironment(catalog, String::class.java, Int::class.javaObjectType)
+                    .withAccess { _, _ -> (Thread.currentThread() === caller) == onCaller }
+                val result = sandbox.run(env, env.program("function main(sku) { return $expression; }"), "ABC")
+                assertEquals(Status.ACCEPTED, result.status)
+                assertEquals(3, result.value)
+            }
+            checkThread(plain, false)
+            checkThread(spring, true)
+            checkThread(mixed, true, "prices.quote(sku, 1)")
+            checkThread(mixed.select(arrayOf(inventory)), true)
+            checkThread(mixed.select(arrayOf(prices)), false, "prices.quote(sku, 1)")
+            checkThread(plain, false)
         }
     }
 

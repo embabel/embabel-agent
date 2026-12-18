@@ -75,16 +75,23 @@ class Sandbox @JvmOverloads constructor(
             log?.proposed("Sandbox.finish", "$status, ${receipts.size} calls, $gaps")
             return Outcome(status, program, value, gaps, receipts)
         }
+        // Catching a bridge error in the guest cannot change the host's authorization decision.
+        // Transport uncertainty and deadlines take priority without erasing the receipt.
+        if (end is AttemptEnd.Returned || end is AttemptEnd.Failed) {
+            if (port.expired()) return finish(Status.TIMED_OUT, listOf("Deadline reached"))
+            if (receipts.any { it.disposition == Disposition.IN_FLIGHT }) {
+                return finish(Status.INDETERMINATE, listOf("Host call still pending"))
+            }
+            if (receipts.any { it.denialPhase != null }) {
+                return finish(Status.AUTHORIZATION_DENIED, listOf("Authorization denied"))
+            }
+        }
         return when (end) {
             AttemptEnd.Lost -> finish(Status.INDETERMINATE, listOf("Worker lost"))
             AttemptEnd.Cancelled -> finish(Status.CANCELLED, listOf("Cancelled"))
             AttemptEnd.TimedOut -> finish(Status.TIMED_OUT, listOf("Deadline reached"))
             is AttemptEnd.Failed -> finish(Status.FAILED, listOf("Worker failed"))
             is AttemptEnd.Returned -> {
-                if (port.expired()) return finish(Status.TIMED_OUT, listOf("Deadline reached"))
-                if (receipts.any { it.disposition == Disposition.IN_FLIGHT }) {
-                    return finish(Status.INDETERMINATE, listOf("Host call still pending"))
-                }
                 if (port.invalid || receipts.any { it.disposition == Disposition.DENIED }) {
                     return finish(Status.REJECTED, listOf("Unauthorized or invalid request"))
                 }
@@ -160,7 +167,9 @@ private class CallPort(
             available > 0
         }
 
-        fun answer(disposition: Disposition, payload: String, dispatched: Boolean = true): String = synchronized(this) {
+        fun answer(
+            disposition: Disposition, payload: String, dispatched: Boolean = true, denialPhase: DenialPhase? = null,
+        ): String = synchronized(this) {
             // Only a caller-thread method must finish before the outcome is observed. Freeze
             // provider-thread evidence at disconnect, even if cleanup waits for that method.
             if (closed && (callbacks == CallbackThread.PROVIDER || phase != Phase.DISPATCHED)) return DENIED
@@ -168,6 +177,7 @@ private class CallPort(
             val recorded = if (withheld && disposition == Disposition.RELEASED) Disposition.WITHHELD else disposition
             val receipt = history.last().copy(
                 disposition = recorded, writeMayHaveRun = isWrite && dispatched && phase == Phase.DISPATCHED,
+                denialPhase = denialPhase,
             )
             history[history.lastIndex] = receipt
             phase = Phase.READY
@@ -196,6 +206,8 @@ private class CallPort(
             when (reply) {
                 Reply.NotDispatched -> denied()
                 Reply.Denied -> denied(dispatched = true)
+                is Reply.AuthorizationDenied -> answer(Disposition.DENIED, DENIED,
+                    dispatched = reply.phase != DenialPhase.BEFORE_INVOCATION, denialPhase = reply.phase)
                 Reply.Withheld -> answer(Disposition.WITHHELD, """{"kind":"withheld"}""")
                 is Reply.Released -> {
                     val payload = SandboxJson.mapper.writeValueAsString(mapOf("kind" to "ok", "value" to reply.value))

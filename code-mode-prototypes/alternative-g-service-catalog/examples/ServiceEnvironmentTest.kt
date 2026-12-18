@@ -1,5 +1,6 @@
 package com.embabel.agent.codemode.prototype.g.api
 
+import com.embabel.agent.codemode.prototype.f.api.DenialPhase
 import com.embabel.agent.codemode.prototype.f.api.Assessment
 import com.embabel.agent.codemode.prototype.f.api.Control
 import com.embabel.agent.codemode.prototype.f.api.Disposition
@@ -86,6 +87,8 @@ class ServiceEnvironmentTest {
         assertEquals(Status.REFUSED, sandbox.run(empty, program, request).status)
         val revoked = env.withAccess { _, _ -> false }
         val denied = sandbox.run(revoked, program, request)
+        assertEquals(Status.AUTHORIZATION_DENIED, denied.status)
+        assertEquals(DenialPhase.BEFORE_INVOCATION, denied.receipts.single().denialPhase)
         assertEquals(Disposition.DENIED, denied.receipts.single().disposition)
         assertNull(denied.value)
         assertEquals(0, prices.calls)
@@ -101,7 +104,8 @@ class ServiceEnvironmentTest {
         """.trimIndent())
         val outcome = sandbox.run(guarded, program, request)
         assertEquals(1, prices.calls)
-        assertEquals(Status.REJECTED, outcome.status)
+        assertEquals(Status.AUTHORIZATION_DENIED, outcome.status)
+        assertEquals(DenialPhase.AFTER_INVOCATION, outcome.receipts.single().denialPhase)
         assertEquals(Disposition.DENIED, outcome.receipts.single().disposition)
         assertNull(outcome.value)
     }
