@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.spi.common
 
+import com.embabel.agent.spi.loop.MaxIterationsExceededException
 import com.embabel.agent.spi.support.LlmDataBindingProperties
 import com.embabel.agent.spi.support.springai.SpringAiRetryPolicy
 import org.assertj.core.api.Assertions.assertThat
@@ -197,6 +198,12 @@ class LlmRetryDecisionConsistencyTest {
         assertThat(retried(e))
             .describedAs("the same request is rejected again, so it must reach the strip-and-retry")
             .isFalse()
+    }
+
+    @Test
+    fun `a wrapped tool loop iteration limit is not retried`() {
+        val failure = RuntimeException("Tool execution failed", MaxIterationsExceededException(4))
+        assertThat(retried(failure)).isFalse()
     }
 
     @Test
