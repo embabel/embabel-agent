@@ -103,8 +103,11 @@ class ServiceCatalog private constructor(
         return ServiceCatalog(views, writes + (operation to authorize))
     }
 
+    internal fun invoke(operation: String, args: JsonNode, isWrite: Boolean = false): Reply =
+        invoke(operation, args, isWrite) { true }
+
     internal fun invoke(
-        operation: String, args: JsonNode, isWrite: Boolean = false, enter: () -> Boolean = { true },
+        operation: String, args: JsonNode, isWrite: Boolean, enter: () -> Boolean,
     ): Reply = bindings[operation]?.takeIf { it.function.isWrite == isWrite }?.invoke(args, enter) ?: Reply.Denied
 
     // Even a catalog with no active writes may retain views that can issue grants.
