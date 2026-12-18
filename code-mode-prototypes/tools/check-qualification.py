@@ -18,6 +18,7 @@ CORE = {
 # Each suite has exactly one additional remote test except the wholly remote provider suite.
 PAIRED = {
     'CallerActionTest': 1, 'CallerEffectsTest': 1, 'ProxyParityTest': 1,
+    'ArgumentSecurityTest': 1, 'ResultSecurityTest': 1, 'QueryBeanTest': 5,
     'ShipmentRetryTest': 2, 'TransactionPolicyTest': 7, 'TransactionalRenewalTest': 1,
     'FluentTransactionTest': 2, 'InvestigationTest': 1, 'ScopedInvestigationTest': 1,
     'InventoryTransactionTest': 1, 'SandboxParityTest': 1, 'ServicePolicyParityTest': 1,

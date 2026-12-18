@@ -70,6 +70,8 @@ One model request produced eight executions in distinct off-machine Linux x64 No
 
 ## Limits of the result
 
+[Region authorization tests](method-security.md) replay the same SQL program locally and remotely. With a west-only grant, the host refuses the east argument before entering the proxy. Changing the host grant to east lets the same request return C41.
+
 - An application can use the existing service catalog for a query-capable method with a supported wire contract. It must supply a dialect description, approved schema and serializable types. This example uses `String`, `Int` and `List<Score>`. A general JDBC cursor, graph node or arbitrary map needs an adapter.
 - A method marked `@CodeModeRead` is a powerful grant if it accepts query text. The worker sandbox has no control over SQL executed by the host. Treat the whole source visible to the query as exposed. A bound region argument alone cannot force a query to use that predicate. Use caller-scoped data and database-enforced privileges before admitting real customer data. Apply the same scope before each virtual fetch.
 - SQLite gets only a disposable synthetic projection. Query-only mode, disabled extension loading, attachment and execution limits, ten rows and strict column types bound the exercise. The [Neo4j fixture](../alternative-g-service-catalog/examples/scenarios/Neo4jFixture.kt) reopens its seeded volume read-only and verifies a write refusal. Its containers have no external network. The Cypher vocabulary check is example-specific. None of these tests certifies arbitrary queries against a production database.

@@ -4,7 +4,7 @@
 
 **Team review** · [Start here — decisions, security and demos](docs/team-review.md) · [Kotlin and Java API](docs/api-review.md) · [Runtime and SPIs](docs/architecture.md) · [Remote renewal results](docs/renewal-results.md)
 
-**Hardening review** · [Policy boundaries, write evidence and local/remote tests](docs/hardening.md)
+**Hardening review** · [Policy boundaries, write evidence and local/remote tests](docs/hardening.md) · [Spring method, argument and result authorization](docs/method-security.md)
 
 **Query example** · [Model-written SQL and Cypher through Spring beans](docs/query-beans.md)
 

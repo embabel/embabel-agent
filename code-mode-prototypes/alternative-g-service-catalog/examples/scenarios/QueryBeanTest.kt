@@ -1,12 +1,21 @@
 package com.embabel.agent.codemode.prototype.g.scenarios
 
 import com.embabel.agent.codemode.prototype.f.api.Disposition
+import com.embabel.agent.codemode.prototype.f.api.Status
+import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
+import com.embabel.agent.codemode.prototype.g.remote.RemoteProvider
+import org.aopalliance.intercept.MethodInterceptor
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
+import org.springframework.aop.framework.ProxyFactory
+import java.nio.file.Files
+import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
 
 class QueryBeanTest {
     @Test
@@ -60,5 +69,56 @@ class QueryBeanTest {
         val outcome = ServiceSandbox(RhinoProvider()).run(env, program, Filter("west", 1))
         assertNull(outcome.value)
         assertEquals(Disposition.DENIED, outcome.receipts.single().disposition)
+    }
+
+    @Test
+    fun `host checks the region before local SQL dispatch`() = pinnedRegion(RhinoProvider())
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "G_SANDBOX_SSH", matches = ".+")
+    fun `host checks the region before remote SQL dispatch`() = pinnedRegion(RemoteProvider())
+
+    private fun pinnedRegion(provider: SandboxProvider) {
+        val entered = CopyOnWriteArrayList<String>()
+        val proxy = ProxyFactory(SalesReports()).apply {
+            isProxyTargetClass = true
+            addAdvice(MethodInterceptor { call ->
+                if (call.method.name == "sql") entered.add(call.arguments[1] as String)
+                call.proceed()
+            })
+        }.proxy
+        val env = ServiceEnvironment(ServiceCatalog.of(proxy), Filter::class.java, Report::class.java)
+        // A host grant checks the argument at dispatch. The query still needs a caller-scoped data source.
+        fun scope(region: String) = env.withAccess { _, args -> args.path("region").stringValue() == region }
+        val west = scope("west")
+        val saved = west.program(Files.readString(Path.of("alternative-g-service-catalog", "flows", "sql-totals.js")))
+        val sandbox = ServiceSandbox(provider)
+        val allowed = sandbox.run(west, saved, Filter("west", 600))
+        assertSame(saved, allowed.program)
+        assertEquals(Status.ACCEPTED, allowed.status)
+        assertEquals(Disposition.RELEASED, allowed.receipts.single().disposition)
+        assertEquals(Report(listOf(Score("C17", 1000), Score("C24", 1000), Score("C39", 600))), allowed.value)
+        assertEquals(listOf("west"), entered.toList())
+
+        val east = Filter("east", 900)
+        val denied = sandbox.run(west, saved, east)
+        assertSame(saved, denied.program)
+        assertEquals("salesReports.sql", denied.receipts.single().operation)
+        assertEquals(Disposition.DENIED, denied.receipts.single().disposition)
+        // The recorded program lets the binding error escape, so the worker fails before returning a candidate.
+        assertEquals(Status.FAILED, denied.status)
+        assertNull(denied.value)
+        assertEquals(listOf("west"), entered.toList())
+
+        val granted = sandbox.run(scope("east"), saved, east)
+        assertSame(saved, granted.program)
+        assertEquals(Status.ACCEPTED, granted.status)
+        assertEquals(Disposition.RELEASED, granted.receipts.single().disposition)
+        assertEquals(Report(listOf(Score("C41", 1500))), granted.value)
+        assertEquals(listOf("west", "east"), entered.toList())
+        if (provider is RemoteProvider) {
+            assertEquals(3, provider.sessions.map { it.worker }.distinct().size)
+            assertEquals(1, provider.sessions.map { it.sha256 }.distinct().size)
+        }
     }
 }
