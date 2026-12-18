@@ -15,6 +15,8 @@
  */
 package com.embabel.agent.spi.loop
 
+import com.embabel.agent.core.NonRetryable
+
 /**
  * Thrown when the LLM requests a tool that is not available.
  */
@@ -27,10 +29,11 @@ class ToolNotFoundException(
 
 /**
  * Thrown when the tool loop exceeds the maximum number of iterations.
+ * Retrying would reset the iteration budget and could repeat tool side effects.
  */
 class MaxIterationsExceededException(
     val maxIterations: Int,
 ) : RuntimeException(
     "Tool loop exceeded maximum iterations ($maxIterations). " +
             "This may indicate a loop in tool calls or an overly complex task."
-)
+), NonRetryable

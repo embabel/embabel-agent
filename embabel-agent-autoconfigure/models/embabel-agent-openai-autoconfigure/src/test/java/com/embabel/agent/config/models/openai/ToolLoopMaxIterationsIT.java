@@ -52,8 +52,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
         properties = {
                 "embabel.models.default-llm=gpt-6-luna",
                 "embabel.agent.platform.toolloop.max-iterations=3",
-                // One attempt: the data-binding retry would otherwise rerun a capped loop up to ten times.
-                "embabel.agent.platform.llm-operations.data-binding.max-attempts=1",
                 "spring.main.allow-bean-definition-overriding=true",
         }
 )
