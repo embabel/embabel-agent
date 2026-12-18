@@ -22,6 +22,7 @@ import com.embabel.agent.api.common.TransformationActionContext
 import com.embabel.agent.api.event.StateTransitionEvent
 import com.embabel.agent.core.*
 import com.embabel.agent.core.support.AbstractAction
+import com.embabel.agent.spi.action.ActionInterceptionContext
 import com.embabel.plan.CostComputation
 
 /**
@@ -76,6 +77,13 @@ class MultiTransformationAction<O : Any>(
                 ?: throw IllegalArgumentException("Input ${it.name} of type ${it.type} not found in process context")
         }
         logger.debug("Resolved action {} inputs {}", name, inputValues)
+        val interceptors = processContext.platformServices.actionInterceptors().filter { it.appliesTo(this) }
+        val interceptionContext = ActionInterceptionContext(
+            action = this,
+            inputs = inputValues,
+            processContext = processContext,
+        )
+        interceptors.forEach { it.beforeAction(interceptionContext) }
         val output = block.transform(
             TransformationActionContext(
                 input = inputValues,
@@ -85,6 +93,7 @@ class MultiTransformationAction<O : Any>(
                 action = this,
             )
         )
+        interceptors.forEach { it.afterAction(interceptionContext, output) }
 
         if (output != null) {
             if (clearBlackboard) {
