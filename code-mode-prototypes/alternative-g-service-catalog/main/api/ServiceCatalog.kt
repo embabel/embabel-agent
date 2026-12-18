@@ -6,7 +6,6 @@ import org.springframework.context.ApplicationContext
 import org.springframework.core.annotation.AnnotatedElementUtils
 import org.springframework.util.ClassUtils
 import tools.jackson.databind.JsonNode
-import java.lang.reflect.AnnotatedElement
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
@@ -244,8 +243,7 @@ private class Binding(
         if (!args.isObject || args.size() != arguments.size) return refusal
         val values = function.parameters.mapIndexed { i, parameter ->
             val node = args.get(parameter.name) ?: return refusal
-            if (!arguments[i].accepts(node)) return refusal
-            arguments[i].decode(node)
+            arguments[i].decodeOrNull(node) ?: return refusal
         }
         // Each decision sees the arguments dispatched, independent of edits made by a previous check.
         if (authorizeWrite?.test(args.deepCopy()) == false) return refusal
@@ -260,7 +258,6 @@ private class Binding(
 }
 
 private fun KType.nonNullable(): Boolean = !isMarkedNullable && arguments.all { it.type?.nonNullable() == true }
-private fun AnnotatedElement.nullable(): Boolean = annotations.any { it.annotationClass.simpleName == "Nullable" }
 
 private val validName = Regex("[A-Za-z_][A-Za-z0-9_]*")
 private val reserved = """

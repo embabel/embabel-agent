@@ -8,6 +8,7 @@ import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import java.io.IOException
 import java.time.Duration
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CancellationException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -18,6 +19,8 @@ internal class CallerDispatch(private val attempt: Attempt, private val host: Ho
 
     private val deadline = System.nanoTime() + attempt.deadline.toNanos()
     private val end = CompletableFuture<AttemptEnd>()
+    // Cleanup can join the callback thread, and can itself fail. Release the relay first.
+    private val disconnected = CompletableFuture<Unit>()
     private val events = ArrayBlockingQueue<Runnable>(1)
     private val wake = Runnable {}
     private val phase = AtomicReference(Phase.READY)
@@ -57,7 +60,7 @@ internal class CallerDispatch(private val attempt: Attempt, private val host: Ho
         }
         try {
             if (!events.offer(dispatch)) throw IOException("Attempt closed")
-            CompletableFuture.anyOf(reply, end).get() as? String ?: throw IOException("Attempt closed")
+            CompletableFuture.anyOf(reply, disconnected).get() as? String ?: throw IOException("Attempt closed")
         } catch (interruption: InterruptedException) {
             stop(AttemptEnd.Lost)
             Thread.currentThread().interrupt()
@@ -68,7 +71,7 @@ internal class CallerDispatch(private val attempt: Attempt, private val host: Ho
         }
     }
 
-    private fun drive(open: () -> AttemptHandle, beforeCleanup: () -> Unit) {
+    private fun drive(open: () -> AttemptHandle, disconnect: () -> Unit) {
         try {
             val result = open().use { handle ->
                 active.set(handle)
@@ -78,21 +81,19 @@ internal class CallerDispatch(private val attempt: Attempt, private val host: Ho
                         AttemptEnd.Cancelled
                     } else {
                         val answer = handle.await()
-                        if (phase.getAndSet(Phase.CLOSED) != Phase.CALLING) return@use answer
-                        // Unblock the pending relay before close() can wait on its transport.
-                        val terminal = if (answer is AttemptEnd.Returned)
+                        if (phase.getAndSet(Phase.CLOSED) == Phase.CALLING && answer is AttemptEnd.Returned)
                             AttemptEnd.Failed("Result before callback completion") else answer
-                        end.complete(terminal)
-                        terminal
                     }
                 } finally {
-                    phase.set(Phase.CLOSED)
-                    beforeCleanup()
+                    disconnect()
                     active.set(null)
                 }
             }
             end.complete(if (result is AttemptEnd.Returned && expired()) AttemptEnd.TimedOut else result)
         } catch (_: IOException) {
+            end.complete(AttemptEnd.Lost)
+        } catch (_: CancellationException) {
+            // Losing a local future does not confirm cancellation of a remote worker.
             end.complete(AttemptEnd.Lost)
         } catch (failure: Throwable) {
             end.completeExceptionally(failure)
@@ -107,24 +108,27 @@ internal class CallerDispatch(private val attempt: Attempt, private val host: Ho
         if (Thread.currentThread().isInterrupted) return AttemptEnd.Cancelled
         if (expired()) return AttemptEnd.TimedOut
         val direct = callbacks == CallbackThread.PROVIDER
+        fun disconnect() {
+            phase.set(Phase.CLOSED)
+            closePort()
+            disconnected.complete(Unit)
+        }
         end.whenComplete { _, _ ->
-            if (direct) closePort()
+            disconnect()
             events.offer(wake)
         }
         // PROVIDER decorators can capture a scoped identity synchronously in start. CALLER
         // must start off-thread because a synchronous callback needs the owner's mailbox.
         val started = if (direct) try {
             provider.start(attempt, host)
-        } catch (_: IOException) {
-            return AttemptEnd.Lost
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
             return AttemptEnd.Cancelled
-        } catch (_: RuntimeException) {
+        } catch (_: Exception) {
             return AttemptEnd.Lost
         } else null
         val driver = Thread.ofVirtual().name("sandbox-transport").inheritInheritableThreadLocals(false)
-            .start { drive({ started ?: provider.start(attempt, relay) }) { if (direct) closePort() } }
+            .start { drive({ started ?: provider.start(attempt, relay) }, ::disconnect) }
         var interrupted = false
         try {
             while (!end.isDone) {

@@ -49,7 +49,11 @@ class Sandbox @JvmOverloads constructor(
         if (program.fingerprint != contract.fingerprint) return refused("Program requires a different contract")
         if (program.source.isBlank() || !policy.fits(program.source)) return refused("Invalid program size")
         if (!policy.allows(Boundary.START)) return refused("Execution refused")
-        val scope = contract.bind.apply(input)
+        val scope = try {
+            contract.bind.apply(input)
+        } catch (_: IllegalArgumentException) {
+            return refused("Input does not match the contract")
+        }
         val projected = json.writeValueAsString(scope.input)
         if (!policy.fitsValue(projected)) return refused("Input exceeds limit")
         val source = link(program.source)
@@ -57,7 +61,8 @@ class Sandbox @JvmOverloads constructor(
         if (!policy.allows(Boundary.START)) return refused("Execution refused")
         val attempt = Attempt(source, projected, contract.deadline, contract.languageId)
         log?.proposed("Sandbox.start", "${provider.profile.name} ${program.digest} under ${contract.version}")
-        val port = CallPort(contract.operations, scope, json, policy, log, System.nanoTime() + contract.deadline.toNanos())
+        val port = CallPort(contract.operations, scope, json, policy, log, callbacks,
+            System.nanoTime() + contract.deadline.toNanos())
         val end = try {
             CallerDispatch(attempt, port).run(provider, callbacks, port::close)
         } catch (failure: java.util.concurrent.CompletionException) {
@@ -123,13 +128,15 @@ private class CallPort(
     private val json: ObjectMapper,
     private val policy: SandboxPolicy,
     private val log: FlowLog?,
+    private val callbacks: CallbackThread,
     private val deadline: Long,
 ) : HostPort {
     private val remaining = operations.associate { it.name to it.maxCalls }.toMutableMap()
     private val writes = operations.filter { it.isWrite }.map { it.name }.toSet()
     private val history = mutableListOf<Receipt>()
     private var closed = false
-    private var busy = false
+    private enum class Phase { READY, CHECKING, DISPATCHED }
+    private var phase = Phase.READY
     var invalid = false
         private set
     val receipts: List<Receipt> get() = synchronized(this) { history.toList() }
@@ -138,17 +145,22 @@ private class CallPort(
 
     @Synchronized fun close() {
         closed = true
+        // A grant check can outlive the worker. Fence it before it reaches application code.
+        if (phase == Phase.CHECKING) {
+            history[history.lastIndex] = history.last().copy(disposition = Disposition.DENIED, writeMayHaveRun = false)
+            phase = Phase.READY
+        }
     }
 
     override fun call(operation: String, argumentsJson: String): String {
         val isWrite = operation in writes
         val allowed = synchronized(this) {
             if (closed) return DENIED
-            if (invalid || busy || expired() || history.size >= policy.maxCalls) {
+            if (invalid || phase != Phase.READY || expired() || history.size >= policy.maxCalls) {
                 invalid = true
                 return DENIED
             }
-            busy = true
+            phase = Phase.CHECKING
             val available = remaining[operation] ?: 0
             val name = if (operation in remaining) operation else "unregistered"
             history.add(Receipt(name, Disposition.IN_FLIGHT, isWrite))
@@ -157,12 +169,14 @@ private class CallPort(
         }
 
         fun answer(disposition: Disposition, payload: String, dispatched: Boolean = true): String = synchronized(this) {
-            if (closed) return DENIED
-            val withheld = expired() || invalid
+            // Only a caller-thread method must finish before the outcome is observed. Freeze
+            // provider-thread evidence at disconnect, even if cleanup waits for that method.
+            if (closed && (callbacks == CallbackThread.PROVIDER || phase != Phase.DISPATCHED)) return DENIED
+            val withheld = closed || expired() || invalid
             val recorded = if (withheld && disposition == Disposition.RELEASED) Disposition.WITHHELD else disposition
             val receipt = history.last().copy(disposition = recorded, writeMayHaveRun = isWrite && dispatched)
             history[history.lastIndex] = receipt
-            busy = false
+            phase = Phase.READY
             if (recorded == Disposition.DENIED || recorded == Disposition.FAILED) closed = true
             log?.proposed("HostPort.call", "#${history.size} ${receipt.operation} $recorded")
             if (withheld) DENIED else payload
@@ -174,8 +188,11 @@ private class CallPort(
         } catch (_: JacksonException) {
             return denied()
         }
-        if (!args.isObject || !policy.allows(Boundary.CALL) || expired()) return denied()
-        if (synchronized(this) { closed || invalid }) return denied()
+        if (!args.isObject || !policy.allows(Boundary.CALL)) return denied()
+        synchronized(this) {
+            if (closed || invalid || expired()) return denied()
+            phase = Phase.DISPATCHED
+        }
         return try {
             val reply = if (isWrite) scope.write(operation, args) else scope.read(operation, args)
             when (reply) {

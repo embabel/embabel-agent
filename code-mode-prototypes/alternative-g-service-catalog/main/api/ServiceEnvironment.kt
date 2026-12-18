@@ -21,6 +21,7 @@ class ServiceCall(val operation: String, arguments: JsonNode, value: JsonNode, v
 }
 
 fun interface ServiceAssessment<I : Any, O : Any> {
+    /** The input is reconstructed from the projection bound for this attempt. */
     fun assess(input: I, result: O, calls: List<ServiceCall>): Assessment<O>
 }
 
@@ -88,6 +89,9 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
 
     private fun bind(request: I) = object : Scope<O> {
         override val input = inputShape.encode(request)
+        // A caller may reuse its mutable request while the worker is running.
+        @Suppress("UNCHECKED_CAST")
+        private val assessmentInput = assessment?.let { inputShape.decode(input) as I }
         private val calls = mutableListOf<ServiceCall>()
 
         override fun read(operation: String, args: JsonNode) = dispatch(operation, args, false)
@@ -109,11 +113,12 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
             if (!resultShape.accepts(result)) return Assessment.Rejected("Invalid result for ${resultShape.signature}")
             val candidate = try {
                 @Suppress("UNCHECKED_CAST")
-                (resultShape.decode(result) as O)
+                resultShape.decodeOrNull(result) as O?
             } catch (_: ReflectiveOperationException) {
-                return Assessment.Rejected("Result rejected by its constructor")
-            }
-            return assessment?.assess(request, candidate, java.util.List.copyOf(calls)) ?: Assessment.Supported(candidate)
+                null
+            } ?: return Assessment.Rejected("Result rejected by its constructor")
+            return assessment?.assess(checkNotNull(assessmentInput), candidate, java.util.List.copyOf(calls))
+                ?: Assessment.Supported(candidate)
         }
     }
 }

@@ -31,10 +31,15 @@ interface SandboxProvider {
     /**
      * Return promptly, before waiting for guest completion. In PROVIDER mode start runs on
      * the invoking thread. CALLER mode runs start on the transport thread. Both await off-thread.
+     * If start throws, the provider owns cleanup of any partially started worker.
      */
     fun start(attempt: Attempt, port: HostPort): AttemptHandle
 }
 
+/**
+ * Report a known worker cancellation as [AttemptEnd.Cancelled]. A transport exception, including
+ * cancellation of a local future, leaves worker completion uncertain. It cannot undo host effects.
+ */
 interface AttemptHandle : AutoCloseable {
     /** Terminal means no further host calls. Report loss when execution cannot be confirmed. */
     fun await(): AttemptEnd
