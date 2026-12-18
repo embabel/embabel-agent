@@ -24,16 +24,20 @@ import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** The live test asks for exactly one draft. Offline tests exercise the saved response. */
-internal class ScenarioProof(name: String, directory: Path?) {
+internal class ScenarioProof(name: String, directory: Path?, replayRemote: Boolean = false) {
     private val artifacts = Path.of("target", "live-g-$name")
     private val live = directory?.let { LiveAuthor(Path.of(System.getenv("G_SCENARIO_AUTHOR")), it, artifacts) }
-    private val remote = directory?.let { RemoteProvider() }
+    private val remote = if (directory != null || replayRemote) RemoteProvider() else null
     private val author = live ?: ScriptedLlmOperations().returnObject(
         Draft(Files.readString(Path.of("alternative-g-service-catalog", "flows", "$name.js")))
     )
     val provider = remote ?: RhinoProvider()
     val sandbox = ServiceSandbox(provider)
-    val log = FlowLog("G.$name/" + if (remote == null) "recorded-local" else "remote-live")
+    val log = FlowLog("G.$name/" + when {
+        live != null -> "remote-live"
+        remote != null -> "recorded-remote"
+        else -> "recorded-local"
+    })
     private val advised = CopyOnWriteArrayList<String>()
     private var attempts = 0
 
@@ -77,14 +81,29 @@ internal class ScenarioProof(name: String, directory: Path?) {
             outcome.receipts.joinToString { it.disposition.name })
     }
 
+    fun verifySingleRead(operation: String, hiddenId: String) {
+        assertEquals(listOf(operation), advised.toList())
+        if (live != null) {
+            assertEquals(1, live.requests)
+            assertFalse(hiddenId in Files.readString(artifacts.resolve("prompt.txt")))
+            val session = checkNotNull(remote).sessions.single()
+            assertTrue(session.source.contains(live.source))
+            assertEquals(advised.toList(), session.operations)
+            log.existing("Remote worker", "$operation on ${session.worker}, linked SHA-256 ${session.sha256}")
+            log.publish()
+        }
+    }
+
     fun finish(saved: Program, hiddenId: String) {
-        if (live != null && remote != null) {
+        if (live != null) {
             assertEquals(1, live.requests)
             assertEquals(live.source, saved.source)
             assertFalse(hiddenId in Files.readString(artifacts.resolve("prompt.txt")))
+        }
+        if (remote != null) {
             assertEquals(attempts, remote.sessions.map { it.worker }.distinct().size)
             assertEquals(1, remote.sessions.map { it.sha256 }.distinct().size)
-            log.existing("Author", "${live.requests} model request for $attempts fresh containers")
+            log.existing("Author", "${live?.requests ?: 0} model request(s) for $attempts fresh containers")
         }
         log.publish()
     }

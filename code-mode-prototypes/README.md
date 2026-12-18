@@ -6,6 +6,8 @@
 
 **Hardening review** · [Policy boundaries, write evidence and local/remote tests](docs/hardening.md)
 
+**Query example** · [Model-written SQL and Cypher through Spring beans](docs/query-beans.md)
+
 **Local calculation** · [Run JavaScript in an isolated guest VM or use bounded integer formulas](docs/local-execution.md)
 
 An Action can ask a model to write a small program against selected application services.
