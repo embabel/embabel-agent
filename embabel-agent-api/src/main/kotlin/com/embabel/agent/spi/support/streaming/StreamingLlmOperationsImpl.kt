@@ -49,6 +49,7 @@ import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Vendor-neutral implementation of [StreamingLlmOperations].
@@ -331,24 +332,33 @@ internal class StreamingLlmOperationsImpl(
             }
         }
 
-        return DefaultStreamingToolLoop(
-            messageStreamer = agentProcess?.let { recordingUsage(it, interaction) } ?: messageStreamer,
-            objectMapper = objectMapper,
-            injectionStrategy = injectionStrategy,
-            maxIterations = interaction.maxToolIterations ?: defaultMaxToolIterations,
-            toolDecorator = injectedToolDecorator,
-            toolCallInspectors = interaction.toolCallInspectors,
-            toolCallContext = toolCallContext,
-            toolNotFoundPolicy = interaction.toolNotFoundPolicy ?: AutoCorrectionPolicy(),
-        ).execute(messages, tools)
+        // Deferred so that each subscription gets a recording streamer that counts its own iterations
+        return Flux.defer {
+            DefaultStreamingToolLoop(
+                messageStreamer = agentProcess?.let { recordingUsage(it, interaction) } ?: messageStreamer,
+                objectMapper = objectMapper,
+                injectionStrategy = injectionStrategy,
+                maxIterations = interaction.maxToolIterations ?: defaultMaxToolIterations,
+                toolDecorator = injectedToolDecorator,
+                toolCallInspectors = interaction.toolCallInspectors,
+                toolCallContext = toolCallContext,
+                toolNotFoundPolicy = interaction.toolNotFoundPolicy ?: AutoCorrectionPolicy(),
+            ).execute(messages, tools)
+        }
     }
 
     /**
      * Records each inference's terminal usage in [agentProcess], as the synchronous path's
      * billing inspector does, so streaming counts toward process usage, cost and budgets.
+     *
+     * The event carries the assembled message of the completed inference as its reply, and the
+     * 1-based iteration of the streaming tool loop: the loop asks for exactly one inference per
+     * iteration, so the streamer counts them. One streamer serves one subscription.
      */
     private fun recordingUsage(agentProcess: AgentProcess, interaction: LlmInteraction): LlmMessageStreamer =
         object : LlmMessageStreamer {
+            private val inferences = AtomicInteger()
+
             override fun stream(
                 messages: List<Message>,
                 tools: List<Tool>,
@@ -360,8 +370,10 @@ internal class StreamingLlmOperationsImpl(
                 tools: List<Tool>,
             ): Flux<LlmInferenceStreamEvent> = Flux.defer {
                 val start = Instant.now()
+                val iteration = inferences.incrementAndGet()
                 messageStreamer.streamInference(messages, tools).doOnNext { event ->
-                    val usage = (event as? LlmInferenceStreamEvent.Complete)?.usage ?: return@doOnNext
+                    val complete = event as? LlmInferenceStreamEvent.Complete ?: return@doOnNext
+                    val usage = complete.usage ?: return@doOnNext
                     val invocation = LlmInvocation(
                         llmMetadata = llmService,
                         usage = usage,
@@ -375,6 +387,8 @@ internal class StreamingLlmOperationsImpl(
                             agentProcess = agentProcess,
                             invocation = invocation,
                             interactionId = interaction.id.value,
+                            reply = complete.message,
+                            iteration = iteration,
                         )
                     )
                 }

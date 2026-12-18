@@ -932,7 +932,7 @@ open class ToolLoopLlmOperations(
 
     /**
      * Create a per-call billing inspector that records each LLM invocation and emits an
-     * [LlmInvocationEvent].
+     * [LlmInvocationEvent] carrying the model's reply and the tool-loop iteration.
      *
      * The inspector captures `llm` and `llmRequestEvent` via closure, so each tool-loop
      * instance gets its own inspector — per-call by construction (survives CONCURRENT
@@ -960,6 +960,8 @@ open class ToolLoopLlmOperations(
                     agentProcess = llmRequestEvent.agentProcess,
                     invocation = invocation,
                     interactionId = llmRequestEvent.interaction.id.value,
+                    reply = context.response,
+                    iteration = context.iteration,
                 )
             )
         }
