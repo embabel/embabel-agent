@@ -3329,7 +3329,8 @@ When called, it returns full details about each child tool plus the usage notes 
 By default, when an UnfoldingTool is expanded, its inner tools are added alongside any sibling tools already in the tool set.
 In some cases the LLM may ignore the inner tools and instead pick a sibling tool, defeating the purpose of the unfolding.
 
-Setting `exclusive = true` removes **all** other tools when the UnfoldingTool is expanded, so the LLM sees only the inner tools until the interaction ends.
+Setting `exclusive = true` removes **all** other tools when the UnfoldingTool is expanded, so the LLM sees only the inner tools and the guide tool until the interaction ends.
+A later exclusive unfold removes the earlier facade's guide too, so calling that facade again fails as an unknown tool.
 Use this when the LLM consistently picks the wrong sibling tool instead of using the revealed inner tools.
 
 [tabs]
