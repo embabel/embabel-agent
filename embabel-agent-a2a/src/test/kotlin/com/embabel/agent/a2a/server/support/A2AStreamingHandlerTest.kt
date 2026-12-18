@@ -58,6 +58,22 @@ class A2AStreamingHandlerTest {
     }
 
     @Test
+    fun `a second stream for a running task keeps the events already recorded`() {
+        streamingHandler.createStream("stream-1", "task-1", "ctx-1")
+        val started = TaskStatusUpdateEvent.Builder()
+            .taskId("task-1")
+            .contextId("ctx-1")
+            .status(TaskStatus(TaskState.WORKING))
+            .build()
+        streamingHandler.publishTaskEvent("task-1", started)
+
+        streamingHandler.createStream("stream-2", "task-1", "ctx-1")
+
+        assertEquals(1, taskStateManager.getTaskEvents("task-1").size)
+        assertTrue(taskStateManager.isTaskActive("task-1"))
+    }
+
+    @Test
     fun `should close stream`() {
         // Given
         val emitter = streamingHandler.createStream("stream-1", "task-1", "ctx-1")
@@ -96,7 +112,7 @@ class A2AStreamingHandlerTest {
     }
 
     @Test
-    fun `should record events when sending with task ID`() {
+    fun `should record events when publishing for a task`() {
         // Given
         streamingHandler.createStream("stream-1", "task-1", "ctx-1")
         val statusUpdate = TaskStatusUpdateEvent.Builder()
@@ -106,7 +122,7 @@ class A2AStreamingHandlerTest {
             .build()
 
         // When
-        streamingHandler.sendStreamEvent("stream-1", statusUpdate, "task-1")
+        streamingHandler.publishTaskEvent("task-1", statusUpdate)
 
         // Then
         val events = taskStateManager.getTaskEvents("task-1")
