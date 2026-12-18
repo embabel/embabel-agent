@@ -1,0 +1,25 @@
+== G.service-catalog/remote-live ==
+01 [proposed               ] ServiceCatalog.discover      incidents.closed, incidents.open, renewals.due, usage.change
+02 [existing               ] PromptRunner.createObject    one draft, no service invocations during authoring
+03 [proposed               ] CodeMode.write               7d856368822c5d0810d3d7fb1fd2265dd4dca5df6a65a1d8cfcc320be4ad7db7
+04 [existing               ] Host JVM                     Mac OS X/aarch64, Java 25
+05 [existing               ] Draft SHA-256                33e1fc39c10db5b2d41253456be6255f280e2f9f73b9a77030a9db1934cc32c5
+06 [existing               ] Docker over SSH              linux/x64 Node v26.15.0, container 3ed0f923ffcf, threshold 20%
+07 [existing               ] Linked JS SHA-256            7b9e36d0fd474032175b79b4ccf14ef8ceabc1cdbc4c8d991b0b9a8cb15de862
+08 [existing               ] Callback requests            renewals.due, usage.change, incidents.open, usage.change, incidents.open, usage.change, incidents.open, usage.change
+09 [proposed               ] Host receipts                8 RELEASED in matching order
+10 [proposed               ] ServiceSandbox.run           ACCEPTED Watchlist(refs=[R1, R2])
+11 [existing               ] Spring advice                renewals.due, usage.change, incidents.open, usage.change, incidents.open, usage.change, incidents.open, usage.change
+12 [existing               ] Docker over SSH              linux/x64 Node v26.15.0, container bfeff28b6627, threshold 30%
+13 [existing               ] Linked JS SHA-256            7b9e36d0fd474032175b79b4ccf14ef8ceabc1cdbc4c8d991b0b9a8cb15de862
+14 [existing               ] Callback requests            renewals.due, usage.change, incidents.open, usage.change, usage.change, incidents.open, usage.change
+15 [proposed               ] Host receipts                7 RELEASED in matching order
+16 [proposed               ] ServiceSandbox.run           ACCEPTED Watchlist(refs=[R1])
+17 [existing               ] Spring advice                renewals.due, usage.change, incidents.open, usage.change, usage.change, incidents.open, usage.change
+18 [existing               ] Host-only change             R1 incident resolved. Reuse the original policy and program.
+19 [existing               ] Docker over SSH              linux/x64 Node v26.15.0, container ba1f45227ba0, threshold 20%
+20 [existing               ] Linked JS SHA-256            7b9e36d0fd474032175b79b4ccf14ef8ceabc1cdbc4c8d991b0b9a8cb15de862
+21 [existing               ] Callback requests            renewals.due, usage.change, incidents.open, usage.change, incidents.open, usage.change, incidents.open, usage.change
+22 [proposed               ] Host receipts                8 RELEASED in matching order
+23 [proposed               ] ServiceSandbox.run           ACCEPTED Watchlist(refs=[R2])
+24 [existing               ] Spring advice                renewals.due, usage.change, incidents.open, usage.change, incidents.open, usage.change, incidents.open, usage.change

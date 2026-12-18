@@ -1,0 +1,15 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Task: Flag upcoming renewals whose usage fell by at least the policy's minimumDropPercent and which have at least one unresolved incident. Return their references in due order.
+Input: {minimumDropPercent: integer}
+Return: {refs: string[]}
+incidents.closed(ref: string) -> integer   [up to 8 calls]
+  Customer incident history. Number of previously resolved incidents
+incidents.open(ref: string) -> integer   [up to 8 calls]
+  Customer incident history. Number of unresolved incidents
+renewals.due() -> {ref: string}[]   [up to 1 calls]
+  Upcoming contracts. Upcoming renewals, earliest first
+usage.change(ref: string) -> integer   [up to 8 calls]
+  Product consumption. Signed percentage change in usage. A decline is negative.

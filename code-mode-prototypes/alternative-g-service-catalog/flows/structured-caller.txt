@@ -1,0 +1,12 @@
+owner virtual=false
+child virtual=true scoped=renewal-41 marker=0 denied=AuthenticationCredentialsNotFoundException
+direct sameOwner=true principal=agent-alex mdc=tenant-blue tx=caller sameJdbc=true
+fork sameOwner=false principal=null mdc=null tx=null sameJdbc=false
+queued sameOwner=true principal=agent-alex mdc=tenant-blue tx=caller sameJdbc=true
+rollback marker=1->0 discounts=2->0 rollbackCallbacks=2
+owner virtual=true
+child virtual=true scoped=renewal-41 marker=0 denied=AuthenticationCredentialsNotFoundException
+direct sameOwner=true principal=agent-alex mdc=tenant-blue tx=caller sameJdbc=true
+fork sameOwner=false principal=null mdc=null tx=null sameJdbc=false
+queued sameOwner=true principal=agent-alex mdc=tenant-blue tx=caller sameJdbc=true
+rollback marker=1->0 discounts=2->0 rollbackCallbacks=2

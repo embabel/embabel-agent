@@ -1,0 +1,7 @@
+== G.effects/rhino-worker ==
+01 [existing               ] JS exception                 worker=child JVM FAILED 157ms rowsAtReturn=1 Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+02 [existing               ] Caller decision              rollbackOnlyAfterGuestFailure=false explicitRollback=false committedRows=1
+03 [existing               ] JS exception                 worker=child JVM FAILED 131ms rowsAtReturn=1 Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+04 [existing               ] Caller decision              rollbackOnlyAfterGuestFailure=false explicitRollback=true committedRows=0
+05 [existing               ] Deadline during SQL write    worker=child JVM TIMED_OUT 5525ms rowsAtReturn=1 Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+06 [existing               ] Before run returned          commit observed, interrupted=false, committedRows=1

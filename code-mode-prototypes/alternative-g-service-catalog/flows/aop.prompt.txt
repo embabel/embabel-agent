@@ -1,0 +1,11 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Task: Apply the fixed renewal discount exactly once for the supplied customer. Return the integer returned by the write. Do not make any other service calls.
+Input: {customerId: string}
+Return: integer
+securedPricing.amountCents() -> integer   [up to 8 calls]
+  SecuredPricing. Fixed renewal discount in cents
+WRITE securedPricing.applyDiscount(customerId: string) -> integer   [up to 1 calls]
+  SecuredPricing. Apply the fixed discount once to this customer and return the amount in cents

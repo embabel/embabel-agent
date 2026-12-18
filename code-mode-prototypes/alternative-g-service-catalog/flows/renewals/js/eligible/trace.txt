@@ -1,0 +1,11 @@
+Task: Identify customers eligible for a renewal discount
+Language: service-js/1
+Author requests: 1
+Worker: 40208b753d8b linux/x64 Node v26.15.0
+Draft SHA-256: 0eebc01b292f35650643d3dde24c0c4f18be4a8cd8a1ce206ba7f0e7556f8793
+Linked SHA-256: 7214f1403d46386b6313f20691a8a131dbd88b295aed2d854896b9c3f419e650
+Callbacks: customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible
+Spring advice: customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible
+Worker diagnostic: none
+Returned: RenewalReport(customerIds=[C41, C73])
+Expected: [C41, C73]

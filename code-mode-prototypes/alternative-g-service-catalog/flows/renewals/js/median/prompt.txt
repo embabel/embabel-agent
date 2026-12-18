@@ -1,0 +1,13 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Task: Return renewing customers whose completed order count is strictly below the median of all renewing customers' counts. Preserve report order. Ignore discount eligibility.
+Input: {}
+Return: {customerIds: string[]}
+customerService.renewing() -> string[]   [up to 1 calls]
+  CustomerService. All customer IDs up for renewal, in report order
+orderService.completed(customerId: string) -> integer   [up to 8 calls]
+  OrderService. Number of completed orders for this customer
+pricingService.eligible(completedOrders: integer) -> boolean   [up to 8 calls]
+  PricingService. Whether this completed order count qualifies for a renewal discount

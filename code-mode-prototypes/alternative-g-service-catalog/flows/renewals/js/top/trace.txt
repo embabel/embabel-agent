@@ -1,0 +1,11 @@
+Task: Of the customers who qualify for a renewal discount, return only the one with the most completed orders. Break ties in report order.
+Language: service-js/1
+Author requests: 1
+Worker: 38be78e8a2d2 linux/x64 Node v26.15.0
+Draft SHA-256: 6e2c2dcf6133c03dfc7183e3c484366650987f372a525bf3662398ba0a64a29a
+Linked SHA-256: 96a57001769cded56c9aa51af00248143052d3b838f9260255d75b91558d67ae
+Callbacks: customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, orderService.completed, pricingService.eligible
+Spring advice: customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, orderService.completed, pricingService.eligible
+Worker diagnostic: none
+Returned: RenewalReport(customerIds=[C73])
+Expected: [C73]

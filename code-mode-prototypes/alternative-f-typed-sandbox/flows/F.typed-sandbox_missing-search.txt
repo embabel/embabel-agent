@@ -1,0 +1,5 @@
+== F.typed-sandbox/missing-search ==
+01 [proposed               ] Sandbox.start                rhino-worker 7695b8a2ccbbccbba4a8a87a93a17756bd939c5ef84901f7abbecaf83a1729d0 under quiet-places/1
+02 [proposed               ] HostPort.call                #1 places.search RELEASED
+03 [proposed               ] HostPort.call                #2 places.search RELEASED
+04 [proposed               ] Sandbox.finish               PARTIAL, 2 calls, [missing search: tea]

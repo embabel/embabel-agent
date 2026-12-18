@@ -1,0 +1,15 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Task: Reserve stock for this order, then book its shipment using the reservation. Return the carrier's exact decision, including a decline. Never retry a call.
+Input: {orderId: string}
+Return: {orderId: string, holdId: string, status: string, bookingId: string}
+WRITE carrierService.book(orderId: string, holdId: string) -> {orderId: string, holdId: string, status: string, bookingId: string}   [up to 1 calls]
+  CarrierService. Book against the order's stock hold. Return BOOKED or DECLINED with an empty bookingId on decline
+carrierService.serviceLevel() -> string   [up to 8 calls]
+  CarrierService. The carrier's shipping service level
+WRITE stockService.hold(orderId: string) -> string   [up to 1 calls]
+  StockService. Reserve stock for the order and return its hold ID
+stockService.isHeld(orderId: string) -> boolean   [up to 8 calls]
+  StockService. Whether stock is currently held for this order

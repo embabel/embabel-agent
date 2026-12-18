@@ -1,0 +1,8 @@
+== G.withServices/remote-live ==
+01 [existing               ] PromptRunner.createObject    1 request, 3 available methods, no customer rows
+02 [existing               ] Draft SHA-256                27868f9c9106ab423213900ed81f730a6ee69a90cb048a486b154712f554a31a
+03 [existing               ] Docker over SSH              linux/x64 Node v26.15.0, container 30c655d6bc06
+04 [existing               ] Linked JS SHA-256            a66f228d3c0682e7a3f825c12dbe314863999400b71e2110f058ce980240a2f9
+05 [existing               ] Callback requests            customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible
+06 [existing               ] Spring advice                customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible
+07 [proposed               ] createObject                 RenewalReport(customerIds=[C41, C73])

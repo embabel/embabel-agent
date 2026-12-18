@@ -1,0 +1,11 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Task: Check the step-free entrance once for each venue within maxMinutes inclusive, and only those venues. List confirmed venue IDs in stepFree and unknown IDs in unverified, both nearest first. Omit inaccessible venues.
+Input: {maxMinutes: integer}
+Return: {stepFree: string[], unverified: string[]}
+accessService.stepFree(id: string) -> string   [up to 8 calls]
+  AccessService. Step-free entrance for this venue. YES means confirmed, NO means inaccessible, UNKNOWN means unverified
+venueService.nearby() -> {id: string, minutes: integer}[]   [up to 1 calls]
+  VenueService. Nearby venues with walking time in minutes, in no particular order

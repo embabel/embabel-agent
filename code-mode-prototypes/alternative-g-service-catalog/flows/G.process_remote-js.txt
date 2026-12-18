@@ -1,0 +1,3 @@
+== G.process/remote-js ==
+01 [existing               ] PROVIDER                     worker=ae2130fac23a scripted draft, direct then two callbacks, sameThread=[true, false, false] sameProcess=[true, false, false]
+02 [existing               ] CALLER                       worker=52881940e506 scripted draft, direct then two callbacks, sameThread=[true, true, true] sameProcess=[true, true, true]

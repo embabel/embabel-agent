@@ -1,0 +1,9 @@
+Write the source of one synchronous JavaScript function main(input, host).
+Use ES5 syntax, var, arrays, loops and plain objects. No imports, promises, async or Markdown.
+Task: Search each requested interest once. If any places lack ambience, label them in one call. Keep only quiet places, nearest first, up to the requested maximum.
+Input: {interests: string[], maxPlaces: number}. The host binds the city.
+Return: {refs: string[]} with unique quiet place refs in order. Return no other fields.
+Use host.call(name, args) synchronously. Each reply is {kind:'ok',value:...} or {kind:'withheld'|'denied'|'failed'}.
+The signatures describe value for kind 'ok'. Do not invent missing evidence.
+host.call('places.search', args) up to 3 times. args {category: one string from input.interests}. Value is an array of {ref:string, metres:number, ambience:'quiet'|'busy'|null}.
+host.call('model.classifyAmbience', args) up to 1 times. args {refs: string[]} with 1-4 unlabeled refs from search. Value is an object mapping each ref to 'quiet', 'busy' or 'unknown'. Skip when no labels needed.

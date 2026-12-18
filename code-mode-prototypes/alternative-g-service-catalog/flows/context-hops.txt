@@ -1,0 +1,9 @@
+caller virtual=true sameThread=true sameJdbc=true rows=1 user=agent-alex mdc=tenant-blue
+fresh-virtual virtual=true sameThread=false sameJdbc=false rows=0 user=null mdc=null
+runBlocking-resumed virtual=true sameThread=true sameJdbc=true rows=1 user=agent-alex mdc=tenant-blue
+Dispatchers.Default virtual=false sameThread=false sameJdbc=false rows=0 user=null mdc=null
+runBlocking-returned virtual=true sameThread=true sameJdbc=true rows=1 user=agent-alex mdc=tenant-blue
+reactor-publishOn virtual=false sameThread=false sameJdbc=false rows=0 user=null mdc=null
+subscriber user=agent-alex tenant=tenant-blue
+caller-returned virtual=true sameThread=true sameJdbc=true rows=1 user=agent-alex mdc=tenant-blue
+after-rollback rows=0

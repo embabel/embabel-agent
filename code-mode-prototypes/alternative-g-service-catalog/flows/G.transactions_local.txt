@@ -1,0 +1,14 @@
+== G.transactions/local ==
+01 [existing               ] Author                       scripted, transaction begins=0, source SHA-256 78c5df4b573e6b4dc5b520d043cfc9bc255caf831cb1501d57f94d52d2ee6fa6
+02 [existing               ] SUCCESS                      worker=child JVM atomic=true ACCEPTED receipts=[RELEASED, RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[1, 1]
+03 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> ledger-insert -> assessment -> commit
+04 [existing               ] SECOND_FAILS                 worker=child JVM atomic=true FAILED receipts=[RELEASED, FAILED] committedBefore=[0, 0] duringFirst=[0, 0] after=[0, 0]
+05 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> ledger-insert -> rollback
+06 [existing               ] CONTROL_SECOND_FAILS         worker=child JVM atomic=false FAILED receipts=[RELEASED, FAILED] committedBefore=[0, 0] duringFirst=[0, 0] after=[1, 0]
+07 [existing               ] Host                         aspect-in -> begin -> body -> insert -> commit -> aspect-out -> begin -> ledger-insert
+08 [existing               ] REJECT_RESULT                worker=child JVM atomic=true REJECTED receipts=[RELEASED, RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[0, 0]
+09 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> ledger-insert -> assessment -> rollback
+10 [existing               ] PARTIAL_RESULT               worker=child JVM atomic=true REJECTED receipts=[RELEASED, RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[0, 0]
+11 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> ledger-insert -> assessment -> rollback
+12 [existing               ] DEADLINE                     worker=child JVM atomic=true TIMED_OUT receipts=[RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[0, 0]
+13 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> rollback

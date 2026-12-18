@@ -1,0 +1,11 @@
+== G.write/remote-retry ==
+01 [existing               ] PromptRunner.createObject    one draft, source SHA-256 c2f960520e3022d7eee6c3cd70f2604243b6e371386f7ffb55da0d75b00edfce
+02 [existing               ] First worker                 768fb37c80f3 linux/x64 Node v26.15.0, linked SHA-256 85eb385e1958ffbf37f9e16632ea854af480b41fe537fe8337147d79f2b72495
+03 [existing               ] Spring proxy returned        DiscountReceipt(customerId=C41, amountCents=1000, balanceCents=9000, receiptId=23f5f86f-3f0a-41fa-83e4-81dc9e634c4d)
+04 [existing               ] Remote process               exit 86 before the write reply, EOF
+05 [proposed               ] First attempt                INDETERMINATE, no report, Receipt(operation=pricingService.applyDiscount, disposition=RELEASED, isWrite=true)
+06 [existing               ] Reopened store               C41=9000, C73=10000 cents
+07 [existing               ] Retry worker                 4a79d6862173 linux/x64 Node v26.15.0, linked SHA-256 85eb385e1958ffbf37f9e16632ea854af480b41fe537fe8337147d79f2b72495
+08 [existing               ] Retry proxy replies          DiscountReceipt(customerId=C41, amountCents=1000, balanceCents=9000, receiptId=23f5f86f-3f0a-41fa-83e4-81dc9e634c4d), DiscountReceipt(customerId=C73, amountCents=1000, balanceCents=9000, receiptId=8f818706-2db9-4013-a6bc-998e87b81c0d)
+09 [proposed               ] Retry attempt                ACCEPTED, same program 406b26caae676899483d97cc22e22f37677445d8ffa0cf6dd2943cbb40139cbf, 1 model request total
+10 [existing               ] Final balances               C41=9000 cents, C25=10000 cents, C73=9000 cents

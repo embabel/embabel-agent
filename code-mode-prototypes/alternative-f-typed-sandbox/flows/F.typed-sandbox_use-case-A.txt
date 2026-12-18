@@ -1,0 +1,8 @@
+== F.typed-sandbox/use-case-A ==
+01 [existing               ] PromptRunner.createObject    request Draft with task and contract only
+02 [proposed               ] Sandbox.start                rhino-worker da77f7fa2932be4a0e94b239804e34ed1b2a9c7265c5e84d607c78c83aaec6b6 under quiet-places/1
+03 [proposed               ] HostPort.call                #1 places.search RELEASED
+04 [proposed               ] HostPort.call                #2 places.search RELEASED
+05 [proposed               ] HostPort.call                #3 places.search RELEASED
+06 [proposed               ] HostPort.call                #4 model.classifyAmbience RELEASED
+07 [proposed               ] Sandbox.finish               PARTIAL, 4 calls, [3 of 5 places supported]

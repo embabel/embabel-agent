@@ -1,0 +1,24 @@
+== G.transactions/remote-live ==
+01 [existing               ] Author                       1 model request, transaction begins=0, source SHA-256 f8eb20e1ff6d25d05bac50f2f79b3b1118620c0ee9397576df2a70d7ecc4e89e
+02 [existing               ] SUCCESS                      worker=60e679c03b87 atomic=true ACCEPTED receipts=[RELEASED, RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[1, 1]
+03 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> ledger-insert -> assessment -> commit
+04 [existing               ] SECOND_FAILS                 worker=5e8c707587dd atomic=true FAILED receipts=[RELEASED, FAILED] committedBefore=[0, 0] duringFirst=[0, 0] after=[0, 0]
+05 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> ledger-insert -> rollback
+06 [existing               ] CONTROL_SECOND_FAILS         worker=debd7f640bc8 atomic=false FAILED receipts=[RELEASED, FAILED] committedBefore=[0, 0] duringFirst=[0, 0] after=[1, 0]
+07 [existing               ] Host                         aspect-in -> begin -> body -> insert -> commit -> aspect-out -> begin -> ledger-insert
+08 [existing               ] KILL_AFTER_FIRST             worker=ad2c3ccf6e83 atomic=true INDETERMINATE receipts=[RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[0, 0]
+09 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> rollback
+10 [existing               ] Docker                       SIGKILL after securedPricing.applyDiscount before reply, EOF and exit 137
+11 [existing               ] CONTROL_KILL_AFTER_FIRST     worker=bc5001ccad48 atomic=false INDETERMINATE receipts=[RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[1, 0]
+12 [existing               ] Host                         aspect-in -> begin -> body -> insert -> commit -> aspect-out
+13 [existing               ] Docker                       SIGKILL after securedPricing.applyDiscount before reply, EOF and exit 137
+14 [existing               ] KILL_AFTER_SECOND            worker=62f4678302e2 atomic=true INDETERMINATE receipts=[RELEASED, RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[0, 0]
+15 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> ledger-insert -> rollback
+16 [existing               ] Docker                       SIGKILL after renewalLedger.post before reply, EOF and exit 137
+17 [existing               ] REJECT_RESULT                worker=f3d2b349ea56 atomic=true REJECTED receipts=[RELEASED, RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[0, 0]
+18 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> ledger-insert -> assessment -> rollback
+19 [existing               ] PARTIAL_RESULT               worker=1901703d8c6a atomic=true REJECTED receipts=[RELEASED, RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[0, 0]
+20 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> ledger-insert -> assessment -> rollback
+21 [existing               ] DEADLINE                     worker=8612a2481996 atomic=true TIMED_OUT receipts=[RELEASED] committedBefore=[0, 0] duringFirst=[0, 0] after=[0, 0]
+22 [existing               ] Host                         begin -> aspect-in -> body -> insert -> aspect-out -> rollback
+23 [existing               ] Remote                       9 distinct workers, one linked SHA-256 393fcc9a0806f3118a04eb25a4841214908363f98c4fcf1d9a8448efa0a3a2f4

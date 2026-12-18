@@ -1,0 +1,11 @@
+Task: Return renewing customers whose completed order count is strictly below the median of all renewing customers' counts. Preserve report order. Ignore discount eligibility.
+Language: service-js/1
+Author requests: 1
+Worker: 2dd495f128c3 linux/x64 Node v26.15.0
+Draft SHA-256: e711c011900f620ff30e746297e010fd9dd801c83679d6c3f25179d4c18326eb
+Linked SHA-256: 748be5dcd58e912c29e510eff65dee9fa14842fed3dddf666288d4250f2f7fbd
+Callbacks: customerService.renewing, orderService.completed, orderService.completed, orderService.completed
+Spring advice: customerService.renewing, orderService.completed, orderService.completed, orderService.completed
+Worker diagnostic: none
+Returned: RenewalReport(customerIds=[C25])
+Expected: [C25]

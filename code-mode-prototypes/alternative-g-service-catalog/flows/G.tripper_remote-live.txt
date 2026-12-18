@@ -1,0 +1,15 @@
+== G.tripper/remote-live ==
+01 [proposed               ] Program                      source SHA-256 f8e2de77a726a461a12540eb178150beffe23c799916efebf3ecb0e0774d0123, digest fa561fe97419465cd35a087a30ae6b81a2d42764cfcf517bc35f1dd9984874bf
+02 [existing               ] Remote worker                d3afc2eff4a7 linux/x64 Node v26.15.0, linked SHA-256 d5022d9cdd0fce6076e4ce79e374a92e22711ff99851eadb2759699377cd1ba9
+03 [existing               ] Spring proxy calls           venueService.nearby, accessService.stepFree, accessService.stepFree, accessService.stepFree, accessService.stepFree
+04 [proposed               ] 12 min, unknown entrance     PARTIAL value=VisitPlan(stepFree=[V23, V52], unverified=[V31]) gaps=[Unverified entrance at V31] RELEASED, RELEASED, RELEASED, RELEASED, RELEASED
+05 [existing               ] Remote worker                ad352f343ee3 linux/x64 Node v26.15.0, linked SHA-256 d5022d9cdd0fce6076e4ce79e374a92e22711ff99851eadb2759699377cd1ba9
+06 [existing               ] Spring proxy calls           venueService.nearby, accessService.stepFree, accessService.stepFree, accessService.stepFree, accessService.stepFree
+07 [proposed               ] 12 min, now verified         ACCEPTED value=VisitPlan(stepFree=[V23, V31, V52], unverified=[]) gaps=[] RELEASED, RELEASED, RELEASED, RELEASED, RELEASED
+08 [existing               ] Remote worker                f34fff0d4d9b linux/x64 Node v26.15.0, linked SHA-256 d5022d9cdd0fce6076e4ce79e374a92e22711ff99851eadb2759699377cd1ba9
+09 [existing               ] Spring proxy calls           venueService.nearby
+10 [proposed               ] 2 min, none in range         ACCEPTED value=VisitPlan(stepFree=[], unverified=[]) gaps=[] RELEASED
+11 [existing               ] Remote worker                74379c0ca815 linux/x64 Node v26.15.0, linked SHA-256 d5022d9cdd0fce6076e4ce79e374a92e22711ff99851eadb2759699377cd1ba9
+12 [existing               ] Spring proxy calls           venueService.nearby, accessService.stepFree, accessService.stepFree, accessService.stepFree
+13 [proposed               ] 12 min, lookup threw         FAILED value=null gaps=[Remote JavaScript failed] RELEASED, RELEASED, RELEASED, FAILED
+14 [existing               ] Author                       1 model request for 4 fresh containers

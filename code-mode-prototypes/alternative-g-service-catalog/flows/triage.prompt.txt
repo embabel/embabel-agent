@@ -1,0 +1,17 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Task: Read the current case, look up its account tier and incident status, and return both with the complete unmodified lists of visible actions and agents.
+Input: {}
+Return: {tier: string, status: string, actions: {name: string, description: string, inputs: string[], outputs: string[], preconditions: string[]}[], agents: {name: string, description: string}[]}
+actions.list() -> {name: string, description: string, inputs: string[], outputs: string[], preconditions: string[]}[]   [up to 1 calls]
+  Public Action metadata, without execution authority. List approved actions with input and output types and declared preconditions
+agents.list() -> {name: string, description: string}[]   [up to 1 calls]
+  Other agents available for a proposed handoff. List approved agent names and descriptions without starting another process
+blackboard.caseFile() -> {customerId: string, product: string}   [up to 1 calls]
+  Blackboard. Read the customerId and product for this investigation
+services.accountTier(customerId: string) -> string   [up to 1 calls]
+  Services. Look up the account tier for the case file's customerId
+tools.incident(product: string) -> string   [up to 1 calls]
+  Tools. Check the incident status for the case file's product

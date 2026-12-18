@@ -1,0 +1,16 @@
+== G.fulfillment/remote-live ==
+01 [proposed               ] Program                      source SHA-256 513487492e0533cfd7f7b1e1f77a6c789bc8d184bc297e4fa0f991a185d6eb47, digest 1c62f666dc38c557f04582d8da05197950abedcb007acafc60e1823be4f70941
+02 [existing               ] Remote worker                c44aeee6ffb8 linux/x64 Node v26.15.0, linked SHA-256 495b08670d4786468bf12a63583464bc70afbdd3e2ecde7c996abb2eabc381cc
+03 [existing               ] Spring proxy calls           stockService.hold, carrierService.book
+04 [proposed               ] ORD-501 BOOK                 ACCEPTED value=ShipmentResult(orderId=ORD-501, holdId=da59adc5-1d6c-451e-8575-35b387bc3bbc, status=BOOKED, bookingId=27c27de9-7a1c-4b11-8adc-2363284a02e5) gaps=[] RELEASED, RELEASED
+05 [existing               ] Host reconciliation          ShipmentResult(orderId=ORD-501, holdId=da59adc5-1d6c-451e-8575-35b387bc3bbc, status=BOOKED, bookingId=27c27de9-7a1c-4b11-8adc-2363284a02e5) -> CONFIRMED, stock held=true
+06 [existing               ] Remote worker                ae6075270342 linux/x64 Node v26.15.0, linked SHA-256 495b08670d4786468bf12a63583464bc70afbdd3e2ecde7c996abb2eabc381cc
+07 [existing               ] Spring proxy calls           stockService.hold, carrierService.book
+08 [proposed               ] ORD-502 DECLINE              ACCEPTED value=ShipmentResult(orderId=ORD-502, holdId=8169d426-87b0-4432-9a1a-479d5bf088ab, status=DECLINED, bookingId=) gaps=[] RELEASED, RELEASED
+09 [existing               ] Host reconciliation          ShipmentResult(orderId=ORD-502, holdId=8169d426-87b0-4432-9a1a-479d5bf088ab, status=DECLINED, bookingId=) -> RELEASED, stock held=false
+10 [existing               ] Remote worker                a595e17853bd linux/x64 Node v26.15.0, linked SHA-256 495b08670d4786468bf12a63583464bc70afbdd3e2ecde7c996abb2eabc381cc
+11 [existing               ] Spring proxy calls           stockService.hold, carrierService.book
+12 [proposed               ] ORD-503 LOSE_REPLY           FAILED value=null gaps=[Remote JavaScript failed] RELEASED, FAILED
+13 [existing               ] Lookup unavailable           UNKNOWN, stock still held. No release or retry.
+14 [existing               ] Host reconciliation          ShipmentResult(orderId=ORD-503, holdId=01525785-b717-4dd9-bc33-40275664b0c8, status=BOOKED, bookingId=b7a1950d-fe8c-4530-a3dc-283d5b2d0a9b) -> CONFIRMED, stock held=true
+15 [existing               ] Author                       1 model request for 3 fresh containers

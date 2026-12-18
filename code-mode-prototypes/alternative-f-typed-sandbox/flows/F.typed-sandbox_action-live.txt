@@ -1,0 +1,15 @@
+== F.typed-sandbox/action-live ==
+01 [existing               ] AgentProcess.run             execute the research Action with the isolated platform
+02 [existing               ] PromptRunner.createObject    request Draft with task and contract only
+03 [proposed               ] Sandbox.start                rhino-worker 42012188ec1f390232980d7e0d8f9062f8168e206dc4040add0f5ca59b9f0c87 under quiet-places/1
+04 [proposed               ] HostPort.call                #1 places.search RELEASED
+05 [proposed               ] HostPort.call                #2 places.search RELEASED
+06 [proposed               ] HostPort.call                #3 places.search RELEASED
+07 [proposed               ] HostPort.call                #4 model.classifyAmbience RELEASED
+08 [proposed               ] Sandbox.finish               PARTIAL, 4 calls, [3 of 5 places supported]
+09 [existing               ] AgentProcess.resultOfType    ResearchAssessment returned, no PlaceShortlist on the blackboard
+10 [proposed               ] RecordingProvider.checkReplay 4 exact requests, all replies consumed, identical output, no live reads
+11 [proposed               ] Sandbox.start                rhino-worker 42012188ec1f390232980d7e0d8f9062f8168e206dc4040add0f5ca59b9f0c87 under quiet-places/1
+12 [proposed               ] HostPort.call                #1 places.search RELEASED
+13 [proposed               ] HostPort.call                #2 places.search RELEASED
+14 [proposed               ] Sandbox.finish               ACCEPTED, 2 calls, []

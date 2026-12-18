@@ -1,0 +1,16 @@
+== G.fluent/remote-live ==
+01 [existing               ] Author                       one draft SHA-256 30386483c4189c08014d5bf0837cc0272729dba22449a7c1f5c842f40f3499bc, active=false JDBC=false
+02 [existing               ] Worker                       238955e1d4b4 linux/x64 Node v26.15.0 [securedPricing.applyDiscount, renewalLedger.post], linked SHA-256 0fe85707ebac6b075659ffe1d52bb21ab4e36f62b8b1f4059e7053cb4980e83c
+03 [existing               ] outer                        thread=3 tx=caller sameJdbc=true
+04 [existing               ] action                       thread=3 tx=caller sameJdbc=true
+05 [existing               ] draft                        thread=3 tx=null sameJdbc=false
+06 [existing               ] aspect-in                    thread=3 tx=caller sameJdbc=true
+07 [existing               ] body                         thread=3 tx=caller sameJdbc=true
+08 [existing               ] insert                       thread=3 tx=caller sameJdbc=true
+09 [existing               ] aspect-out                   thread=3 tx=caller sameJdbc=true
+10 [existing               ] ledger-insert                thread=3 tx=caller sameJdbc=true
+11 [existing               ] assess                       thread=3 tx=caller sameJdbc=true
+12 [existing               ] return                       thread=3 tx=caller sameJdbc=true
+13 [existing               ] resumed                      thread=3 tx=caller sameJdbc=true
+14 [existing               ] rollback                     thread=3 tx=caller sameJdbc=true
+15 [existing               ] After completion             discount, ledger, marker rows=[0, 0, 0]

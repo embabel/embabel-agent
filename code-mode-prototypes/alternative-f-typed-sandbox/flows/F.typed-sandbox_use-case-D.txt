@@ -1,0 +1,10 @@
+== F.typed-sandbox/use-case-D ==
+01 [proposed               ] Sandbox.admit                REFUSED: Provider lacks [NO_NETWORK]
+02 [existing               ] PromptRunner.createObject    request Draft with task and contract only
+03 [proposed               ] Sandbox.start                rhino-worker 5c3632f570e18be0fd7e18b6333f3eca113f772d655cb7b8952f22943adf75a2 under score/1
+04 [proposed               ] Sandbox.finish               ACCEPTED, 0 calls, []
+05 [proposed               ] Sandbox.start                rhino-worker 5c3632f570e18be0fd7e18b6333f3eca113f772d655cb7b8952f22943adf75a2 under score/1
+06 [proposed               ] Sandbox.finish               ACCEPTED, 0 calls, []
+07 [existing               ] PromptRunner.createObject    request Draft with task and contract only
+08 [proposed               ] Sandbox.start                rhino-worker 4de48ed3fe4f32ef77bd14f0408eb63c26125a5948367c4421584430d200ae0f under score/1
+09 [proposed               ] Sandbox.finish               ACCEPTED, 0 calls, []

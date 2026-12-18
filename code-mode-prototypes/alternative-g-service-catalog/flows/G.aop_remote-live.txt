@@ -1,0 +1,98 @@
+== G.aop/remote-live ==
+01 [existing               ] Spring proxy                 com.embabel.agent.codemode.prototype.g.aop.SecuredPricing$$SpringCGLIB$$0 #150385835
+02 [existing               ] Caller                       agent-alex has renewal:apply, agent-sam has renewal:view. Both start with MDC testTenant=tenant-blue.
+03 [proposed               ] Program                      source SHA-256 c14f3459820734b8d7f50eefcdd954196775470ab6392034e1ea9f075937e856, digest ae5b23421fbf8275c8659e9f3d0a6d6b8e00359905b46138861a4cbc4daaf691
+04 [existing               ] DIRECT AUTHORIZED_CALLER     thread=main#3 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=com.embabel.agent.codemode.prototype.g.aop.SecuredPricing.applyDiscount error=null cents=[1000]
+05 [existing               ] Reference equality           virtual=false thread=true security=true token=true joinedJdbc=false
+06 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> commit -> aspect-out
+07 [existing               ] DIRECT WRONG_AUTHORITY       thread=main#3 proxy=#150385835 principal=agent-sam tenant=tenant-blue tx=null error=AuthorizationDeniedException cents=[]
+08 [existing               ] Reference equality           virtual=false thread=true security=true token=true joinedJdbc=false
+09 [existing               ] Observed order               caller -> aspect-in -> aspect-error
+10 [existing               ] DIRECT FAIL_AFTER_INSERT     thread=main#3 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=com.embabel.agent.codemode.prototype.g.aop.SecuredPricing.applyDiscount error=IllegalStateException cents=[]
+11 [existing               ] Reference equality           virtual=false thread=true security=true token=true joinedJdbc=false
+12 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> rollback -> aspect-error
+13 [existing               ] Caller transaction           DIRECT marker=1 -> 0 rollbackOnlyAfterCall=false unexpectedRollback=false
+14 [existing               ] DIRECT OUTER_ROLLBACK        thread=main#3 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=caller error=null cents=[]
+15 [existing               ] Reference equality           virtual=false thread=true security=true token=true joinedJdbc=true
+16 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> aspect-out -> rollback
+17 [existing               ] Caller transaction           DIRECT marker=1 -> 0 rollbackOnlyAfterCall=true unexpectedRollback=true
+18 [existing               ] DIRECT OUTER_FAILURE         thread=main#3 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=caller error=IllegalStateException cents=[]
+19 [existing               ] Reference equality           virtual=false thread=true security=true token=true joinedJdbc=true
+20 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> aspect-error -> rollback
+21 [proposed               ] Callback                     ec77ba45858e FAILED Receipt(operation=securedPricing.applyDiscount, disposition=FAILED, isWrite=true)
+22 [existing               ] DEFAULT AUTHORIZED_CALLER    thread=remote-host-port#72 proxy=#150385835 principal=null tenant=null tx=null error=AuthenticationCredentialsNotFoundException cents=[]
+23 [existing               ] Reference equality           virtual=false thread=false security=false token=false joinedJdbc=false
+24 [existing               ] Observed order               caller -> aspect-in -> aspect-error
+25 [proposed               ] Callback                     dce66a3134e9 ACCEPTED Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+26 [existing               ] IDENTITY AUTHORIZED_CALLER   thread=remote-host-port#73 proxy=#150385835 principal=agent-alex tenant=null tx=com.embabel.agent.codemode.prototype.g.aop.SecuredPricing.applyDiscount error=null cents=[1000]
+27 [existing               ] Reference equality           virtual=false thread=false security=false token=false joinedJdbc=false
+28 [existing               ] Observed order               caller -> before-scope -> aspect-in -> body -> insert -> commit -> aspect-out -> after-scope
+29 [existing               ] Identity scope               principal before=null, after=null on remote-host-port#73
+30 [proposed               ] Callback                     ddf19a9c327b FAILED Receipt(operation=securedPricing.applyDiscount, disposition=FAILED, isWrite=true)
+31 [existing               ] IDENTITY WRONG_AUTHORITY     thread=remote-host-port#74 proxy=#150385835 principal=agent-sam tenant=null tx=null error=AuthorizationDeniedException cents=[]
+32 [existing               ] Reference equality           virtual=false thread=false security=false token=false joinedJdbc=false
+33 [existing               ] Observed order               caller -> before-scope -> aspect-in -> aspect-error -> after-scope
+34 [existing               ] Identity scope               principal before=null, after=null on remote-host-port#74
+35 [proposed               ] Callback                     a200d53ce4a4 FAILED Receipt(operation=securedPricing.applyDiscount, disposition=FAILED, isWrite=true)
+36 [existing               ] IDENTITY FAIL_AFTER_INSERT   thread=remote-host-port#75 proxy=#150385835 principal=agent-alex tenant=null tx=com.embabel.agent.codemode.prototype.g.aop.SecuredPricing.applyDiscount error=IllegalStateException cents=[]
+37 [existing               ] Reference equality           virtual=false thread=false security=false token=false joinedJdbc=false
+38 [existing               ] Observed order               caller -> before-scope -> aspect-in -> body -> insert -> rollback -> aspect-error -> after-scope
+39 [existing               ] Identity scope               principal before=null, after=null on remote-host-port#75
+40 [proposed               ] Callback                     d87b0ef79312 ACCEPTED Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+41 [existing               ] Caller transaction           IDENTITY marker=1 -> 0 rollbackOnlyAfterCall=false unexpectedRollback=false
+42 [existing               ] IDENTITY OUTER_ROLLBACK      thread=remote-host-port#76 proxy=#150385835 principal=agent-alex tenant=null tx=com.embabel.agent.codemode.prototype.g.aop.SecuredPricing.applyDiscount error=null cents=[1000]
+43 [existing               ] Reference equality           virtual=false thread=false security=false token=false joinedJdbc=false
+44 [existing               ] Observed order               caller -> before-scope -> aspect-in -> body -> insert -> commit -> aspect-out -> after-scope
+45 [existing               ] Identity scope               principal before=null, after=null on remote-host-port#76
+46 [proposed               ] Callback                     57c7f912be6d FAILED Receipt(operation=securedPricing.applyDiscount, disposition=FAILED, isWrite=true)
+47 [existing               ] Caller transaction           IDENTITY marker=1 -> 1 rollbackOnlyAfterCall=false unexpectedRollback=false
+48 [existing               ] IDENTITY OUTER_FAILURE       thread=remote-host-port#77 proxy=#150385835 principal=agent-alex tenant=null tx=com.embabel.agent.codemode.prototype.g.aop.SecuredPricing.applyDiscount error=IllegalStateException cents=[]
+49 [existing               ] Reference equality           virtual=false thread=false security=false token=false joinedJdbc=false
+50 [existing               ] Observed order               caller -> before-scope -> aspect-in -> body -> insert -> rollback -> aspect-error -> after-scope
+51 [existing               ] Identity scope               principal before=null, after=null on remote-host-port#77
+52 [proposed               ] Callback                     ac463c7130e5 ACCEPTED Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+53 [existing               ] CALLER AUTHORIZED_CALLER     thread=main#3 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=com.embabel.agent.codemode.prototype.g.aop.SecuredPricing.applyDiscount error=null cents=[1000]
+54 [existing               ] Reference equality           virtual=false thread=true security=true token=true joinedJdbc=false
+55 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> commit -> aspect-out
+56 [proposed               ] Callback                     485eb04fcccc FAILED Receipt(operation=securedPricing.applyDiscount, disposition=FAILED, isWrite=true)
+57 [existing               ] CALLER WRONG_AUTHORITY       thread=main#3 proxy=#150385835 principal=agent-sam tenant=tenant-blue tx=null error=AuthorizationDeniedException cents=[]
+58 [existing               ] Reference equality           virtual=false thread=true security=true token=true joinedJdbc=false
+59 [existing               ] Observed order               caller -> aspect-in -> aspect-error
+60 [proposed               ] Callback                     46e15acb33ff FAILED Receipt(operation=securedPricing.applyDiscount, disposition=FAILED, isWrite=true)
+61 [existing               ] CALLER FAIL_AFTER_INSERT     thread=main#3 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=com.embabel.agent.codemode.prototype.g.aop.SecuredPricing.applyDiscount error=IllegalStateException cents=[]
+62 [existing               ] Reference equality           virtual=false thread=true security=true token=true joinedJdbc=false
+63 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> rollback -> aspect-error
+64 [proposed               ] Callback                     30de6e42ef65 ACCEPTED Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+65 [existing               ] Caller transaction           CALLER marker=1 -> 0 rollbackOnlyAfterCall=false unexpectedRollback=false
+66 [existing               ] CALLER OUTER_ROLLBACK        thread=main#3 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=caller error=null cents=[]
+67 [existing               ] Reference equality           virtual=false thread=true security=true token=true joinedJdbc=true
+68 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> aspect-out -> rollback
+69 [proposed               ] Callback                     456cc1673c93 FAILED Receipt(operation=securedPricing.applyDiscount, disposition=FAILED, isWrite=true)
+70 [existing               ] Caller transaction           CALLER marker=1 -> 0 rollbackOnlyAfterCall=true unexpectedRollback=true
+71 [existing               ] CALLER OUTER_FAILURE         thread=main#3 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=caller error=IllegalStateException cents=[]
+72 [existing               ] Reference equality           virtual=false thread=true security=true token=true joinedJdbc=true
+73 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> aspect-error -> rollback
+74 [proposed               ] Callback                     ac23cf775f07 ACCEPTED Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+75 [existing               ] VIRTUAL AUTHORIZED_CALLER    thread=virtual-caller#88 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=com.embabel.agent.codemode.prototype.g.aop.SecuredPricing.applyDiscount error=null cents=[1000]
+76 [existing               ] Reference equality           virtual=true thread=true security=true token=true joinedJdbc=false
+77 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> commit -> aspect-out
+78 [proposed               ] Callback                     6b3205a2e06c FAILED Receipt(operation=securedPricing.applyDiscount, disposition=FAILED, isWrite=true)
+79 [existing               ] VIRTUAL WRONG_AUTHORITY      thread=virtual-caller#88 proxy=#150385835 principal=agent-sam tenant=tenant-blue tx=null error=AuthorizationDeniedException cents=[]
+80 [existing               ] Reference equality           virtual=true thread=true security=true token=true joinedJdbc=false
+81 [existing               ] Observed order               caller -> aspect-in -> aspect-error
+82 [proposed               ] Callback                     48ba2538092d FAILED Receipt(operation=securedPricing.applyDiscount, disposition=FAILED, isWrite=true)
+83 [existing               ] VIRTUAL FAIL_AFTER_INSERT    thread=virtual-caller#88 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=com.embabel.agent.codemode.prototype.g.aop.SecuredPricing.applyDiscount error=IllegalStateException cents=[]
+84 [existing               ] Reference equality           virtual=true thread=true security=true token=true joinedJdbc=false
+85 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> rollback -> aspect-error
+86 [proposed               ] Callback                     80254aafc948 ACCEPTED Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+87 [existing               ] Caller transaction           VIRTUAL marker=1 -> 0 rollbackOnlyAfterCall=false unexpectedRollback=false
+88 [existing               ] VIRTUAL OUTER_ROLLBACK       thread=virtual-caller#88 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=caller error=null cents=[]
+89 [existing               ] Reference equality           virtual=true thread=true security=true token=true joinedJdbc=true
+90 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> aspect-out -> rollback
+91 [proposed               ] Callback                     8f1bb4a07b17 FAILED Receipt(operation=securedPricing.applyDiscount, disposition=FAILED, isWrite=true)
+92 [existing               ] Caller transaction           VIRTUAL marker=1 -> 0 rollbackOnlyAfterCall=true unexpectedRollback=true
+93 [existing               ] VIRTUAL OUTER_FAILURE        thread=virtual-caller#88 proxy=#150385835 principal=agent-alex tenant=tenant-blue tx=caller error=IllegalStateException cents=[]
+94 [existing               ] Reference equality           virtual=true thread=true security=true token=true joinedJdbc=true
+95 [existing               ] Observed order               caller -> aspect-in -> body -> insert -> aspect-error -> rollback
+96 [existing               ] Workers                      linux/x64 Node v26.15.0, linked SHA-256 0335841ac98a3ea7bd1e9ec5b8d1fa79dc907dbc9664df3facdf7e6051ecd48f
+97 [existing               ] Author                       1 model request for all 16 remote runs

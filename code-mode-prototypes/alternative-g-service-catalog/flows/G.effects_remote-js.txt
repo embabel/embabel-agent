@@ -1,0 +1,9 @@
+== G.effects/remote-js ==
+01 [existing               ] JS exception                 worker=5748721715db FAILED 2344ms rowsAtReturn=1 Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+02 [existing               ] Caller decision              rollbackOnlyAfterGuestFailure=false explicitRollback=false committedRows=1
+03 [existing               ] JS exception                 worker=ff0087f3d3ba FAILED 2295ms rowsAtReturn=1 Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+04 [existing               ] Caller decision              rollbackOnlyAfterGuestFailure=false explicitRollback=true committedRows=0
+05 [existing               ] Lost reply                   worker=d8cc84ffc4c1 INDETERMINATE 2526ms rowsAtReturn=1 Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+06 [existing               ] Caller decision              explicit rollback after simulated worker exit, committedRows=0
+07 [existing               ] Deadline during SQL write    worker=42bbfacc605c TIMED_OUT 7518ms rowsAtReturn=1 Receipt(operation=securedPricing.applyDiscount, disposition=RELEASED, isWrite=true)
+08 [existing               ] Before run returned          commit observed, interrupted=false, committedRows=1

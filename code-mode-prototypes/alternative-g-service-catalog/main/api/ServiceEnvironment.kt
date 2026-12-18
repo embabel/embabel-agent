@@ -1,0 +1,119 @@
+package com.embabel.agent.codemode.prototype.g.api
+
+import com.embabel.agent.codemode.prototype.g.spi.ServiceLanguage
+import com.embabel.agent.codemode.prototype.g.spi.JavaScript
+import com.embabel.agent.codemode.prototype.f.api.Assessment
+import com.embabel.agent.codemode.prototype.f.api.Operation
+import com.embabel.agent.codemode.prototype.f.api.Program
+import com.embabel.agent.codemode.prototype.f.api.ProgramContract
+import com.embabel.agent.codemode.prototype.f.api.Reply
+import com.embabel.agent.codemode.prototype.f.api.Scope
+import tools.jackson.databind.JsonNode
+import java.util.function.BiPredicate
+
+/** Host-only evidence for a released result in this execution. */
+data class ServiceCall(val operation: String, val arguments: JsonNode, val value: JsonNode, val isWrite: Boolean = false)
+
+fun interface ServiceAssessment<I : Any, O : Any> {
+    fun assess(input: I, result: O, calls: List<ServiceCall>): Assessment<O>
+}
+
+/**
+ * Describes the available functions before authoring and binds the managed receivers at execution.
+ * The version belongs to the application. Bump it when business semantics change invisibly.
+ */
+class ServiceEnvironment<I : Any, O : Any> private constructor(
+    private val catalog: ServiceCatalog,
+    private val inputShape: WireType,
+    private val resultShape: WireType,
+    private val version: String,
+    private val access: BiPredicate<String, JsonNode>,
+    private val assessment: ServiceAssessment<I, O>?,
+    internal val language: ServiceLanguage = JavaScript,
+) {
+    @JvmOverloads
+    constructor(catalog: ServiceCatalog, input: Class<I>, result: Class<O>, version: String = "1") :
+        this(catalog, if (input == Unit::class.java) WireType.emptyInput() else WireType.of(input), WireType.of(result), version,
+            BiPredicate { _, _ -> true }, null)
+
+    /** A live host check before dispatch and again before returning the answer to the program. */
+    fun withAccess(check: BiPredicate<String, JsonNode>) =
+        ServiceEnvironment(catalog, inputShape, resultShape, version, access.and(check), assessment, language)
+
+    /** A write-enabled environment needs a host check of the business result. */
+    fun withAssessment(check: ServiceAssessment<I, O>) =
+        ServiceEnvironment(catalog, inputShape, resultShape, version, access, check, language)
+
+    fun withLanguage(language: ServiceLanguage) =
+        ServiceEnvironment(catalog, inputShape, resultShape, version, access, assessment, language)
+
+    init {
+        require(version.isNotBlank()) { "An application version is required" }
+    }
+
+    internal val functions get() = catalog.functions
+
+    internal val contract = ProgramContract<I, O>(
+        "${language.id}/$version",
+        inputShape.signature,
+        resultShape.signature,
+        functions.map { Operation(it.operation, it.declaration(), it.maxCalls, it.isWrite) },
+        { request -> bind(request) },
+        languageId = language.id,
+    )
+
+    internal fun validate() {
+        language.validate(functions, contract.entry, contract.result)
+        require(assessment != null || functions.none { it.isWrite }) {
+            "Use withAssessment to verify write results against host evidence"
+        }
+    }
+
+    fun program(source: String): Program {
+        validate()
+        return Program.supplied(contract, source)
+    }
+
+    fun describe(): String = buildString {
+        appendLine("Input: ${contract.entry}")
+        appendLine("Return: ${contract.result}")
+        contract.operations.forEach { appendLine(it.signature) }
+    }
+
+    private fun bind(request: I) = object : Scope<O> {
+        override val input = inputShape.encode(request)
+        private val calls = mutableListOf<ServiceCall>()
+
+        override fun read(operation: String, args: JsonNode) = dispatch(operation, args, false)
+        override fun write(operation: String, args: JsonNode) = dispatch(operation, args, true)
+
+        private fun dispatch(operation: String, args: JsonNode, isWrite: Boolean): Reply {
+            if (!access.test(operation, args)) return Reply.Denied
+            val reply = catalog.invoke(operation, args, isWrite)
+            if (reply is Reply.Released) {
+                if (!access.test(operation, args)) return Reply.Denied
+                calls += ServiceCall(operation, args, reply.value as JsonNode, isWrite)
+            }
+            return reply
+        }
+
+        override fun judge(result: JsonNode): Assessment<O> {
+            if (!resultShape.accepts(result)) return Assessment.Rejected("Invalid result for ${resultShape.signature}")
+            val candidate = try {
+                @Suppress("UNCHECKED_CAST")
+                (resultShape.decode(result) as O)
+            } catch (_: ReflectiveOperationException) {
+                return Assessment.Rejected("Result rejected by its constructor")
+            }
+            return assessment?.assess(request, candidate, java.util.List.copyOf(calls)) ?: Assessment.Supported(candidate)
+        }
+    }
+}
+
+private fun ServiceFunction.declaration(): String = buildString {
+    val args = parameters.joinToString(", ") { "${it.name}: ${it.type}" }
+    if (isWrite) append("WRITE ")
+    appendLine("$operation($args) -> $returns   [up to $maxCalls calls]")
+    append("  $serviceDescription. $description")
+    parameters.filter { it.description.isNotBlank() }.forEach { append("\n  ${it.name}: ${it.description}") }
+}

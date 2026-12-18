@@ -1,0 +1,8 @@
+== G.service-catalog/scripted ==
+01 [proposed               ] ServiceCatalog.discover      incidents.closed, incidents.open, renewals.due, usage.change
+02 [existing               ] PromptRunner.createObject    one draft, no service invocations during authoring
+03 [proposed               ] CodeMode.write               08cbcf8244441c8bd2d4b2fbe9e353b035b7dc6c353f13f08ede538771a5b0a9
+04 [proposed               ] ServiceSandbox.run           ACCEPTED Watchlist(refs=[R1, R2])
+05 [existing               ] Spring advice                renewals.due, usage.change, incidents.open, usage.change, incidents.open, usage.change, incidents.open, usage.change
+06 [proposed               ] ServiceSandbox.run           ACCEPTED Watchlist(refs=[R1])
+07 [existing               ] Spring advice                renewals.due, usage.change, incidents.open, usage.change, usage.change, incidents.open, usage.change

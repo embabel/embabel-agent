@@ -1,0 +1,15 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Task: Call securedPricing.applyDiscount once for input.customerId. Pass the same customer ID and the returned cents to renewalLedger.post once. Return the integer returned by post. No other calls.
+Input: {customerId: string}
+Return: integer
+renewalLedger.entries(customerId: string) -> integer   [up to 8 calls]
+  RenewalLedger. Number of journal entries for this customer
+WRITE renewalLedger.post(customerId: string, cents: integer) -> integer   [up to 1 calls]
+  RenewalLedger. Record the discount in the renewal ledger and return the posted cents
+securedPricing.amountCents() -> integer   [up to 8 calls]
+  SecuredPricing. Fixed renewal discount in cents
+WRITE securedPricing.applyDiscount(customerId: string) -> integer   [up to 1 calls]
+  SecuredPricing. Apply the fixed discount once to this customer and return the amount in cents

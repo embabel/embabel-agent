@@ -1,0 +1,11 @@
+== F.typed-sandbox/rejected ==
+01 [proposed               ] Sandbox.start                rhino-worker cd71fe29ba838c307a7af93f4b77ae0eb60d70f8b8866cdf2925d73c4b70f81e under quiet-places/1
+02 [proposed               ] HostPort.call                #1 places.search DENIED
+03 [proposed               ] Sandbox.finish               REJECTED, 1 calls, [Unauthorized or invalid request]
+04 [proposed               ] Sandbox.start                rhino-worker 8efdfacfe4defad406c5e25ee4a0f148c5bf5053f8c412c4041a373f403eea5b under quiet-places/1
+05 [proposed               ] HostPort.call                #1 model.classifyAmbience DENIED
+06 [proposed               ] Sandbox.finish               REJECTED, 1 calls, [Unauthorized or invalid request]
+07 [proposed               ] Sandbox.start                rhino-worker b5403fddec162bb5fc4f4878aa20eec2d52965da6998e117a50e141c19d35520 under quiet-places/1
+08 [proposed               ] Sandbox.finish               REJECTED, 0 calls, [Unreleased place]
+09 [proposed               ] Sandbox.start                rhino-worker c9e441bdfe3dc00fd6398580b7be66c23d8d63b77a63dd1e6b257d53fb71b446 under quiet-places/1
+10 [proposed               ] Sandbox.finish               REJECTED, 0 calls, [Expected unique refs only]

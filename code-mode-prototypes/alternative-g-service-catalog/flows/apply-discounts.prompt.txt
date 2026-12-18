@@ -1,0 +1,15 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Task: Apply the renewal discount to every eligible customer in renewal order. Check each customer's completed orders against pricing eligibility first. Return the exact discount receipts in that order.
+Input: {}
+Return: {receipts: {customerId: string, amountCents: integer, balanceCents: integer, receiptId: string}[]}
+customerService.renewing() -> string[]   [up to 1 calls]
+  CustomerService. All customer IDs up for renewal, in report order
+orderService.completed(customerId: string) -> integer   [up to 8 calls]
+  OrderService. Number of completed orders for this customer
+WRITE pricingService.applyDiscount(customerId: string) -> {customerId: string, amountCents: integer, balanceCents: integer, receiptId: string}   [up to 2 calls]
+  PricingService. Apply the fixed renewal discount to one eligible customer and return the receipt
+pricingService.eligible(completedOrders: integer) -> boolean   [up to 8 calls]
+  PricingService. Whether this completed order count qualifies for a renewal discount

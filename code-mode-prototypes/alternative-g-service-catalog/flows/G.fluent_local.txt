@@ -1,0 +1,15 @@
+== G.fluent/local ==
+01 [existing               ] Author                       one draft SHA-256 cde95fdd6f75fde1e1b5d92cb1bff679baecfae04762a8687d1f9f3fe40c48da, active=false JDBC=false
+02 [existing               ] outer                        thread=3 tx=caller sameJdbc=true
+03 [existing               ] action                       thread=3 tx=caller sameJdbc=true
+04 [existing               ] draft                        thread=3 tx=null sameJdbc=false
+05 [existing               ] aspect-in                    thread=3 tx=caller sameJdbc=true
+06 [existing               ] body                         thread=3 tx=caller sameJdbc=true
+07 [existing               ] insert                       thread=3 tx=caller sameJdbc=true
+08 [existing               ] aspect-out                   thread=3 tx=caller sameJdbc=true
+09 [existing               ] ledger-insert                thread=3 tx=caller sameJdbc=true
+10 [existing               ] assess                       thread=3 tx=caller sameJdbc=true
+11 [existing               ] return                       thread=3 tx=caller sameJdbc=true
+12 [existing               ] resumed                      thread=3 tx=caller sameJdbc=true
+13 [existing               ] rollback                     thread=3 tx=caller sameJdbc=true
+14 [existing               ] After completion             discount, ledger, marker rows=[0, 0, 0]

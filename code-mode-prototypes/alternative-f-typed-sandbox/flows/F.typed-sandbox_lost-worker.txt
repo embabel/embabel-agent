@@ -1,0 +1,5 @@
+== F.typed-sandbox/lost-worker ==
+01 [existing               ] PromptRunner.createObject    request Draft with task and contract only
+02 [proposed               ] Sandbox.start                mock da77f7fa2932be4a0e94b239804e34ed1b2a9c7265c5e84d607c78c83aaec6b6 under quiet-places/1
+03 [mock, enforces nothing ] LoggingProvider              scripted profile and terminal report Lost
+04 [proposed               ] Sandbox.finish               INDETERMINATE, 0 calls, [Worker lost]

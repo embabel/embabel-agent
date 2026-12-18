@@ -1,0 +1,8 @@
+Retained source SHA-256: e711c011900f620ff30e746297e010fd9dd801c83679d6c3f25179d4c18326eb
+[] -> [], expected [], 2614eb51cef2 linux/x64 Node v26.15.0
+[7] -> [], expected [], b254d62367dd linux/x64 Node v26.15.0
+[4, 1, 6] -> [R1], expected [R1], aa8b4e8722b3 linux/x64 Node v26.15.0
+[7, 2, 5, 9] -> [R1, R2], expected [R1, R2], 7fb8c5acf4e7 linux/x64 Node v26.15.0
+[7, 2, 7, 9] -> [R1], expected [R1], 93b04500a3dd linux/x64 Node v26.15.0
+[0, 4, 8, 1, 3, 3] -> [R0, R3], expected [R0, R3], 7e775b8ffb94 linux/x64 Node v26.15.0
+[6, 6, 6, 6] -> [], expected [], 6876cb4fbdc2 linux/x64 Node v26.15.0

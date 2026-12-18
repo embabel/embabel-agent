@@ -1,0 +1,5 @@
+== F.typed-sandbox/use-case-C ==
+01 [proposed               ] Sandbox.start                rhino-worker 9cef56d914bbff6a5dbfe9ab6d1fc6444e3ab48f0384e0bbf0b413e9d32faa2f under access/1
+02 [proposed               ] HostPort.call                #1 records.read RELEASED
+03 [proposed               ] HostPort.call                #2 records.read WITHHELD
+04 [proposed               ] Sandbox.finish               PARTIAL, 2 calls, [Not verified: rec-2]
