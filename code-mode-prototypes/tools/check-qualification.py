@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 # Floor counts prevent an empty or partially selected suite from satisfying a release gate.
 # For optional suites count only executed tests. Local results never qualify the remote lane.
 CORE = {
-    'ProviderFailureTest': 18, 'CallerDispatchLifecycleTest': 5, 'SandboxPolicyTest': 8,
+    'ProviderFailureTest': 18, 'CallerDispatchTest': 6, 'CallerDispatchLifecycleTest': 5, 'SandboxPolicyTest': 8,
     'JavaCodeModeTest': 3, 'JavaInvoiceTest': 3, 'JavaProjectionFailureTest': 7,
     'JavaValueSandboxTest': 3, 'ValueReconciliationTest': 7, 'ValueSandboxTest': 3,
     'InventoryBatchTest': 6, 'ServiceDisconnectTest': 2, 'ServiceOptInTest': 4,

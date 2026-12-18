@@ -86,6 +86,37 @@ class CallerDispatchTest {
         assertFalse(delivered)
     }
 
+    @Test fun `a watchdog interrupt after the deadline cannot turn timeout into transport loss`() {
+        fun interrupted(deadline: Duration, waitForDeadline: Boolean): AttemptEnd {
+            val bridge = CompletableFuture<Thread>()
+            val released = CompletableFuture<Unit>()
+            val result = CallerDispatch(attempt.copy(deadline = deadline)) { _, _ ->
+                if (waitForDeadline) Thread.sleep(deadline.toMillis() + 20)
+                // Force relay interruption to arrive before the provider returns its terminal state.
+                bridge.get(1, TimeUnit.SECONDS).interrupt()
+                released.get(1, TimeUnit.SECONDS)
+                "null"
+            }.run(provider { port ->
+                object : Handle() {
+                    override fun await(): AttemptEnd {
+                        bridge.complete(Thread.currentThread())
+                        try {
+                            port.call("pending", "{}")
+                            fail<Unit>("No reply should be delivered")
+                        } catch (_: IOException) {
+                            released.complete(Unit)
+                        }
+                        return if (waitForDeadline) AttemptEnd.TimedOut else AttemptEnd.Lost
+                    }
+                }
+            })
+            assertTrue(released.isDone, "The relay must actually observe the interrupt")
+            return result
+        }
+        assertSame(AttemptEnd.Lost, interrupted(Duration.ofSeconds(3), false))
+        assertSame(AttemptEnd.TimedOut, interrupted(Duration.ofMillis(300), true))
+    }
+
     @Test fun `a host error unwinds on the caller without stranding the transport`() {
         var closed = false
         val failure = AssertionError("Host error")

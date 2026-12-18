@@ -62,7 +62,8 @@ internal class CallerDispatch(private val attempt: Attempt, private val host: Ho
             if (!events.offer(dispatch)) throw IOException("Attempt closed")
             CompletableFuture.anyOf(reply, disconnected).get() as? String ?: throw IOException("Attempt closed")
         } catch (interruption: InterruptedException) {
-            stop(AttemptEnd.Lost)
+            // A watchdog may interrupt the relay before await reports the timeout.
+            stop(if (expired()) AttemptEnd.TimedOut else AttemptEnd.Lost)
             Thread.currentThread().interrupt()
             throw IOException("Interrupted callback", interruption)
         } finally {
