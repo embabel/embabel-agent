@@ -49,12 +49,18 @@ class BillingDesk {
 
 class ScopedInvestigationTest {
     @Test fun local() = triage(null)
+    @Test fun declaredLocal() = triage(null, declared = true)
 
     @Test
     @EnabledIfEnvironmentVariable(named = "G_SANDBOX_SSH", matches = ".+")
     fun remote(@TempDir scratch: Path) = triage(scratch)
 
-    private fun triage(scratch: Path?) {
+    @Test
+    @EnabledIfEnvironmentVariable(named = "G_SANDBOX_SSH", matches = ".+")
+    fun declaredRemote(@TempDir scratch: Path) = triage(scratch, declared = true)
+
+    private fun triage(scratch: Path?, declared: Boolean = false) {
+        val name = if (declared) "declared-triage" else "triage"
         val model = EnvironmentModel("""
             function main(input) {
               if (typeof ai !== 'undefined' || typeof knowledge !== 'undefined') throw new Error("Scope");
@@ -62,7 +68,7 @@ class ScopedInvestigationTest {
               return {tier: services.accountTier(f.customerId), status: tools.incident(f.product),
                 actions: actions.list(), agents: agents.list()};
             }
-        """.trimIndent(), "triage", scratch)
+        """.trimIndent(), name, scratch)
         val remote = scratch?.let { RemoteProvider() }
         val support = metadata(SupportDesk())
         val billing = metadata(BillingDesk())
@@ -82,7 +88,8 @@ class ScopedInvestigationTest {
                 assertEquals(agents, agentView.list().map { it.name }.toSet())
                 ServiceCatalog.of(services, Blackboard(context), Tools(), actionView, agentView, Knowledge(), Ai(context))
             }
-            val agent = metadata(TriageAgent(environment, services, escalation))
+            val agent = if (declared) Investigator(environment).forResult(Triage::class.java)
+                else metadata(TriageAgent(environment, services, escalation))
             val process = platform.createAgentProcess(agent, ProcessOptions.DEFAULT, mapOf(
                 "request" to request, "caseFile" to CaseFile("C41", "relay"),
             ))
@@ -96,7 +103,7 @@ class ScopedInvestigationTest {
             assertEquals("degraded", result.status)
             assertEquals(listOf(escalation), result.actions.map { it.name })
             assertEquals(listOf(support.name), result.agents.map { it.name })
-            val log = FlowLog("G.triage/${model.label}")
+            val log = FlowLog("G.$name/${model.label}")
             log.existing("Before selection", "7 namespaces, actions=$actions, agents=$agents")
             log.existing("Author", "5 signatures, one draft SHA-256 ${RemoteProvider.sha256(model.source)}")
             if (remote != null) {

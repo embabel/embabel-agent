@@ -12,20 +12,37 @@ Embabel test platform. The agent delegates a Kotlin extension to an injected
 [ProgrammingEnvironment](main/api/ProgrammingEnvironment.kt). The core
 `OperationContext` interface stays unchanged.
 
+Declare [`@CodeModeScope`](main/api/CodeModeScope.kt) on the agent, an Action, or both.
+Bind the type once with `forAgent`. Here `ESCALATE` names the approved support Action.
+
 ```kotlin
 @Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
-class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by environment {
+@CodeModeScope(
+    "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
+    actions = [ESCALATE], agents = ["support"],
+)
+class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by environment.forAgent<Investigator>() {
     @Action
     @AchievesGoal(description = "Return an investigation with a suggested handoff")
     fun investigate(request: UserRequest, context: OperationContext): Investigation =
-        context.codeMode().withAllApproved().createObject<Investigation>(request.text)
+        context.codeMode().createObject<Investigation>(request.text)
+
+    @Action
+    @CodeModeScope("blackboard.caseFile", "services.accountTier", "tools.incident", actions = [ESCALATE], agents = ["support"])
+    @AchievesGoal(description = "Return a triage summary")
+    fun triage(request: UserRequest, context: OperationContext): Triage =
+        context.codeMode().createObject<Triage>(request.text)
 }
 ```
 
-Java callers pass the context to the same environment.
+The agent's seven functions are the default. The triage Action keeps five.
+An Action declaration is a complete subset. A wider one fails at binding.
+Without a class declaration, a method's selection applies only to that Action.
+[Java callers](examples/java/JavaInvocationTest.java) bind the type in the constructor.
 
 ```java
-var result = environment.codeMode(context).withAllApproved().createObject(request.text(), Investigation.class);
+var support = environment.forAgent(StockAgent.class);
+var result = support.codeMode(context).createObject(request.text(), StockReport.class);
 ```
 
 Register the factory once. It receives the live `OperationContext` on every
@@ -69,9 +86,11 @@ on a suggestion, validate it against current host metadata and permissions.
 
 ### Choose a smaller scope
 
-A registered environment requires a selection before authoring. The previous
-example uses `withAllApproved()` for a deliberately scoped factory. A narrower
-Action can select receivers, exact operation names and metadata independently.
+The bound declaration limits every selector, including `withAllApproved()`.
+The [scope tests](examples/environment/DeclaredScopeTest.kt) check grants, metadata and
+sibling Actions. Only directly declared Actions with default Embabel names are supported
+by `forAgent`. Plain `by environment` uses invocation selectors and ignores annotations.
+Without a bound scope, select at the call site or explicitly choose `withAllApproved()`.
 Repeat a selector only to reduce the set. Each chain leaves its source unchanged.
 
 ```kotlin

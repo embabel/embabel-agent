@@ -49,7 +49,8 @@ Alternative **F** supplies the typed contract, host port and sandbox. Its origin
 
 | Component | Responsibility |
 | --- | --- |
-| [`ProgrammingEnvironment`](../alternative-g-service-catalog/main/api/ProgrammingEnvironment.kt) | Resolve the maximum approved catalog for the current caller and process on each `codeMode()` request. Require a selection or an explicit `withAllApproved()` before authoring. |
+| [`ProgrammingEnvironment`](../alternative-g-service-catalog/main/api/ProgrammingEnvironment.kt) | Resolve the maximum approved catalog for the current caller and process on each `codeMode()` request. Use the bound declaration, invocation selectors or an explicit `withAllApproved()` before authoring. |
+| [`CodeModeScope`](../alternative-g-service-catalog/main/api/CodeModeScope.kt) | Bind a trusted agent class with `forAgent`. Validate each Action's subset once. Check the running agent's name, the qualified Action name and the unique registered Action instance on each call. Project the current catalog to the resulting operations and metadata rows before constructing an invocation. |
 | [`ServiceCatalog`](../alternative-g-service-catalog/main/api/ServiceCatalog.kt) | Build descriptions from opt-in methods and retain their actual receivers, including Spring proxies. Apply narrower selections before constructing the program contract. |
 | [`ServiceEnvironment`](../alternative-g-service-catalog/main/api/ServiceEnvironment.kt) | Describe one input and result contract, bind a fresh scope for each execution, track released calls and run the optional domain assessment. |
 | [`ServiceLanguage`](../alternative-g-service-catalog/main/spi/ServiceLanguage.kt) | Define a versioned `id`, check the supported contract in `validate(functions, input, result)`, guide authoring with `instructions(functions, input, result)` and prepare the worker source via `link(source, functions)`. |

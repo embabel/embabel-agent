@@ -31,6 +31,65 @@ val environment = ProgrammingEnvironment(sandbox) { context ->
 }
 ```
 
+## Declare a scope once
+
+An agent can choose its operations once and use `context.codeMode().createObject<Investigation>(request.text)` in an Action. Delegate to `environment.forAgent<Investigator>()` to enable [declarations](../alternative-g-service-catalog/main/api/CodeModeScope.kt). The [working example](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt) uses `ESCALATE` for the fully qualified name of the support Action.
+
+```kotlin
+@Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
+@CodeModeScope(
+    "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
+    actions = [ESCALATE], agents = ["support"],
+)
+class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by environment.forAgent<Investigator>() {
+    @Action
+    @AchievesGoal(description = "Return an investigation with a suggested handoff")
+    fun investigate(request: UserRequest, context: OperationContext): Investigation =
+        context.codeMode().createObject<Investigation>(request.text)
+
+    @Action
+    @CodeModeScope("blackboard.caseFile", "services.accountTier", "tools.incident", actions = [ESCALATE], agents = ["support"])
+    @AchievesGoal(description = "Return a triage summary")
+    fun triage(request: UserRequest, context: OperationContext): Triage =
+        context.codeMode().createObject<Triage>(request.text)
+}
+```
+
+The class supplies the default and the upper bound. The `investigate` Action sees seven functions. Its sibling `triage` declares a complete subset of five. It cannot use `knowledge.search` or `ai.classify`. The `actions` and `agents` arguments select rows returned by the two metadata lists. They give the program no permission to start an Action or agent.
+
+| Where the scope is declared | What the short call gets |
+| --- | --- |
+| Agent only | The agent's selection on every directly declared Action. |
+| Action only | That Action's selection. Other Actions still need an explicit selection. |
+| Both | The Action's selection. A wider declaration fails when binding the agent. |
+| Neither | No implicit access. Select at the call site before authoring. |
+
+The [Java example](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) binds the agent class once in the constructor.
+
+```java
+@Agent(name = "stock", description = "Report current stock", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
+@CodeModeScope("inventoryService.available")
+public static class StockAgent {
+    private final CodeModeSupport support;
+
+    public StockAgent(ProgrammingEnvironment environment) {
+        this.support = environment.forAgent(StockAgent.class);
+    }
+
+    @Action
+    @AchievesGoal(description = "Report the available units")
+    public StockReport check(StockRequest request, OperationContext context) {
+        return support.codeMode(context).createObject(request.text(), StockReport.class);
+    }
+}
+```
+
+The host rebuilds the catalog for the current caller on each call. A declaration cannot grant a write, recover a revoked binding or make `createObject` writable. A missing requested operation fails before the model runs. A selector on the invocation can narrow the declared scope further. Even `withAllApproved()` stays inside it. See the [scope tests](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt).
+
+**Binding limits.** This prototype supports directly declared `@Action` methods on an `@Agent` with Embabel's default operation names. It checks the agent name and the identity of the registered Action at runtime. Custom operation names, inherited Actions and synthetic contexts without the registered Action need the explicit path below. Plain `by environment` does not discover annotations. The application must bind the agent type with `forAgent` to apply them.
+
+## Select at the call site
+
 The [triage Action](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt) picks five functions from that catalog. It leaves knowledge retrieval and delegated AI out of this request. Kotlin delegation adds the invocation entry point without publishing a sandbox property. The core `OperationContext` interface stays unchanged.
 
 ```kotlin
@@ -65,7 +124,7 @@ var triage = environment.codeMode(context)
 
 ## Limit what one invocation can see
 
-Choose the scope in application code before passing the task to the author. A registered environment requires a selector or an explicit `withAllApproved()`. Omitting both fails before a model call. The separate [full investigation](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt) chooses all seven operations with `context.codeMode().withAllApproved().createObject<Investigation>(request.text)`.
+Choose the scope in application code before passing the task to the author. Without a bound declaration, a registered environment requires a selector or an explicit `withAllApproved()`. Omitting both fails before a model call.
 
 | Selection | What it means |
 | --- | --- |
@@ -73,7 +132,7 @@ Choose the scope in application code before passing the task to the author. A re
 | `withOperations("blackboard.caseFile", "tools.incident")` | Select exact published names. Here `blackboard.caseFile` names a method on the application's [Blackboard view](../alternative-g-service-catalog/examples/environment/InvestigationViews.kt). The application chooses which binding it reads. |
 | `withOperations("knowledge.search", "ai.classify")` | The same selector works for any application view. These two methods use a runbook and a delegated model operation in the sample. |
 | `withActions(escalation)`, `withAgents("support")` | Filter the [framework metadata adapters](../alternative-g-service-catalog/main/api/FrameworkCatalog.kt) by approved platform names. The model can suggest a handoff. Only the application can initiate one through this example. |
-| `withAllApproved()` | Choose the current factory's entire approved view. `createObject` still exposes only reads. An assessed `run` can also use the factory's write grants. |
+| `withAllApproved()` | Choose the full declared scope or, without a declaration, the factory's approved view. `createObject` still exposes only reads. An assessed `run` can also use the factory's write grants. |
 
 Pass all exact names in **one** `withOperations` call. Different selectors compose. A repeated selector can only narrow its previous set. Exact names take precedence over a whole receiver in either order. Empty lists grant nothing in that group. Unknown names, attempts to restore a removed operation and attempts to select `actions.list` or `agents.list` as generic operations fail before authoring. Each selection returns a new invocation. Start a fresh invocation for a different scope.
 
@@ -234,11 +293,12 @@ An application can bind a [sandbox policy](hardening.md) to a trusted request sc
 
 | Question | Prototype choice | Trade-off |
 | --- | --- | --- |
-| How should an Action get code mode? | Delegate `CodeModeSupport` to the environment or to `CodeModeSupport.using(sandbox)`. The public member is the invocation entry point. | Kotlin adds a delegation clause. The sandbox stays private. |
+| How should an Action get code mode? | Delegate `CodeModeSupport` to `environment.forAgent<T>()` for declarations, the plain environment for invocation selection, or `CodeModeSupport.using(sandbox)` for explicit setup. The public member is the invocation entry point. | Kotlin adds a delegation clause. The sandbox stays private. |
+| How should an Action specialize the agent's scope? | Select a complete subset of the class declaration. Reject additions before authoring. | An Action must repeat the names it keeps. Omitted methods and metadata rows stay hidden. |
 | What does a name select? | Use `withOperations` for exact application methods. Keep `withActions` and `withAgents` for metadata rows. | Application views need explicit code. A typo fails before authoring. |
 | Which thread handles callbacks? | Default service dispatch to the caller. Keep the standalone sandbox on the provider thread by default. | Synchronous Spring calls see the caller's authority, MDC and any ambient transaction. A blocking method can hold the caller. |
 | Can a second selection replace the catalog? | Narrow by receiver identity and preserve surviving grants on both paths. | Replacing a catalog or switching to unrelated receivers requires a fresh invocation. |
-| Should all approved methods be available automatically? | Require explicit selection on a registered environment. Reserve `withAllApproved()` for a deliberately small, trusted scope. | Full scope tracks new registrations. Selecting a receiver also includes its newly approved methods. Use exact operation names to pin a list. |
+| Should all approved methods be available automatically? | Select once with `@CodeModeScope` or per invocation. Reserve `withAllApproved()` for a deliberately small, trusted scope. | Full scope tracks new registrations. Selecting a receiver also includes its newly approved methods. Use exact operation names to pin a list. |
 | Should `@LlmTool` also expose a code-mode method? | Keep independent opt-ins. With both annotations, the method can be invoked through both surfaces. | Enforce policy in the shared service and account for both access paths. |
 | What should a Java assessment receive? | Use `ResultAssessment<O>` for the candidate and released calls. Keep `ServiceAssessment<I, O>` for typed inputs. | Two overloads let Java callers use an ordinary two-argument lambda. |
 | Which operations need business validation? | Require assessment for every write. Encourage it for decisions consumed by other Actions. | The host defines what evidence is sufficient. |

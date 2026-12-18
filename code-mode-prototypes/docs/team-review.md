@@ -64,8 +64,12 @@ fun review(request: UserInput, context: OperationContext): RenewalReport =
         .createObject<RenewalReport>(request.content)
 ```
 
-A registered invocation needs a selection. Choose `withAllApproved()` explicitly to use
-the full per-caller catalog. Both setup paths limit `createObject` to reads. The
+You can also [declare the scope once](api-review.md#declare-a-scope-once) with
+`@CodeModeScope` and bind the agent type with `environment.forAgent<Investigator>()`.
+The investigation Action then calls `context.codeMode().createObject<Investigation>(request.text)`.
+Its sibling selects a smaller scope with an Action annotation. Without a declaration,
+choose the scope at the call site. `withAllApproved()` stays within any bound scope.
+Both setup paths limit `createObject` to reads. The
 [triage example](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt)
 selects two application methods with `withOperations("blackboard.caseFile", "tools.incident")` and lists approved Actions and agents without executing them.
 [Java callers](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java)

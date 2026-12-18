@@ -1,16 +1,27 @@
 package com.embabel.agent.codemode.prototype.g.examples;
 
+import com.embabel.agent.api.annotation.AchievesGoal;
+import com.embabel.agent.api.annotation.Action;
+import com.embabel.agent.api.annotation.Agent;
+import com.embabel.agent.api.annotation.support.AgentMetadataReader;
+import com.embabel.agent.api.common.OperationContext;
 import com.embabel.agent.codemode.prototype.f.api.Assessment;
 import com.embabel.agent.codemode.prototype.f.api.Draft;
 import com.embabel.agent.codemode.prototype.f.api.Status;
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider;
 import com.embabel.agent.codemode.prototype.g.api.CodeMode;
 import com.embabel.agent.codemode.prototype.g.api.CodeModeRead;
+import com.embabel.agent.codemode.prototype.g.api.CodeModeScope;
+import com.embabel.agent.codemode.prototype.g.api.CodeModeSupport;
 import com.embabel.agent.codemode.prototype.g.api.CodeModeWrite;
 import com.embabel.agent.codemode.prototype.g.api.ProgrammingEnvironment;
 import com.embabel.agent.codemode.prototype.g.api.ScriptParam;
 import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog;
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox;
+import com.embabel.agent.core.ActionRetryPolicy;
+import com.embabel.agent.core.ProcessOptions;
+import com.embabel.agent.test.integration.IntegrationTestUtils;
+import com.embabel.agent.test.integration.ScriptedLlmOperations;
 import com.embabel.agent.test.unit.FakeOperationContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,6 +35,7 @@ import java.util.function.Predicate;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class JavaInvocationTest {
+    public record StockRequest(String text) {}
     public record StockReport(int available) {}
 
     public static class InventoryService {
@@ -33,6 +45,8 @@ public class JavaInvocationTest {
         public int available(@ScriptParam(name = "sku") String sku) {
             return "tea".equals(sku) ? 12 - reserved : 0;
         }
+
+        @CodeModeRead public int incoming() { return 5; }
 
         @CodeModeWrite
         public int reserve(@ScriptParam(name = "sku") String sku) {
@@ -47,6 +61,44 @@ public class JavaInvocationTest {
 
     public static class Pricing {
         @CodeModeRead public int price() { return 100; }
+    }
+
+    @Agent(name = "stock", description = "Report current stock", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
+    @CodeModeScope("inventoryService.available")
+    public static class StockAgent {
+        private final CodeModeSupport support;
+
+        public StockAgent(ProgrammingEnvironment environment) {
+            this.support = environment.forAgent(StockAgent.class);
+        }
+
+        @Action
+        @AchievesGoal(description = "Report the available units")
+        public StockReport check(StockRequest request, OperationContext context) {
+            return support.codeMode(context).createObject(request.text(), StockReport.class);
+        }
+    }
+
+    @Test
+    void agentScopeLimitsBothTheAuthorAndWorkerWithoutInvocationSelectors() {
+        var model = new ScriptedLlmOperations().returnObject(new Draft("""
+                function main(input) {
+                  if (typeof inventoryService.incoming !== 'undefined') throw new Error('Unexpected sibling');
+                  return {available: inventoryService.available('tea')};
+                }
+                """));
+        var environment = new ProgrammingEnvironment(new ServiceSandbox(new RhinoProvider()),
+                ignored -> ServiceCatalog.of(new InventoryService()));
+        var agent = (com.embabel.agent.core.Agent) new AgentMetadataReader()
+                .createAgentMetadata(new StockAgent(environment));
+        var process = IntegrationTestUtils.dummyAgentPlatform(model)
+                .createAgentProcessFrom(agent, ProcessOptions.DEFAULT, new StockRequest("Check tea stock"));
+
+        assertEquals(new StockReport(12), process.run().resultOfType(StockReport.class));
+        assertEquals(1, model.getPromptsReceived().size());
+        var prompt = model.getPromptsReceived().getFirst();
+        assertTrue(prompt.contains("inventoryService.available"));
+        assertFalse(prompt.contains("inventoryService.incoming"));
     }
 
     @Test

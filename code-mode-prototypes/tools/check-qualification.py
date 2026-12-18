@@ -9,19 +9,19 @@ import xml.etree.ElementTree as ET
 # For optional suites count only executed tests. Local results never qualify the remote lane.
 CORE = {
     'ProviderFailureTest': 18, 'CallerDispatchTest': 6, 'CallerDispatchLifecycleTest': 5, 'SandboxPolicyTest': 8,
-    'JavaInvocationTest': 4, 'JavaCodeModeTest': 3, 'JavaInvoiceTest': 3, 'JavaProjectionFailureTest': 7,
+    'JavaInvocationTest': 5, 'JavaCodeModeTest': 3, 'JavaInvoiceTest': 3, 'JavaProjectionFailureTest': 7,
     'JavaValueSandboxTest': 3, 'ValueReconciliationTest': 7, 'ValueSandboxTest': 3,
     'InventoryBatchTest': 6, 'ServiceDisconnectTest': 2, 'ServiceOptInTest': 5,
     'ReadOnlyHostTest': 3, 'SpringControlSnapshotTest': 1, 'RemoteFramesTest': 8,
     'MethodSecurityIntegrationTest': 3, 'ServiceEvidenceTest': 4,
-    'ProgrammingEnvironmentPolicyTest': 17, 'LanguageAdmissionTest': 4,
+    'ProgrammingEnvironmentPolicyTest': 17, 'DeclaredScopeTest': 6, 'LanguageAdmissionTest': 4,
 }
-# Each suite has exactly one additional remote test except the wholly remote provider suite.
+# Triage runs once with invocation selectors and once with an Action declaration in each lane.
 PAIRED = {
     'CallerActionTest': 1, 'CallerEffectsTest': 1, 'ProxyParityTest': 1,
     'ArgumentSecurityTest': 1, 'ResultSecurityTest': 1, 'WriteAuthorizationTest': 1, 'QueryBeanTest': 5,
     'ShipmentRetryTest': 2, 'TransactionPolicyTest': 7, 'TransactionalRenewalTest': 1,
-    'FluentTransactionTest': 2, 'InvestigationTest': 1, 'ScopedInvestigationTest': 1,
+    'FluentTransactionTest': 2, 'InvestigationTest': 1, 'ScopedInvestigationTest': 2,
     'InventoryTransactionTest': 1, 'SandboxParityTest': 1, 'ServicePolicyParityTest': 1,
 }
 SCENARIOS = {'SplitPayoutTest': 1, 'TripperTest': 3, 'FulfillmentTest': 4}
@@ -36,6 +36,7 @@ def main():
     complete = set(CORE)
     if args.lane in ('remote', 'live'):
         required.update({name: count + 1 for name, count in PAIRED.items()})
+        required['ScopedInvestigationTest'] += 1
         required['RemoteProviderTest'] = 4
         complete.update(PAIRED)
         complete.add('RemoteProviderTest')

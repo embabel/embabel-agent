@@ -12,6 +12,7 @@ import com.embabel.agent.codemode.prototype.g.remote.RemoteProvider
 import com.embabel.agent.codemode.prototype.g.spring.SpringServiceSandbox
 import com.embabel.agent.codemode.prototype.usecases.FlowLog
 import com.embabel.agent.core.ActionRetryPolicy
+import com.embabel.agent.core.JvmType
 import com.embabel.agent.core.ProcessOptions
 import com.embabel.agent.test.integration.IntegrationTestUtils
 import org.junit.jupiter.api.Assertions.*
@@ -30,12 +31,24 @@ data class Investigation(
     val action: ActionInfo, val agent: AgentInfo,
 )
 
+private const val ESCALATE = "com.embabel.agent.codemode.prototype.g.environment.SupportDesk.escalate"
+
 @Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
-class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by environment {
+@CodeModeScope(
+    "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
+    actions = [ESCALATE], agents = ["support"],
+)
+class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by environment.forAgent<Investigator>() {
     @Action
     @AchievesGoal(description = "Return an investigation with a suggested handoff")
     fun investigate(request: UserRequest, context: OperationContext): Investigation =
-        context.codeMode().withAllApproved().createObject<Investigation>(request.text)
+        context.codeMode().createObject<Investigation>(request.text)
+
+    @Action
+    @CodeModeScope("blackboard.caseFile", "services.accountTier", "tools.incident", actions = [ESCALATE], agents = ["support"])
+    @AchievesGoal(description = "Return a triage summary")
+    fun triage(request: UserRequest, context: OperationContext): Triage =
+        context.codeMode().createObject<Triage>(request.text)
 }
 
 data class Ticket(val id: String)
@@ -48,6 +61,10 @@ class SupportDesk {
 }
 
 internal fun metadata(bean: Any) = AgentMetadataReader().createAgentMetadata(bean) as CoreAgent
+
+internal fun Investigator.forResult(type: Class<*>): CoreAgent = metadata(this).run {
+    withSingleGoal(goals.single { it.outputType == JvmType(type) })
+}
 
 class InvestigationTest {
     @Test fun local() = investigate(null)
@@ -84,7 +101,7 @@ class InvestigationTest {
                     Tools(), Knowledge(), Ai(context),
                 )
             }
-            val agent = metadata(Investigator(environment))
+            val agent = Investigator(environment).forResult(Investigation::class.java)
             val process = platform.createAgentProcess(agent, ProcessOptions.DEFAULT, mapOf(
                 "request" to request, "caseFile" to CaseFile("C41", "relay"), "privateNote" to "unshared-91",
             ))

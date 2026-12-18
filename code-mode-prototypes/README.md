@@ -25,7 +25,7 @@ language ID. Selecting a different language requires a matching provider.
 
 ## What to review
 
-1. **Application API** — A registered environment requires a selection or explicit `withAllApproved()`. Should the supported API retain that requirement? Writes require an explicit grant and a business check.
+1. **Application API**. [Declare the scope](docs/api-review.md#declare-a-scope-once) on the agent or Action, or select it per invocation. Writes require an explicit grant and a business check.
 2. **Provider API** — Can `ServiceLanguage` and `SandboxProvider` evolve independently? Try the same Action with a different worker. The sandbox also supports supplied and retained programs without a model.
 3. **Evidence** — Compare the [failed SpEL median](alternative-g-service-catalog/flows/renewals/spel/median/) with [SCI](alternative-g-service-catalog/flows/renewals/clj/median/) and [SpEL with local bindings](alternative-g-service-catalog/flows/renewals/spel-locals/median/). All reached the same host services.
 
