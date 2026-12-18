@@ -72,6 +72,7 @@ import org.apache.lucene.store.FSDirectory
 import java.io.Closeable
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
+import javax.annotation.concurrent.ThreadSafe
 
 
 /**
@@ -86,6 +87,7 @@ import java.util.concurrent.ConcurrentHashMap
  * @param chunkerConfig Configuration for content chunking (includes embeddingBatchSize)
  * @param indexPath Optional path for disk-based index storage; if null, uses in-memory storage
  */
+@ThreadSafe
 class LuceneSearchOperations @JvmOverloads constructor(
     override val name: String,
     override val enhancers: List<RetrievableEnhancer> = emptyList(),
@@ -133,18 +135,34 @@ class LuceneSearchOperations @JvmOverloads constructor(
         }
     }
 
-    // Lazy initialization of existing chunks - called on first access.
     // Volatile so the unlocked check below sees a load that another thread has finished.
     @Volatile
     private var chunksLoaded = false
+
+    /**
+     * Load the elements stored in an existing disk index into memory, once, on first use.
+     * Every lookup, search, delete and write that uses the in-memory elements calls this first.
+     *
+     * Threads that arrive while the load runs wait for it to finish. There is no timeout:
+     * returning before the load is done would let reads miss stored elements, and the load
+     * would then replace elements saved in the meantime with their older stored copies.
+     * The load reads every stored document, so on a large index call [loadExistingChunksFromDisk]
+     * at startup (or build the store with `buildAndLoadChunks()`) to keep the wait off request threads.
+     *
+     * [loadExistingChunks] catches and logs every [Exception] itself, so a load that fails leaves
+     * the store with whatever was read before the failure. An exception that still reaches this
+     * method (for example from [DirectoryReader.indexExists]) leaves [chunksLoaded] false, so the
+     * next call tries again.
+     */
     private fun ensureChunksLoaded() {
         if (chunksLoaded || indexPath == null) return
         synchronized(this) {
-            // Checked again under the lock: a thread that waited here while another thread loaded
-            // must not load again, or it would put stored copies back over writes made since.
+            // Check again now that we hold the lock. Another thread may have finished the load
+            // while we waited. Loading a second time would replace elements saved since the
+            // first load with their older copies from the index.
             if (chunksLoaded) return
             if (DirectoryReader.indexExists(directory)) {
-                logger.info("Triggering lazy loading of existing chunks...")
+                logger.debug("Loading existing elements from Lucene index at {}", indexPath)
                 loadExistingChunks()
             }
             chunksLoaded = true

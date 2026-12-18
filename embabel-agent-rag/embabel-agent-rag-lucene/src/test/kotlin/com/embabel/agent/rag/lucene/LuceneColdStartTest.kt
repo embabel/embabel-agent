@@ -199,6 +199,7 @@ class LuceneColdStartTest {
     @Test
     fun `a document deleted after a restart can be ingested again without leaving a copy`() {
         store().use { repository ->
+            // The delete finds the document written before the restart.
             assertNotNull(repository.deleteRootAndDescendants(document.uri))
             repository.writeAndChunkDocument(document)
         }
@@ -216,7 +217,9 @@ class LuceneColdStartTest {
             repository.save(document.copy(title = "After clear"))
         }
         store().use { repository ->
+            // Only the document saved after the clear is left.
             assertEquals(listOf("After clear"), repository.findAll(NavigableDocument::class.java).map { it.title })
+            // The clear removed the old chunks, and the plain save added none.
             assertTrue(repository.findAll(Chunk::class.java).isEmpty())
         }
     }
@@ -225,12 +228,16 @@ class LuceneColdStartTest {
     fun `a store with no index yet reads as empty and keeps what it then writes`() {
         val fresh = indexPath.resolve("fresh")
         LuceneSearchOperations(name = "fresh", indexPath = fresh).use { repository ->
+            // With no index on disk, a lookup finds nothing.
             assertNull(repository.findById(document.id))
+            // A delete finds nothing to delete either.
             assertNull(repository.deleteRootAndDescendants(document.uri))
             repository.writeAndChunkDocument(document)
+            // The first write is visible in the same store.
             assertEquals(document.id, repository.findById(document.id)?.id)
         }
         LuceneSearchOperations(name = "fresh", indexPath = fresh).use { repository ->
+            // And it is still there after a restart.
             assertEquals(document.id, repository.findContentRootByUri(document.uri)?.id)
         }
     }
