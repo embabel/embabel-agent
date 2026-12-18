@@ -1,0 +1,18 @@
+Write a single Clojure expression in SCI that returns a sequential collection of customer ID strings.
+Three synchronous callbacks: (renewing) returns customer IDs in report order, (completed id) returns
+the completed order count and (eligible n) is a predicate for the count.
+Use only those callbacks and pure clojure.core collection, sequence, arithmetic and local binding operations.
+Use let and fn as needed. No imports, def, IO, Java interop, libraries or external state.
+Respect call limits. Compute from the data returned at runtime. Handle ties and empty input.
+Return only source, without Markdown, comments or any explanatory text.
+The worker wraps your returned sequence as customerIds in the declared report.
+The qualified names below describe the host operations. Only use the short names above in the expression.
+Task: Identify customers eligible for a renewal discount
+Input: {}
+Return: {customerIds: string[]}
+customerService.renewing() -> string[]   [up to 1 calls]
+  CustomerService. All customer IDs up for renewal, in report order
+orderService.completed(customerId: string) -> integer   [up to 8 calls]
+  OrderService. Number of completed orders for this customer
+pricingService.eligible(completedOrders: integer) -> boolean   [up to 8 calls]
+  PricingService. Whether this completed order count qualifies for a renewal discount
