@@ -221,8 +221,8 @@ var report = CodeMode.using(context, sandbox)
   `ServiceCatalog`. Each call makes a new selection and replaces the previous one.
   There is no automatic scan or lookup on the Blackboard.
 - `@CodeModeRead` opts a method in. `@CodeModeWrite` requires an additional grant from
-  the caller. Registration rejects views without reads, conflicting markers
-  and ambiguous bindings before the model call. The host also rejects calls absent from the catalog.
+  the caller. A write-only view contributes zero operations until a grant is added.
+  Registration rejects unmarked views, conflicting markers and ambiguous bindings before the model call. The host also rejects calls absent from the catalog.
 - `@ScriptService` can name and describe a class or interface. Existing named views with
   `@ScriptRead` still work. Only named views participate in explicit context discovery.
   No annotation exports an entire implementation by default.
@@ -586,13 +586,13 @@ that receives a verified decline has a reliable answer. An Action with no report
 still have work to reconcile. The order ID and status lookup belong to the host, so the
 host can investigate even if JavaScript never returns.
 
-Two limits surfaced. The application has to encode its evidence rules, which can repeat
-part of the selection logic. Also, G currently requires a read on each selected view.
-The carrier exposes a service-level read that this draft never needed. A future grant
-could admit a write-only view without exposing an incidental read.
+The application still has to encode its evidence rules, which can repeat part of the
+selection logic. The carrier's service-level read is optional. A [write-only label
+printer](examples/aop/ShipmentRetryTest.kt) demonstrates explicit grants without any read method.
+See [the qualification results](../docs/qualification.md) for the split payout and retry cases.
 
 For local runs with the recorded drafts, leave `G_SCENARIO_AUTHOR` unset and run
-`mvn -o -Dtest=TripperTest,FulfillmentTest test`. For live runs, follow the
+`mvn -o -Dtest=TripperTest,FulfillmentTest,SplitPayoutTest test`. For live runs, follow the
 [remote setup](#reproduce-on-another-machine) below.
 
 ## Inspect a program and run it later
@@ -694,7 +694,7 @@ JVM and a remote container.
 ## Deliberate limits
 
 - Use public, synchronous methods explicitly marked as reads or writes. This prototype
-  requires at least one read per selected view and a supported return type for writes.
+  requires a supported return type for writes. A write-only view can start empty.
   The service owner declares the effect. The framework cannot infer whether an
   implementation has side effects.
 - Use non-null strings, booleans, signed 32-bit integers, finite doubles, concrete lists in
@@ -787,7 +787,7 @@ export G_SANDBOX_IMAGE=node:26-trixie
 mvn -o -Dtest=RemoteProviderTest,InventoryTransactionTest test
 G_SERVICES_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=DiscountActionTest test
 G_WRITE_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=RenewalWriteTest test
-G_SCENARIO_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=TripperTest,FulfillmentTest test
+G_SCENARIO_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=TripperTest,FulfillmentTest,SplitPayoutTest test
 G_AOP_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=ProxyParityTest test
 G_TX_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=TransactionalRenewalTest,TransactionPolicyTest test
 G_ENV_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=InvestigationTest,ScopedInvestigationTest,FluentTransactionTest,ProgrammingEnvironmentPolicyTest test

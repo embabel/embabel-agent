@@ -1,0 +1,15 @@
+== G.tripper/remote-live ==
+01 [proposed               ] Program                      source SHA-256 21d1aeb4164341cad098640f97527f788b94c7a80cd3940b69dd7bd79b881304, digest 50be3eba4abc6118841023652bd51218e437cd33e8d4d5585b407b8360eb1a0b
+02 [existing               ] Remote worker                da9aa3be44c1 linux/x64 Node v26.15.0, linked SHA-256 9307e8cba81f34be5b3be4e06eb6de08d99034bac7bdd05b1dc37611f6a4d7d4
+03 [existing               ] Spring proxy calls           venueService.nearby, accessService.stepFree, accessService.stepFree, accessService.stepFree, accessService.stepFree
+04 [proposed               ] 12 min, unknown entrance     PARTIAL value=VisitPlan(stepFree=[V23, V52], unverified=[V31]) gaps=[Unverified entrance at V31] RELEASED, RELEASED, RELEASED, RELEASED, RELEASED
+05 [existing               ] Remote worker                f3d35b38f119 linux/x64 Node v26.15.0, linked SHA-256 9307e8cba81f34be5b3be4e06eb6de08d99034bac7bdd05b1dc37611f6a4d7d4
+06 [existing               ] Spring proxy calls           venueService.nearby, accessService.stepFree, accessService.stepFree, accessService.stepFree, accessService.stepFree
+07 [proposed               ] 12 min, now verified         ACCEPTED value=VisitPlan(stepFree=[V23, V31, V52], unverified=[]) gaps=[] RELEASED, RELEASED, RELEASED, RELEASED, RELEASED
+08 [existing               ] Remote worker                8d6c3e4c79dd linux/x64 Node v26.15.0, linked SHA-256 9307e8cba81f34be5b3be4e06eb6de08d99034bac7bdd05b1dc37611f6a4d7d4
+09 [existing               ] Spring proxy calls           venueService.nearby
+10 [proposed               ] 2 min, none in range         ACCEPTED value=VisitPlan(stepFree=[], unverified=[]) gaps=[] RELEASED
+11 [existing               ] Remote worker                d8f6dd90cea2 linux/x64 Node v26.15.0, linked SHA-256 9307e8cba81f34be5b3be4e06eb6de08d99034bac7bdd05b1dc37611f6a4d7d4
+12 [existing               ] Spring proxy calls           venueService.nearby, accessService.stepFree, accessService.stepFree, accessService.stepFree
+13 [proposed               ] 12 min, lookup threw         FAILED value=null gaps=[Worker failed] RELEASED, RELEASED, RELEASED, FAILED
+14 [existing               ] Author                       1 model request for 4 fresh containers

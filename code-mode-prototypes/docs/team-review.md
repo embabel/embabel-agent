@@ -1,5 +1,9 @@
 # Team review of Embabel code mode and the sandbox
 
+For the next team review, start with the [delivery plan](delivery-and-release.md) and
+[qualification results](qualification.md). The retry experiment committed two labels
+for one Action history entry. It is the strongest reason to stage write support separately.
+
 **Decision requested** — Keep the application API, provider contracts, host enforcement and
 framework integrations in Embabel. Release execution providers independently. Offer a
 bounded evaluator for local arithmetic and an opt-in JavaScript isolate for pure

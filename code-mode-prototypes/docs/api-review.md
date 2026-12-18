@@ -124,8 +124,16 @@ The SpEL and SCI adapters accept only the three renewal reads and convert an ID 
 ## Choose how to accept the result
 
 - **`createObject<T>`** returns a decoded value only for `ACCEPTED`. A registered environment projects reads only. An explicitly supplied write-enabled catalog requires an assessment. If execution returns any other status, inspect `CodeModeException.outcome`. Authoring errors can propagate directly.
-- **`run<T>`** takes an assessment and returns an `Outcome<T>`. Use this for writes and for reads requiring evidence. The assessment receives the input, the decoded candidate, and the ordered calls whose responses the host released. A valid DTO can still contain an invented customer ID.
+- **`run<T>`** takes an assessment and returns an `Outcome<T>`. Use this for writes and for reads requiring evidence. The assessment receives a fresh reconstruction of the projected input, the decoded candidate, and the ordered calls whose responses the host released. A valid DTO can still contain an invented customer ID.
 - **`transactional()`** selects the Spring execution boundary. It requires a configured transaction manager and adds no authority. See [transaction semantics](architecture.md#transactions-and-worker-loss).
+
+### A write-only receiver
+
+A [label printer](../alternative-g-service-catalog/examples/aop/ShipmentRetryTest.kt) needs only
+`@CodeModeWrite fun issue(shipment: String): Int`. Passing the receiver exposes zero operations until
+the application grants `labelPrinter.issue`. An explicitly granted write also requires an assessment.
+The [retry experiment](qualification.md#one-action-history-entry-two-commits) shows why the service
+must still own the business key. The per-attempt budget resets on a new Action attempt.
 
 ### Example of an assessed write
 

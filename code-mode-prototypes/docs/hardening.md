@@ -2,6 +2,9 @@
 
 The host owns permission to run, call a service, send data back to the worker and accept a result. Keep the grant and the identity that issued it on the host. Each decision can change while a program runs.
 
+[The latest checks](qualification.md) include disconnects during application grants, read-only
+Spring callers, Java assessment failures, typed value conversion and Action retry behavior.
+
 ## Application API
 
 Configure a [SandboxPolicy](../alternative-f-typed-sandbox/main/api/SandboxPolicy.kt) when constructing the sandbox. The examples assume an application-owned `grant` for one request. A singleton must resolve the current grant correctly every time. Use caller dispatch for thread-bound identity or capture an explicit request-scoped authority.
@@ -49,6 +52,11 @@ A denied guest request does not establish whether a write occurred. Consult the 
 | A read completed | false | false |
 
 A custom scope can return `Reply.NotDispatched` only when it knows the receiver was never invoked. A generic `Reply.Denied` on a write stays conservative. The outcome aggregates this evidence across the attempt. It cannot discover side effects behind a method wrongly declared as a read. It cannot certify a commit, prove rollback or deduplicate across attempts. Use a stable business key and an independent record of committed effects.
+
+Both Spring wrappers refuse a write-capable environment in a read-only caller. The fluent path
+checks before generating a draft. The execution path checks again for supplied or retained programs.
+Read-only invocations still work. Standalone `CodeMode.write` only authors a program. It has no
+configured transaction manager or provider to consult.
 
 A Spring transaction includes synchronous participating operations and assessment. A pre-launch refusal does not mark an existing transaction for rollback. Revocation during assessment or a thrown assessment rolls back enlisted writes. The exception case returns a failed outcome with receipts. A runtime exception during transaction completion after an observed attempt produces `INDETERMINATE` and retains its receipts. The tests inject an exception before commit and another after commit. Zero rows survive the first case and one survives the second. The caller remains responsible for any outer transaction it owns. Control the time spent holding connections and locks.
 

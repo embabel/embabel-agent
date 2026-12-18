@@ -1,5 +1,7 @@
 # Embabel code mode prototype
 
+**Release review** · [Delivery plan and decision gates](docs/delivery-and-release.md) · [Test evidence and reproduction](docs/qualification.md)
+
 **Team review** · [Start here — decisions, security and demos](docs/team-review.md) · [Kotlin and Java API](docs/api-review.md) · [Runtime and SPIs](docs/architecture.md) · [Remote renewal results](docs/renewal-results.md)
 
 **Hardening review** · [Policy boundaries, write evidence and local/remote tests](docs/hardening.md)
@@ -32,7 +34,7 @@ each build on that base. All changes live under `code-mode-prototypes/`.
 
 ## Build and run
 
-Use the repository's Maven setup and JDK 25. First build the framework dependencies from
+Use the repository's Maven setup and JDK 21 or 25. The optional JavaScript isolate needs JDK 25. First build the framework dependencies from
 the repository root if the snapshot artifacts are unavailable locally. The prototype POM
 also uses the published 1.5.5 skills interfaces. It inherits the build parent from the root POM.
 
