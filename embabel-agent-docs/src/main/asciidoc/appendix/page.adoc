@@ -54,7 +54,8 @@ When a goal state is found, reconstruct the path by following predecessors
 
 ==== Forward and Backward Planning Optimization
 
-  The planner implements a two-pass optimization strategy to eliminate unnecessary actions:
+Once A* finds a plan, the backward and forward passes simplify that plan's action sequence.
+Removing a step from one plan leaves the action available for future plans.
 
 ===== Backward Planning Optimization
 
@@ -78,43 +79,24 @@ When a goal state is found, reconstruct the path by following predecessors
 
 ==== Pruning Planning Systems
 
-  The planner can prune entire planning systems to remove irrelevant actions:
+Before planning, `OptimizingGoapPlanner.prune` removes actions that cannot contribute to any selected goal.
+It keeps the goals and preserves the original order of the remaining actions.
 
-[tabs]
-====
-Java::
-+
-[source,java]
------
-PlanningSystem prune(PlanningSystem planningSystem) {
-    // Get all plans to all goals
-    List<Plan> allPlans = plansToGoals(planningSystem);
-    // Keep only actions that appear in at least one plan
-    Set<Action> filteredActions = planningSystem.getActions().stream()
-        .filter(action -> allPlans.stream()
-            .anyMatch(plan -> plan.getActions().contains(action)))
-        .collect(Collectors.toSet());
-    return planningSystem.withActions(filteredActions);
-}
------
+A precondition specifies a condition and its required value (`TRUE`, `FALSE`, or `UNKNOWN`).
+An effect describes a condition and the value an action is expected to produce.
+Starting with the preconditions of all selected goals, the planner keeps every action that produces
+a matching effect. It then traces the preconditions of those actions in the same way.
+An action is removed if none of its effects matches a precondition encountered during this search.
 
-Kotlin::
-+
-[source,kotlin]
------
-fun prune(planningSystem: PlanningSystem): PlanningSystem {
-    // Get all plans to all goals
-    val allPlans = plansToGoals(planningSystem)
-    // Keep only actions that appear in at least one plan
-    return planningSystem.copy(
-        actions = planningSystem.actions.filter { action ->
-            allPlans.any { plan -> plan.actions.contains(action) }
-        }.toSet()
-    )
-}
------
-====
+For example, a goal may be reached directly or after asking the user for clarification.
+Keeping only the actions in the cheapest initial plan would discard the clarification route.
+The agent re-evaluates conditions after each action, so a route that was unavailable at the start
+may become necessary. Pruning keeps both routes so that the planner can choose an executable
+plan based on the current world state and action costs.
 
+The planner indexes actions by effect once per pruning call. If two actions depend on each other's
+outputs, following their preconditions could lead back to the first action. The planner expands
+each retained action only once, so the search stops even in a dependency cycle.
 
 ===== Heuristic Function
 
@@ -131,16 +113,8 @@ fun prune(planningSystem: PlanningSystem): PlanningSystem {
 
 === Agent Pruning Process
 
-  When pruning an agent for specific goals:
-
-. Identify all known conditions in the planning system
-. Set initial state based on input conditions
-. Find all possible plans to each goal
-. Keep only actions that appear in at least one plan
-. Create a new agent with the pruned action set
-
-  This comprehensive approach ensures agents contain only the actions necessary to achieve their
-  designated goals, improving efficiency and preventing action leakage between different agents.
+When pruning an agent for specific goals, the framework uses the retained actions to create
+a new agent. It also keeps the conditions referenced by those actions.
 
 ==== Progress Determination Logic in A* GOAP Planning
 
