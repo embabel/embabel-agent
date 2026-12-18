@@ -65,33 +65,37 @@ abstract class OptimizingGoapPlanner(
      * This traversal is independent of the forward and backward optimization of a single plan.
      */
     override fun prune(planningSystem: ConditionPlanningSystem): ConditionPlanningSystem {
-        // Each effect is an expected output. Index all producers by both condition and value.
         val actions = planningSystem.actions.toList()
-        val producersByEffect = mutableMapOf<Pair<String, ConditionDetermination>, MutableList<Int>>()
-        actions.forEachIndexed { index, action ->
+        // Map each (condition name, expected value) to the indices of all actions that produce it.
+        val actionIndicesByEffect = mutableMapOf<Pair<String, ConditionDetermination>, MutableList<Int>>()
+        actions.forEachIndexed { actionIndex, action ->
             for ((condition, value) in action.effects) {
-                producersByEffect.getOrPut(condition to value) { mutableListOf() }.add(index)
+                actionIndicesByEffect.getOrPut(condition to value) { mutableListOf() }.add(actionIndex)
             }
         }
 
-        // A precondition can come from any goal or any action retained along any route.
+        // Start with all goal preconditions, then work backward through the actions that satisfy them.
         val pendingPreconditions = ArrayDeque<Pair<String, ConditionDetermination>>()
-        planningSystem.goals.forEach { pendingPreconditions.addAll(it.preconditions.toList()) }
-        val retained = BooleanArray(actions.size)
+        planningSystem.goals.forEach { goal -> pendingPreconditions.addAll(goal.preconditions.toList()) }
+        val isActionRetained = BooleanArray(actions.size)
         while (pendingPreconditions.isNotEmpty()) {
-            // Consume each producer list once, even if multiple routes share a precondition.
-            val producers = producersByEffect.remove(pendingPreconditions.removeFirst()) ?: continue
-            for (index in producers) {
-                // An action may supply several effects. Expand it once, including in cycles.
-                if (!retained[index]) {
-                    retained[index] = true
-                    pendingPreconditions.addAll(actions[index].preconditions.toList())
-                }
+            val precondition = pendingPreconditions.removeFirst()
+            // Remove the entry so shared preconditions are processed once. If no action
+            // produces this value or we already processed it, continue with the next one.
+            val matchingActionIndices = actionIndicesByEffect.remove(precondition) ?: continue
+            for (actionIndex in matchingActionIndices) {
+                // An action may satisfy several preconditions or belong to a cycle.
+                if (isActionRetained[actionIndex]) continue
+                isActionRetained[actionIndex] = true
+
+                // An action with no preconditions ends this path. Other queued paths still need tracing.
+                val action = actions[actionIndex]
+                pendingPreconditions.addAll(action.preconditions.toList())
             }
         }
 
         // Preserve the original action order regardless of dependency traversal order.
-        val retainedActions = actions.filterIndexedTo(mutableSetOf()) { index, _ -> retained[index] }
+        val retainedActions = actions.filterIndexedTo(mutableSetOf()) { index, _ -> isActionRetained[index] }
         loggerFor<OptimizingGoapPlanner>().info(
             "Pruning retained {} of {} actions relevant to goals",
             retainedActions.size,

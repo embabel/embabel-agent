@@ -31,6 +31,18 @@ class OptimizingGoapPlannerTest {
     inner class PlanningSystemPruningTests {
 
         @Test
+        fun `pruning continues with other preconditions when a dependency path ends`() {
+            val direct = ConditionAction("direct", post = listOf("first"))
+            val prepare = ConditionAction("prepare", post = listOf("ready"))
+            val finish = ConditionAction("finish", pre = listOf("ready"), post = listOf("second"))
+            val goal = ConditionGoal("goal", pre = listOf("externalInput", "first", "second"))
+            val system = ConditionPlanningSystem(listOf(direct, prepare, finish), goal)
+            val planner = AStarGoapPlanner(WorldStateDeterminer.fromMap())
+
+            assertEquals(listOf(direct, prepare, finish), planner.prune(system).actions.toList())
+        }
+
+        @Test
         fun `pruning a long dependency chain avoids repeated scans of action effects`() {
             var effectReads = 0
             val chain = (1..100).map { step ->
