@@ -16,6 +16,7 @@
 package com.embabel.agent.config.models.googlegenai
 
 import com.embabel.agent.spi.support.springai.ReasoningGenerationThinkingExtractor
+import org.springframework.ai.chat.messages.AssistantMessage
 import org.springframework.ai.google.genai.GoogleGenAiChatModel
 
 /**
@@ -25,4 +26,15 @@ import org.springframework.ai.google.genai.GoogleGenAiChatModel
  */
 internal object GoogleGenAiNativeThinkingExtractor : ReasoningGenerationThinkingExtractor(
     { it.metadata[GoogleGenAiChatModel.THOUGHT_METADATA_KEY] == true },
-)
+) {
+
+    /** The metadata key [GoogleGenAiChatModel] puts the candidate of each generation under. */
+    private const val CANDIDATE_INDEX = "candidateIndex"
+
+    /**
+     * The text parts of one candidate make one answer, joined as the Google GenAI SDK's own
+     * `GenerateContentResponse.text()` joins them. Parts of another candidate are left out.
+     */
+    override fun continuesAnswer(answer: AssistantMessage, next: AssistantMessage): Boolean =
+        answer.metadata[CANDIDATE_INDEX] == next.metadata[CANDIDATE_INDEX]
+}

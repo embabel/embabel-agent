@@ -39,8 +39,19 @@ fun interface SpringAiNativeThinkingExtractor {
      * The default recognises the separate reasoning generation that Anthropic models returned
      * through Spring AI 1.x, by its `signature` metadata. Providers that mark reasoning
      * generations differently override this, for example with [ReasoningGenerationThinkingExtractor].
+     *
+     * A provider that attaches its reasoning as metadata of the answer generation itself must
+     * return false here, or the answer is skipped. [extract] can still return that reasoning as
+     * native thinking blocks when no generation is classified as reasoning.
      */
     fun isReasoning(output: AssistantMessage): Boolean = output.metadata.containsKey("signature")
+
+    /**
+     * Whether [next], a later generation that is not reasoning, continues the answer that
+     * [answer] starts. Some providers split one answer over several generations: their text is
+     * joined to the answer in order. The default is false, so the answer is one generation.
+     */
+    fun continuesAnswer(answer: AssistantMessage, next: AssistantMessage): Boolean = false
 
     companion object {
         val NOOP = SpringAiNativeThinkingExtractor { emptyList() }

@@ -16,7 +16,14 @@
 package com.embabel.agent.config.models.googlegenai
 
 import com.embabel.agent.api.models.GoogleGenAiModels
+import com.embabel.agent.api.tool.Tool
+import com.embabel.agent.api.tool.ToolCallContext
+import com.embabel.agent.api.tool.config.ToolLoopConfiguration
+import com.embabel.agent.spi.loop.AutoCorrectionPolicy
 import com.embabel.agent.spi.loop.LlmMessageSender
+import com.embabel.agent.spi.loop.ToolInjectionStrategy
+import com.embabel.agent.spi.loop.ToolLoopFactory
+import com.embabel.agent.spi.support.ExecutorAsyncer
 import com.embabel.agent.spi.support.springai.SpringAiLlmService
 import com.embabel.chat.AssistantMessageWithToolCalls
 import com.embabel.chat.UserMessage
@@ -35,6 +42,9 @@ import org.springframework.ai.chat.model.Generation
 import org.springframework.ai.chat.prompt.Prompt
 import org.springframework.ai.google.genai.GoogleGenAiChatModel
 import org.springframework.beans.factory.support.DefaultListableBeanFactory
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import java.lang.reflect.InvocationTargetException
+import java.util.concurrent.Executor
 
 /**
  * With thoughts included, Gemini returns its reasoning as generations of their own, marked
@@ -89,6 +99,80 @@ class GoogleGenAiNativeThinkingTest {
         assertArrayEquals(byteArrayOf(1, 2), kept.single() as ByteArray)
     }
 
+    @Test
+    fun `answer parts of one candidate are joined, as Gemini's own response text joins them`() {
+        val response = senderReturning(
+            part(thought, isThought = true, CANDIDATE to 0),
+            part("""{"name":"July",""", isThought = false, CANDIDATE to 0),
+            part(""""temperature":98}""", isThought = false, CANDIDATE to 0),
+        ).call(listOf(UserMessage("Which month is hottest in Florida?")), emptyList())
+
+        assertEquals(answer, response.textContent)
+    }
+
+    @Test
+    fun `the answer of a second candidate is left out`() {
+        val response = senderReturning(
+            part(thought, isThought = true, CANDIDATE to 0),
+            part(answer, isThought = false, CANDIDATE to 0),
+            part("""{"name":"August","temperature":97}""", isThought = false, CANDIDATE to 1),
+        ).call(listOf(UserMessage("Which month is hottest in Florida?")), emptyList())
+
+        assertEquals(answer, response.textContent)
+    }
+
+    @Test
+    fun `a response of thoughts only gives a blank answer and a native thinking block`() {
+        val response = senderReturning(
+            part(thought, isThought = true, CANDIDATE to 0),
+        ).call(listOf(UserMessage("Which month is hottest in Florida?")), emptyList())
+
+        assertTrue(response.textContent.isBlank(), "thought text in the answer: ${response.textContent}")
+        assertEquals(listOf(thought), response.thinkingBlocks.map { it.content })
+    }
+
+    @Test
+    fun `the next request gives Gemini the tool calls in order, with the thought signature and without the thought`() {
+        val signature = byteArrayOf(7, 7)
+        val candidate = arrayOf("thoughtSignatures" to listOf(signature), CANDIDATE to 0)
+        val toolCalls = AssistantMessage.builder()
+            .content("")
+            .toolCalls(
+                listOf(
+                    AssistantMessage.ToolCall("call-1", "function", "get_weather", """{"city":"Miami"}"""),
+                    AssistantMessage.ToolCall("call-2", "function", "get_weather", """{"city":"Tampa"}"""),
+                )
+            )
+            .properties(mapOf(*candidate))
+            .build()
+        val prompts = mutableListOf<Prompt>()
+        val chatModel = object : ChatModel {
+            override fun call(prompt: Prompt): ChatResponse {
+                prompts += prompt
+                val parts = if (prompts.size == 1) {
+                    listOf(part(thought, isThought = true, *candidate), toolCalls)
+                } else {
+                    listOf(part(answer, isThought = false, CANDIDATE to 0))
+                }
+                return ChatResponse(parts.map { Generation(it) })
+            }
+        }
+        val service = autoConfiguredGemini()
+        val weather = Tool.create("get_weather", "The weather in a city") { Tool.Result.text("Sunny") }
+
+        val result = toolLoop(service.copy(chatModel = chatModel).createMessageSender(LlmOptions()))
+            .execute(listOf(UserMessage("What is the weather in Miami and Tampa?")), listOf(weather)) { it }
+
+        assertEquals(answer, result.result)
+        assertEquals(listOf(thought), result.thinkingBlocks.map { it.content })
+        val modelTurn = geminiRequest(service.chatModel as GoogleGenAiChatModel, prompts[1]).contents()
+            .single { it.role().orElse("") == "model" }
+            .parts().get()
+        assertTrue(modelTurn.none { it.text().isPresent }, "thought text sent back to Gemini: $modelTurn")
+        assertEquals(listOf("call-1", "call-2"), modelTurn.map { it.functionCall().get().id().get() })
+        assertArrayEquals(signature, modelTurn.first().thoughtSignature().get())
+    }
+
     private fun part(text: String, isThought: Boolean, vararg extra: Pair<String, Any>): AssistantMessage =
         AssistantMessage.builder()
             .content(text)
@@ -99,20 +183,61 @@ class GoogleGenAiNativeThinkingTest {
         val chatModel = object : ChatModel {
             override fun call(prompt: Prompt): ChatResponse = ChatResponse(parts.map { Generation(it) })
         }
-        return autoConfiguredModel().copy(chatModel = chatModel).createMessageSender(LlmOptions())
+        return autoConfiguredGemini().copy(chatModel = chatModel).createMessageSender(LlmOptions())
     }
 
-    private fun autoConfiguredModel(): SpringAiLlmService {
-        val beanFactory = DefaultListableBeanFactory()
-        GoogleGenAiModelsConfig(
-            apiKey = "test-key",
-            projectId = "",
-            location = "",
-            properties = GoogleGenAiProperties(),
-            observationRegistry = ObjectProviders.empty(),
-            configurableBeanFactory = beanFactory,
-        ).googleGenAiModelsInitializer()
-        return beanFactory.getBeansOfType(SpringAiLlmService::class.java).values
-            .single { it.name == GoogleGenAiModels.GEMINI_3_8_FLASH }
+    private fun toolLoop(sender: LlmMessageSender) =
+        ToolLoopFactory.create(
+            config = ToolLoopConfiguration(),
+            asyncer = ExecutorAsyncer(Executor { it.run() }),
+            defaultToolNotFoundPolicy = AutoCorrectionPolicy(),
+        ).create(
+            llmMessageSender = sender,
+            objectMapper = jacksonObjectMapper(),
+            injectionStrategy = ToolInjectionStrategy.NONE,
+            maxIterations = 4,
+            toolDecorator = null,
+            toolLoopInspectors = emptyList(),
+            toolLoopTransformers = emptyList(),
+            toolCallInspectors = emptyList(),
+            toolCallContext = ToolCallContext.EMPTY,
+        )
+
+    /**
+     * The request [GoogleGenAiChatModel.call] would send for [prompt], built but not sent, as in
+     * [GoogleGenAiToolResponseRequestTest]. Both steps are private to Spring AI.
+     */
+    private fun geminiRequest(chatModel: GoogleGenAiChatModel, prompt: Prompt): GoogleGenAiChatModel.GeminiRequest {
+        fun invoke(method: String, argument: Prompt): Any =
+            try {
+                GoogleGenAiChatModel::class.java
+                    .getDeclaredMethod(method, Prompt::class.java)
+                    .apply { isAccessible = true }
+                    .invoke(chatModel, argument)
+            } catch (e: InvocationTargetException) {
+                throw e.targetException
+            }
+        return invoke("createGeminiRequest", invoke("buildRequestPrompt", prompt) as Prompt)
+            as GoogleGenAiChatModel.GeminiRequest
     }
+
+    private companion object {
+        /** The metadata key that [GoogleGenAiChatModel] puts the candidate of each generation under. */
+        const val CANDIDATE = "candidateIndex"
+    }
+}
+
+/** The Gemini service the auto-configuration registers, with the real [GoogleGenAiChatModel]. Nothing is sent. */
+internal fun autoConfiguredGemini(): SpringAiLlmService {
+    val beanFactory = DefaultListableBeanFactory()
+    GoogleGenAiModelsConfig(
+        apiKey = "test-key",
+        projectId = "",
+        location = "",
+        properties = GoogleGenAiProperties(),
+        observationRegistry = ObjectProviders.empty(),
+        configurableBeanFactory = beanFactory,
+    ).googleGenAiModelsInitializer()
+    return beanFactory.getBeansOfType(SpringAiLlmService::class.java).values
+        .single { it.name == GoogleGenAiModels.GEMINI_3_8_FLASH }
 }

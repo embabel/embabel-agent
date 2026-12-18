@@ -30,6 +30,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.ai.chat.messages.AssistantMessage as SpringAiAssistantMessage
@@ -838,6 +839,71 @@ class SpringAiLlmMessageSenderTest {
 
             assertThat(response.message).isInstanceOf(AssistantMessageWithToolCalls::class.java)
             assertThat(response.textContent).doesNotContain("Let me think")
+        }
+
+        @Test
+        fun `a thought followed by a blank answer gives a blank answer, not the thought`() {
+            val response = senderReturning(
+                output("Let me think about July", "kind" to "reasoning"),
+                output(""),
+                extractor = markedReasoning,
+            ).call(listOf(UserMessage("hi")), emptyList())
+
+            assertThat(response.textContent).isBlank()
+            assertThat(response.thinkingBlocks.map { it.content }).containsExactly("Let me think about July")
+        }
+
+        @Test
+        fun `a response of reasoning only gives a blank answer that keeps the metadata`() {
+            val signatures = listOf(byteArrayOf(1, 2))
+            val response = senderReturning(
+                output("Let me think about July", "kind" to "reasoning", "thoughtSignatures" to signatures),
+                extractor = markedReasoning,
+            ).call(listOf(UserMessage("hi")), emptyList())
+
+            assertThat(response.textContent).isBlank()
+            assertThat(response.thinkingBlocks.map { it.content }).containsExactly("Let me think about July")
+            val message = response.message as AssistantMessageWithToolCalls
+            assertThat(message.metadata["thoughtSignatures"]).isSameAs(signatures)
+        }
+
+        @Test
+        fun `a blank answer generation before the JSON answer is skipped`() {
+            val response = senderReturning(
+                output(""),
+                output("""{"name":"July"}"""),
+            ).call(listOf(UserMessage("hi")), emptyList())
+
+            assertThat(response.textContent).isEqualTo("""{"name":"July"}""")
+        }
+
+        @Test
+        fun `answer generations that continue the answer are joined, others are left out`() {
+            val sameCandidate = object : ReasoningGenerationThinkingExtractor({ it.metadata["kind"] == "reasoning" }) {
+                override fun continuesAnswer(answer: SpringAiAssistantMessage, next: SpringAiAssistantMessage) =
+                    answer.metadata["candidate"] == next.metadata["candidate"]
+            }
+            val response = senderReturning(
+                output("Let me think about July", "kind" to "reasoning", "candidate" to 0),
+                output("""{"name":""", "candidate" to 0),
+                output(""""July"}""", "candidate" to 0),
+                output("""{"name":"August"}""", "candidate" to 1),
+                extractor = sameCandidate,
+            ).call(listOf(UserMessage("hi")), emptyList())
+
+            assertThat(response.textContent).isEqualTo("""{"name":"July"}""")
+        }
+
+        @Test
+        fun `a response without generations fails`() {
+            val chatModel = mockk<ChatModel> {
+                every { call(any<Prompt>()) } returns ChatResponse(emptyList())
+            }
+            val sender = SpringAiLlmMessageSender(chatModel, testChatOptions())
+
+            assertThatThrownBy { sender.call(listOf(UserMessage("hi")), emptyList()) }
+                .isInstanceOf(IllegalStateException::class.java)
+                .hasMessageContaining("no generations")
         }
     }
 
