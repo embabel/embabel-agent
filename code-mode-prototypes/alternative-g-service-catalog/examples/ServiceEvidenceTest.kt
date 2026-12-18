@@ -66,7 +66,7 @@ class ServiceEvidenceTest {
             .withAccess { _, args -> args.path("order").path("units").asInt() == 1 }
             .withAssessment { _, order, _ -> Assessment.Supported(order) }
         val scope = env.contract.bind.apply(Unit)
-        assertEquals(Reply.Denied, scope.write(operation, json.readTree("""{"order":{"units":3}}""")))
+        assertEquals(Reply.NotDispatched, scope.write(operation, json.readTree("""{"order":{"units":3}}""")))
         assertEquals(emptyList<Order>(), inventory.reservations)
     }
 

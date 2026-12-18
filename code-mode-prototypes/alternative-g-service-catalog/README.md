@@ -325,7 +325,9 @@ and assessment. Each participating service uses the same transaction manager.
 Only `ACCEPTED` with a committable transaction can return a value. Other statuses
 mark the transaction rollback-only, including a lost worker returning normally as
 `INDETERMINATE`. Partial results become `REJECTED` with their gaps and receipts
-preserved. Exceptions from assessment or transaction completion propagate to the host.
+preserved. An assessment exception produces a failed outcome with receipts. A
+completion exception after an observed attempt returns `INDETERMINATE` with receipts.
+The owner of an outer transaction remains responsible for its later commit.
 
 With no ambient transaction the template completes before returning. With an existing
 transaction, Spring's default `REQUIRED` joins it. Its owner controls final commit,

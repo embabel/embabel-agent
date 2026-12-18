@@ -39,6 +39,7 @@ class ProgramContract<I : Any, O : Any> @JvmOverloads constructor(
 
     init {
         require(version.isNotBlank() && deadline.isPositive && languageId.isNotBlank())
+        require(runCatching { deadline.toNanos() }.isSuccess) { "Deadline exceeds nanosecond range" }
         require(operations.distinctBy { it.name }.size == operations.size)
     }
 
@@ -73,6 +74,8 @@ interface Scope<O : Any> {
 sealed interface Reply {
     data class Released(val value: Any) : Reply
     data object Withheld : Reply
+    /** A trusted scope can distinguish a refusal before dispatch from one after a possible effect. */
+    data object NotDispatched : Reply
     data object Denied : Reply
 }
 
@@ -104,11 +107,16 @@ private fun digest(parts: List<String>): String {
     return HexFormat.of().formatHex(sha.digest())
 }
 
-enum class Disposition { RELEASED, WITHHELD, DENIED, FAILED }
+enum class Disposition { RELEASED, WITHHELD, DENIED, FAILED, IN_FLIGHT }
 /** A host decision about a reply. Delivery and the business transaction are separate facts. */
 data class Receipt @JvmOverloads constructor(
     val operation: String, val disposition: Disposition, val isWrite: Boolean = false,
-)
+    val writeMayHaveRun: Boolean = isWrite,
+) {
+    init {
+        require(if (isWrite) writeMayHaveRun || disposition == Disposition.DENIED else !writeMayHaveRun)
+    }
+}
 enum class Status { ACCEPTED, PARTIAL, REJECTED, REFUSED, FAILED, TIMED_OUT, CANCELLED, INDETERMINATE }
 
 /** Only ACCEPTED and PARTIAL have a value. A preflight refusal can precede authoring. */
@@ -116,6 +124,11 @@ class Outcome<O : Any> internal constructor(
     val status: Status,
     val program: Program?,
     val value: O?,
-    val gaps: List<String>,
-    val receipts: List<Receipt>,
-)
+    gaps: List<String>,
+    receipts: List<Receipt>,
+) {
+    val gaps: List<String> = java.util.List.copyOf(gaps)
+    val receipts: List<Receipt> = java.util.List.copyOf(receipts)
+    /** Conservative, attempt-local evidence. Even a rolled-back or unacknowledged write may have run. */
+    val writeMayHaveRun: Boolean = this.receipts.any { it.writeMayHaveRun }
+}

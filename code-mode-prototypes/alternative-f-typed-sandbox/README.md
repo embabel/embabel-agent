@@ -123,9 +123,11 @@ provider SPI, the program or the guest protocol.
 The [dispatcher](main/api/CallerDispatch.kt) lets the waiting thread handle one
 request at a time. Transport work runs on a separate virtual thread. The provider
 must return a handle promptly, respect the synchronous port, respond to
-`requestStop()` and finish cleanup. The host waits for any running application
-call and cleanup before returning, so a guest deadline cannot bound the duration
-of a host method. Apply independent limits to those methods.
+`requestStop()` and finish cleanup. The host waits for a running caller-thread
+method to finish. Apply independent limits to those methods. Both dispatch modes
+allow a 250 ms grace period for transport cleanup after termination. Cleanup
+can outlive the call. A provider-thread callback still running at return leaves
+an `IN_FLIGHT` receipt. See [policy and lifecycle](../docs/hardening.md).
 
 [Lifecycle tests](examples/worker/CallerDispatchTest.kt) cover start and await,
 stop, late replies, host errors and cleanup failures. See also

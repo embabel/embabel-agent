@@ -9,7 +9,9 @@ import com.embabel.agent.codemode.prototype.f.spi.HostPort
 import com.embabel.agent.codemode.prototype.f.spi.Profile
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import tools.jackson.core.JacksonException
+import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -152,74 +154,43 @@ private class RemoteHandle(
             "type" to "start", "run" to run, "source" to attempt.source,
             "input" to json.readTree(attempt.inputJson), "timeoutMs" to (remaining() / 1_000_000).coerceAtLeast(1),
         ))
-        val ready = receive()
-        val worker = ready.path("worker").asString()
-        val hash = ready.path("sha256").asString()
-        val container = Files.readString(cid).trim()
-        if (ready.path("type").asString() != "ready" || ready.path("run").asString() != run ||
-            hash != RemoteProvider.sha256(attempt.source) || container.length != 64 ||
-            worker != container.take(12) || ready.path("platform").asString() != "linux") return AttemptEnd.Lost
-        val engine = if (runtimePrefix == null) "Node ${ready.path("node").asString()}"
-            else ready.path("runtime").asString("").takeIf { it.startsWith(runtimePrefix) } ?: return AttemptEnd.Lost
-        val runtime = "linux/${ready.path("arch").asString()} $engine"
-        val session = Session(attempt.source, hash, worker, runtime)
-        record(session)
-        while (!end.isDone) {
-            val frame = receive()
-            val count = session.operations.size
-            when (frame.path("type").asString()) {
-                "call" -> {
-                    val operation = frame.path("operation")
-                    val args = frame.path("args")
-                    if (!frame.hasNumber("seq", count + 1) || !operation.isString || !args.isObject)
-                        return AttemptEnd.Lost
-                    if (count >= 64) return AttemptEnd.Failed("Worker call limit exceeded")
-                    if (end.isDone || remaining() == 0L) return AttemptEnd.TimedOut
-                    session.operations.add(operation.asString())
-                    val result = port.call(operation.asString(), json.writeValueAsString(args))
-                    if (end.isDone || remaining() == 0L) return AttemptEnd.TimedOut
-                    val reply = json.readTree(result)
-                    if (operation.asString() == killAfter && reply.path("kind").asString() == "ok") {
-                        // Use the host's cidfile, never a target supplied by JavaScript.
-                        check(container.matches(Regex("[0-9a-f]{64}")))
-                        val target = requireNotNull(System.getenv("G_SANDBOX_SSH"))
-                        val kill = ProcessBuilder("docker", "--host", "ssh://$target", "kill", "--signal=KILL", container).start()
-                        try {
-                            check(kill.waitFor(3, TimeUnit.SECONDS) && kill.exitValue() == 0)
-                            check(kill.inputStream.bufferedReader().readText().trim() == container)
-                        } finally {
-                            if (kill.isAlive) kill.destroyForcibly()
-                        }
-                        check(input.read() == -1) { "Expected EOF after Docker killed the worker" }
-                        session.killed = true
-                        return AttemptEnd.Lost
-                    }
-                    if (operation.asString() == crashAfter && reply.path("kind").asString() == "ok") {
-                        // Withhold the successful reply and wait for the remote process to close its stream.
-                        send(mapOf("type" to "crash", "run" to run, "seq" to count + 1))
-                        check(input.read() == -1) { "Expected EOF after worker termination" }
-                        return AttemptEnd.Lost
-                    }
-                    send(mapOf("type" to "reply", "seq" to count + 1, "reply" to reply))
-                }
-                "result" -> {
-                    if (!frame.has("value") || !frame.hasNumber("calls", count)) return AttemptEnd.Lost
-                    return AttemptEnd.Returned(json.writeValueAsString(frame.path("value")))
-                }
-                "timeout" -> return AttemptEnd.TimedOut
-                "failed" -> {
-                    session.diagnostic = frame.path("code").asString(frame.path("error").asString(""))
-                        .takeIf { it.matches(Regex("[A-Za-z_]{1,64}")) }
-                    return AttemptEnd.Failed(if (runtimePrefix == null) "Remote JavaScript failed" else "Remote evaluation failed")
-                }
-                else -> return AttemptEnd.Lost
-            }
+        // Docker writes the cidfile during startup. Read it only after the first frame.
+        val container by lazy { Files.readString(cid).trim() }
+        val frames = RemoteFrames(input, run, attempt.source, { container }, runtimePrefix, record)
+        return frames.exchange { session, seq, operation, args ->
+            dispatch(session, container, seq, operation, args)
         }
-        return end.join()
     }
 
-    private fun JsonNode.hasNumber(key: String, value: Int): Boolean =
-        path(key).let { it.isIntegralNumber && it.canConvertToInt() && it.intValue() == value }
+    private fun dispatch(session: Session, container: String, seq: Int, operation: String, args: JsonNode): AttemptEnd? {
+        if (end.isDone || remaining() == 0L) return AttemptEnd.TimedOut
+        val result = port.call(operation, json.writeValueAsString(args))
+        if (end.isDone || remaining() == 0L) return AttemptEnd.TimedOut
+        val reply = json.readTree(result)
+        if (operation == killAfter && reply.path("kind").stringValue() == "ok") {
+            // Use the host's cidfile, never a target supplied by JavaScript.
+            check(container.matches(Regex("[0-9a-f]{64}")))
+            val target = requireNotNull(System.getenv("G_SANDBOX_SSH"))
+            val kill = ProcessBuilder("docker", "--host", "ssh://$target", "kill", "--signal=KILL", container).start()
+            try {
+                check(kill.waitFor(3, TimeUnit.SECONDS) && kill.exitValue() == 0)
+                check(kill.inputStream.bufferedReader().readText().trim() == container)
+            } finally {
+                if (kill.isAlive) kill.destroyForcibly()
+            }
+            check(input.read() == -1) { "Expected EOF after Docker killed the worker" }
+            session.killed = true
+            return AttemptEnd.Lost
+        }
+        if (operation == crashAfter && reply.path("kind").stringValue() == "ok") {
+            // Withhold the successful reply and wait for the remote process to close its stream.
+            send(mapOf("type" to "crash", "run" to run, "seq" to seq))
+            check(input.read() == -1) { "Expected EOF after worker termination" }
+            return AttemptEnd.Lost
+        }
+        send(mapOf("type" to "reply", "seq" to seq, "reply" to reply))
+        return null
+    }
 
     private fun send(frame: Map<String, Any>) {
         val bytes = json.writeValueAsBytes(frame)
@@ -227,12 +198,6 @@ private class RemoteHandle(
         output.writeInt(bytes.size)
         output.write(bytes)
         output.flush()
-    }
-
-    private fun receive(): JsonNode {
-        val size = input.readInt()
-        if (size !in 1..MAX_FRAME) throw IOException("Invalid frame length")
-        return json.readTree(ByteArray(size).also { input.readFully(it) })
     }
 
     override fun await(): AttemptEnd = end.get()
@@ -249,7 +214,107 @@ private class RemoteHandle(
     }
 
     companion object {
-        private const val MAX_FRAME = 262144
         private val json = jacksonObjectMapper()
+    }
+}
+
+private const val MAX_FRAME = 262144
+
+/** One ordered worker stream. Only a validated call can reach the host. */
+internal class RemoteFrames(
+    private val input: DataInputStream,
+    private val run: String,
+    private val source: String,
+    private val containerId: () -> String,
+    private val runtimePrefix: String?,
+    private val record: (Session) -> Unit,
+) {
+    fun exchange(
+        dispatch: (Session, Int, String, JsonNode) -> AttemptEnd?,
+    ): AttemptEnd = try {
+        readFrames(dispatch)
+    } catch (_: IOException) {
+        AttemptEnd.Lost
+    } catch (_: JacksonException) {
+        AttemptEnd.Lost
+    }
+
+    private fun readFrames(
+        dispatch: (Session, Int, String, JsonNode) -> AttemptEnd?,
+    ): AttemptEnd {
+        val ready = receive()
+        val container = containerId()
+        val hash = RemoteProvider.sha256(source)
+        val worker = container.take(12)
+        val arch = ready.text("arch") ?: return AttemptEnd.Lost
+        if (ready.text("type") != "ready" || ready.text("run") != run || ready.text("sha256") != hash ||
+            !container.matches(Regex("[0-9a-f]{64}")) || ready.text("worker") != worker ||
+            ready.text("platform") != "linux" || arch.isBlank()) return AttemptEnd.Lost
+        val engine = if (runtimePrefix == null) {
+            val node = ready.text("node")?.takeIf { it.isNotBlank() } ?: return AttemptEnd.Lost
+            "Node $node"
+        } else {
+            ready.text("runtime")?.takeIf { it.isNotBlank() && it.startsWith(runtimePrefix) }
+                ?: return AttemptEnd.Lost
+        }
+        if (ready.size() != 7) return AttemptEnd.Lost
+        val session = Session(source, hash, worker, "linux/$arch $engine")
+        record(session)
+        var calls = 0
+        while (true) {
+            val frame = receive()
+            when (frame.text("type")) {
+                "call" -> {
+                    val operation = frame.text("operation") ?: return AttemptEnd.Lost
+                    val args = frame.path("args")
+                    if (frame.size() != 4 || frame.integer("seq") != calls + 1 || !args.isObject)
+                        return AttemptEnd.Lost
+                    if (calls >= 64) return AttemptEnd.Failed("Worker call limit exceeded")
+                    session.operations.add(operation)
+                    calls++
+                    dispatch(session, calls, operation, args)?.let { return it }
+                }
+                "result" -> {
+                    if (frame.size() != 3 || !frame.has("value") || frame.integer("calls") != calls)
+                        return AttemptEnd.Lost
+                    // Each worker exits after its terminal frame. Reject even a partial extra frame.
+                    if (input.read() != -1) return AttemptEnd.Lost
+                    return AttemptEnd.Returned(decoder.writeValueAsString(frame.path("value")))
+                }
+                "timeout" -> return if (frame.size() == 1) AttemptEnd.TimedOut else AttemptEnd.Lost
+                "failed" -> {
+                    if (frame.propertyNames().any { it !in failureFields } ||
+                        frame.has("position") && frame.integer("position") == null ||
+                        frame.has("code") && frame.text("code") == null ||
+                        frame.has("error") && frame.text("error") == null) return AttemptEnd.Lost
+                    session.diagnostic = (frame.text("code") ?: frame.text("error"))
+                        ?.takeIf { it.matches(Regex("[A-Za-z_]{1,64}")) }
+                    return AttemptEnd.Failed(if (runtimePrefix == null) "Remote JavaScript failed" else "Remote evaluation failed")
+                }
+                else -> return AttemptEnd.Lost
+            }
+        }
+    }
+
+    private fun JsonNode.text(key: String) = path(key).takeIf { it.isString }?.stringValue()
+
+    private fun JsonNode.integer(key: String) =
+        path(key).takeIf { it.isIntegralNumber && it.canConvertToInt() }?.intValue()
+
+    private fun receive(): JsonNode {
+        val size = input.readInt()
+        if (size !in 1..MAX_FRAME) throw IOException("Invalid frame length")
+        val bytes = ByteArray(size).also { input.readFully(it) }
+        val frame = decoder.readTree(bytes.decodeToString(throwOnInvalidSequence = true))
+        if (!frame.isObject) throw IOException("Expected worker object")
+        return frame
+    }
+
+    companion object {
+        private val failureFields = setOf("type", "code", "position", "error")
+        private val decoder = JsonMapper.builder()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+            .build()
     }
 }

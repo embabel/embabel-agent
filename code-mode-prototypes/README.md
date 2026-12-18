@@ -2,6 +2,8 @@
 
 **Team review** · [Kotlin and Java API](docs/api-review.md) · [Runtime and SPIs](docs/architecture.md) · [Remote renewal results](docs/renewal-results.md)
 
+**Hardening review** · [Policy boundaries, write evidence and local/remote tests](docs/hardening.md)
+
 An Action can ask a model to write a small program against selected application services.
 The program runs in a worker. The host checks each call against the current catalog, invokes
 the managed receiver, and checks the result before handing a typed value back to the Action.

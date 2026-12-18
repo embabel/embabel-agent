@@ -5,6 +5,7 @@ import com.embabel.agent.codemode.prototype.f.api.Control
 import com.embabel.agent.codemode.prototype.f.api.Outcome
 import com.embabel.agent.codemode.prototype.f.api.Program
 import com.embabel.agent.codemode.prototype.f.api.Status
+import com.embabel.agent.codemode.prototype.f.api.SandboxPolicy
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
@@ -17,9 +18,13 @@ import org.springframework.transaction.support.TransactionTemplate
 open class SpringServiceSandbox(
     provider: SandboxProvider,
     manager: PlatformTransactionManager,
+    policy: SandboxPolicy,
     vararg required: Control,
-) : ServiceSandbox(provider, CallbackThread.CALLER, *required) {
-    private val atomic by lazy { TransactionalServiceSandbox(provider, manager, *required) }
+) : ServiceSandbox(provider, CallbackThread.CALLER, policy, *required) {
+    constructor(provider: SandboxProvider, manager: PlatformTransactionManager, vararg required: Control) :
+        this(provider, manager, SandboxPolicy(), *required)
+
+    private val atomic by lazy { TransactionalServiceSandbox(provider, manager, policy, *required) }
     private val outside = TransactionTemplate(manager).apply {
         propagationBehavior = TransactionDefinition.PROPAGATION_NOT_SUPPORTED
     }
@@ -41,8 +46,12 @@ open class SpringServiceSandbox(
 class TransactionalServiceSandbox(
     provider: SandboxProvider,
     manager: PlatformTransactionManager,
+    policy: SandboxPolicy,
     vararg required: Control,
-) : SpringServiceSandbox(provider, manager, *required) {
+) : SpringServiceSandbox(provider, manager, policy, *required) {
+    constructor(provider: SandboxProvider, manager: PlatformTransactionManager, vararg required: Control) :
+        this(provider, manager, SandboxPolicy(), *required)
+
     internal override fun transactional(): ServiceSandbox = this
 
     private val transactions = TransactionTemplate(manager).apply { name = "code-mode" }
@@ -51,15 +60,26 @@ class TransactionalServiceSandbox(
         environment: ServiceEnvironment<I, O>,
         program: Program,
         input: I,
-    ): Outcome<O> = checkNotNull(transactions.execute { tx ->
-        val outcome = super.run(environment, program, input)
-        if (outcome.status == Status.ACCEPTED && !tx.isRollbackOnly) return@execute outcome
+    ): Outcome<O> {
+        var observed: Outcome<O>? = null
+        return try {
+            checkNotNull(transactions.execute { tx ->
+                val outcome = super.run(environment, program, input)
+                observed = outcome
+                if (outcome.status == Status.REFUSED) return@execute outcome
+                if (outcome.status == Status.ACCEPTED && !tx.isRollbackOnly) return@execute outcome
 
-        // Failed attempts often return normally. Never publish a value backed by rolled-back writes.
-        tx.setRollbackOnly()
-        if (outcome.value == null) outcome else Outcome(
-            Status.REJECTED, outcome.program, null,
-            outcome.gaps + "Transaction marked for rollback", outcome.receipts,
-        )
-    })
+                tx.setRollbackOnly()
+                if (outcome.value == null) outcome else Outcome(
+                    Status.REJECTED, outcome.program, null,
+                    outcome.gaps + "Transaction marked for rollback", outcome.receipts,
+                )
+            })
+        } catch (failure: RuntimeException) {
+            // A completion callback can fail on either side of the durable commit.
+            val attempt = observed ?: throw failure
+            Outcome(Status.INDETERMINATE, attempt.program, null,
+                attempt.gaps + "Transaction completion failed", attempt.receipts)
+        }
+    }
 }

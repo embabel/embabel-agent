@@ -221,7 +221,8 @@ private class PostingFixture(spring: AnnotationConfigApplicationContext, private
         val calls = if (onlyFirst) listOf(DISCOUNT) else listOf(DISCOUNT, POST)
         assertEquals(calls, outcome.receipts.map { it.operation })
         assertTrue(outcome.receipts.all { it.isWrite })
-        assertEquals(Disposition.RELEASED, outcome.receipts.first().disposition)
+        val release = if (case == Scenario.DEADLINE) Disposition.WITHHELD else Disposition.RELEASED
+        assertEquals(release, outcome.receipts.first().disposition)
         if (!onlyFirst) assertEquals(if (secondFails) Disposition.FAILED else Disposition.RELEASED,
             outcome.receipts.last().disposition)
         assertEquals(if (case.atomic || onlyFirst) 1 else 2, phases.count { it == "begin" })

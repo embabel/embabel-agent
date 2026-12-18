@@ -240,14 +240,15 @@ private class Binding(
     }
 
     fun invoke(args: JsonNode): Reply {
-        if (!args.isObject || args.size() != arguments.size) return Reply.Denied
+        val refusal = if (function.isWrite) Reply.NotDispatched else Reply.Denied
+        if (!args.isObject || args.size() != arguments.size) return refusal
         val values = function.parameters.mapIndexed { i, parameter ->
-            val node = args.get(parameter.name) ?: return Reply.Denied
-            if (!arguments[i].accepts(node)) return Reply.Denied
+            val node = args.get(parameter.name) ?: return refusal
+            if (!arguments[i].accepts(node)) return refusal
             arguments[i].decode(node)
         }
         // Each decision sees the arguments dispatched, independent of edits made by a previous check.
-        if (authorizeWrite?.test(args.deepCopy()) == false) return Reply.Denied
+        if (authorizeWrite?.test(args.deepCopy()) == false) return refusal
         val value = try {
             invocable.invoke(bean, *values.toTypedArray())
         } catch (e: InvocationTargetException) {

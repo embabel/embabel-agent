@@ -96,7 +96,7 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
         private fun dispatch(operation: String, args: JsonNode, isWrite: Boolean): Reply {
             val submitted = args.deepCopy()
             fun authorized() = access.all { it.test(operation, submitted.deepCopy()) }
-            if (!authorized()) return Reply.Denied
+            if (!authorized()) return if (isWrite) Reply.NotDispatched else Reply.Denied
             val reply = catalog.invoke(operation, submitted, isWrite)
             if (reply is Reply.Released) {
                 if (!authorized()) return Reply.Denied

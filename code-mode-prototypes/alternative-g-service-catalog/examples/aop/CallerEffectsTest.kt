@@ -59,7 +59,8 @@ class CallerEffectsTest {
                     val elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
                     assertEquals(expected, result.status)
                     assertNull(result.value)
-                    assertEquals(listOf(Receipt(operation, Disposition.RELEASED, true)), result.receipts)
+                    val release = if (expected == Status.TIMED_OUT) Disposition.WITHHELD else Disposition.RELEASED
+                    assertEquals(listOf(Receipt(operation, release, true)), result.receipts)
                     assertSame(owner, trace.events.single { it.phase == "body" }.thread)
                     assertTrue(trace.events.any { it.phase == "aspect-out" })
                     assertFalse(owner.isInterrupted)

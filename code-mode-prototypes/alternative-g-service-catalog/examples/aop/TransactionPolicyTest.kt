@@ -3,6 +3,11 @@ package com.embabel.agent.codemode.prototype.g.aop
 import com.embabel.agent.codemode.prototype.f.api.Assessment
 import com.embabel.agent.codemode.prototype.f.api.Draft
 import com.embabel.agent.codemode.prototype.f.api.Status
+import com.embabel.agent.codemode.prototype.f.api.Boundary
+import com.embabel.agent.codemode.prototype.f.api.SandboxPolicy
+import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
+import com.embabel.agent.codemode.prototype.g.remote.RemoteProvider
+import com.embabel.agent.codemode.prototype.g.spring.SpringServiceSandbox
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.CodeMode
 import com.embabel.agent.codemode.prototype.g.api.ServiceAssessment
@@ -12,12 +17,15 @@ import com.embabel.agent.test.unit.FakeOperationContext
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.jdbc.support.JdbcTransactionManager
 import org.springframework.security.authentication.TestingAuthenticationToken
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.transaction.support.TransactionTemplate
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /** Scripted Action API controls. The remote proof separately authors a typed, reusable program. */
 class TransactionPolicyTest {
@@ -36,17 +44,46 @@ class TransactionPolicyTest {
     private fun rows() = spring.getBean(JdbcTemplate::class.java)
         .queryForObject("select count(*) from discount", Int::class.javaObjectType)
 
-    private fun invoke(tail: String, assess: ServiceAssessment<Unit, Int>) =
+    private fun invoke(tail: String, runtime: ServiceSandbox = sandbox, assess: ServiceAssessment<Unit, Int>) =
         FakeOperationContext.create().let { context ->
             SecurityContextHolder.setContext(SecurityContextHolder.createEmptyContext().apply {
                 authentication = TestingAuthenticationToken("agent-alex", null, "renewal:apply")
             })
             context.expectResponse(Draft("function main(input) { var amount = securedPricing.applyDiscount('C41'); $tail }"))
-            CodeMode.using(context, sandbox)
+            CodeMode.using(context, runtime)
                 .withServices(spring.getBean(SecuredPricing::class.java))
                 .allowWrite("securedPricing.applyDiscount") { it.path("customerId").asString() == "C41" }
+                .transactional()
                 .run<Int>("Apply the approved discount", assess)
         }
+
+    @Test fun `a revoked final grant rolls back the local write`() = revokeDuringAssessment(RhinoProvider())
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "G_SANDBOX_SSH", matches = ".+")
+    fun `a revoked final grant rolls back the remote write`() = revokeDuringAssessment(RemoteProvider())
+
+    private fun revokeDuringAssessment(provider: SandboxProvider) {
+        var current = true
+        val checks = mutableListOf<Boundary>()
+        val policy = SandboxPolicy { boundary ->
+            checks += boundary
+            current
+        }
+        val runtime = SpringServiceSandbox(provider, manager, policy)
+        val outcome = invoke(success, runtime) { _, amount, _ ->
+            assertEquals(1, rows())
+            current = false
+            Assessment.Supported(amount)
+        }
+        assertEquals(listOf(Boundary.AUTHOR, Boundary.START, Boundary.START, Boundary.CALL,
+            Boundary.RELEASE, Boundary.ACCEPT), checks)
+        assertEquals(Status.REJECTED, outcome.status)
+        assertNull(outcome.value)
+        assertTrue(outcome.receipts.single().isWrite)
+        assertEquals(0, rows())
+        assertEquals(1, trace.events.count { it.phase == "rollback" })
+    }
 
     @Test fun `a JS exception returned as a failed outcome rolls back the host write`() {
         val result = invoke("throw new Error('no report');") { _, _, _ -> error("No assessment expected") }
@@ -55,14 +92,28 @@ class TransactionPolicyTest {
         assertEquals(0, rows())
     }
 
-    @Test fun `an assessment exception propagates after rollback`() {
-        val failure = IllegalStateException("Host assessment unavailable")
-        assertSame(failure, assertThrows(IllegalStateException::class.java) {
-            invoke(success) { _, _, _ ->
-                assertEquals(1, rows())
-                throw failure
-            }
-        })
+    @Test fun `an assessment exception retains receipts after rollback`() {
+        val result = invoke(success) { _, _, _ ->
+            assertEquals(1, rows())
+            error("Host assessment unavailable")
+        }
+        assertEquals(Status.FAILED, result.status)
+        assertTrue(result.writeMayHaveRun)
+        assertEquals(1, result.receipts.size)
+        assertNull(result.value)
+        assertEquals(listOf("Assessment failed"), result.gaps)
+        assertEquals(0, rows())
+    }
+
+    @Test fun `refusal before worker launch does not poison an existing transaction`() {
+        val policy = SandboxPolicy { it != Boundary.START }
+        val runtime = SpringServiceSandbox(RhinoProvider(), manager, policy)
+        TransactionTemplate(manager).executeWithoutResult { outer ->
+            val result = invoke(success, runtime) { _, _, _ -> error("Not reached") }
+            assertEquals(Status.REFUSED, result.status)
+            assertFalse(result.writeMayHaveRun)
+            assertFalse(outer.isRollbackOnly)
+        }
         assertEquals(0, rows())
     }
 
@@ -79,5 +130,30 @@ class TransactionPolicyTest {
         }
         assertEquals(0, rows())
         assertEquals(1, trace.events.count { it.phase == "rollback" })
+    }
+
+    @Test fun `failure before commit retains evidence and no rows`() = completionFailure(afterCommit = false)
+
+    @Test fun `failure after commit retains evidence and the committed row`() = completionFailure(afterCommit = true)
+
+    private fun completionFailure(afterCommit: Boolean) {
+        val outcome = invoke(success) { _, amount, _ ->
+            TransactionSynchronizationManager.registerSynchronization(object : TransactionSynchronization {
+                override fun beforeCommit(readOnly: Boolean) {
+                    if (!afterCommit) error("Synthetic failure before commit")
+                }
+                override fun afterCommit() {
+                    if (afterCommit) error("Synthetic failure after commit")
+                }
+            })
+            Assessment.Supported(amount)
+        }
+        assertEquals(Status.INDETERMINATE, outcome.status)
+        assertNull(outcome.value)
+        assertNotNull(outcome.program)
+        assertTrue(outcome.writeMayHaveRun)
+        assertEquals(1, outcome.receipts.size)
+        assertEquals(listOf("Transaction completion failed"), outcome.gaps)
+        assertEquals(if (afterCommit) 1 else 0, rows())
     }
 }

@@ -12,7 +12,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-/** One mailbox per run. Only the thread draining it may enter the application's port. */
+/** Both modes bound the transport wait. Only caller dispatch hands callbacks to the waiting thread. */
 internal class CallerDispatch(private val attempt: Attempt, private val host: HostPort) {
     private enum class Phase { READY, CALLING, CLOSED }
 
@@ -68,9 +68,9 @@ internal class CallerDispatch(private val attempt: Attempt, private val host: Ho
         }
     }
 
-    private fun drive(provider: SandboxProvider) {
+    private fun drive(open: () -> AttemptHandle, beforeCleanup: () -> Unit) {
         try {
-            val result = provider.start(attempt, relay).use { handle ->
+            val result = open().use { handle ->
                 active.set(handle)
                 try {
                     if (end.isDone) {
@@ -87,6 +87,7 @@ internal class CallerDispatch(private val attempt: Attempt, private val host: Ho
                     }
                 } finally {
                     phase.set(Phase.CLOSED)
+                    beforeCleanup()
                     active.set(null)
                 }
             }
@@ -98,13 +99,32 @@ internal class CallerDispatch(private val attempt: Attempt, private val host: Ho
         }
     }
 
-    fun run(provider: SandboxProvider): AttemptEnd {
+    fun run(
+        provider: SandboxProvider,
+        callbacks: CallbackThread = CallbackThread.CALLER,
+        closePort: () -> Unit = {},
+    ): AttemptEnd {
         if (Thread.currentThread().isInterrupted) return AttemptEnd.Cancelled
         if (expired()) return AttemptEnd.TimedOut
-        end.whenComplete { _, _ -> events.offer(wake) }
-        // A provider can issue calls in start or await. Neither may block the owner.
+        val direct = callbacks == CallbackThread.PROVIDER
+        end.whenComplete { _, _ ->
+            if (direct) closePort()
+            events.offer(wake)
+        }
+        // PROVIDER decorators can capture a scoped identity synchronously in start. CALLER
+        // must start off-thread because a synchronous callback needs the owner's mailbox.
+        val started = if (direct) try {
+            provider.start(attempt, host)
+        } catch (_: IOException) {
+            return AttemptEnd.Lost
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return AttemptEnd.Cancelled
+        } catch (_: RuntimeException) {
+            return AttemptEnd.Lost
+        } else null
         val driver = Thread.ofVirtual().name("sandbox-transport").inheritInheritableThreadLocals(false)
-            .start { drive(provider) }
+            .start { drive({ started ?: provider.start(attempt, relay) }) { if (direct) closePort() } }
         var interrupted = false
         try {
             while (!end.isDone) {

@@ -190,6 +190,10 @@ val outcome = sandbox.run(env, program, Request("tea"))
 
 Supplying source and reusing a retained `Program` both skip the author. Rebuild the environment with current receivers and permissions for each new caller. A compatible program reads fresh data and can repeat effects. The prototype provides no persistent approval store or automatic retry.
 
+## Apply host policy
+
+An application can bind a [sandbox policy](hardening.md) to a trusted request scope, then inject the resulting sandbox into its programming environment. Check `outcome.writeMayHaveRun` before considering a retry. A refusal after a service executes can leave a write even though the result is absent.
+
 ## Decisions for maintainers
 
 | Question | Recommendation | Trade-off |

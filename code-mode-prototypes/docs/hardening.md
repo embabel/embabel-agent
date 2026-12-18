@@ -1,0 +1,76 @@
+# Sandbox policy and failure semantics
+
+The host owns permission to run, call a service, send data back to the worker and accept a result. Keep the grant and the identity that issued it on the host. Each decision can change while a program runs.
+
+## Application API
+
+Configure a [SandboxPolicy](../alternative-f-typed-sandbox/main/api/SandboxPolicy.kt) when constructing the sandbox. The examples assume an application-owned `grant` for one request. A singleton must resolve the current grant correctly every time. Use caller dispatch for thread-bound identity or capture an explicit request-scoped authority.
+
+```kotlin
+val policy = SandboxPolicy(maxSourceBytes = 32_768, maxValueBytes = 16_384, maxCalls = 12) {
+    boundary -> grant.isCurrent() && grant.permits(boundary)
+}
+val runtime = SpringServiceSandbox(provider, transactionManager, policy)
+val environment = ProgrammingEnvironment(runtime) { context ->
+    approvedCatalogFor(context)
+}
+```
+
+Java can use the same policy for a standalone program.
+
+```java
+var policy = new SandboxPolicy(32_768, 16_384, 12,
+        boundary -> grant.isCurrent() && grant.permits(boundary));
+var sandbox = new Sandbox(provider, null, CallbackThread.CALLER, policy);
+var outcome = sandbox.run(contract, program, input);
+```
+
+The default predicate allows all phases. The default limits are 256 KiB per UTF-8 source or value and 64 callbacks across all operations. The sandbox checks draft and linked source separately, plus projected input, JSON arguments, successful reply envelopes and candidate output. These checks occur on materialized values. Providers still need independent framing, allocation, computation and lifecycle limits. Individual methods keep their own call budgets.
+
+| Check | When it runs | Failure behavior |
+| --- | --- | --- |
+| `AUTHOR` | Before the fluent generation path or F's `generateAndRun` asks for a draft | Refuse before a model call. Direct G `CodeMode.write` has no sandbox and needs separate authoring policy. |
+| `START` | Before binding input and again after projection and linking, including retained source | Refuse before launching a worker. |
+| `CALL` | Before invoking a registered host operation within its budget | Reject the request and close callback access. |
+| `RELEASE` | After a host operation produces a value, before returning the serialized reply | Suppress the reply and reject a normal guest result. Effects can remain. |
+| `ACCEPT` | After successful assessment, before returning a supported value | Reject the candidate, including partial values. |
+
+Checks must tolerate repetition. A throwing predicate fails closed. Use the service catalog and argument-specific predicates to authorize individual operations. The stage check receives only the boundary. It cannot identify a particular operation or principal on its own. Keep policy checks and input projection free of side effects.
+
+## What can be retried?
+
+A denied guest request does not establish whether a write occurred. Consult the [receipt](../alternative-f-typed-sandbox/main/api/ProgramContract.kt) and reconcile with the business service. Both service calls below return a denied guest reply.
+
+| Observation | `isWrite` | `writeMayHaveRun` |
+| --- | --- | --- |
+| The host blocked delivery to a registered write method | true | false |
+| The method ran and the grant changed before the reply | true | true |
+| The worker stopped during a dispatched write | true | true |
+| A read completed | false | false |
+
+A custom scope can return `Reply.NotDispatched` only when it knows the receiver was never invoked. A generic `Reply.Denied` on a write stays conservative. The outcome aggregates this evidence across the attempt. It cannot discover side effects behind a method wrongly declared as a read. It cannot certify a commit, prove rollback or deduplicate across attempts. Use a stable business key and an independent record of committed effects.
+
+A Spring transaction includes synchronous participating operations and assessment. A pre-launch refusal does not mark an existing transaction for rollback. Revocation during assessment or a thrown assessment rolls back enlisted writes. The exception case returns a failed outcome with receipts. A runtime exception during transaction completion after an observed attempt produces `INDETERMINATE` and retains its receipts. The tests inject an exception before commit and another after commit. Zero rows survive the first case and one survives the second. The caller remains responsible for any outer transaction it owns. Control the time spent holding connections and locks.
+
+## Provider contract
+
+A provider must start promptly, issue synchronous calls one at a time and stop using the port before reporting completion. The host closes the port at termination. A retained port cannot invoke a service during cleanup. A failed or denied call prevents further dispatch. The host rejects a nominal success with overlapping calls. An unfinished host operation can leave an `IN_FLIGHT` receipt even if the worker reports success.
+
+Both modes wait for the provider's result on a virtual thread. With `PROVIDER`, start runs synchronously on the invoking thread so a host decorator can capture a scoped identity. Start must return promptly. It can block the caller if the provider does not cooperate. A callback can still be running when the caller returns. With `CALLER`, start runs on the transport thread. An already-started application method can outlast the worker deadline and the caller waits for it. The host requests a stop on timeout or cancellation and allows 250 ms for transport cleanup after termination. Providers must make stop and close thread-safe. A returned result cannot prove that a remote process actually stopped.
+
+The remote example expects one matching startup message, strictly typed frames, sequential callbacks, the exact reported callback count and EOF after success. It rejects duplicate JSON fields, trailing data and bad framing. It still trusts the Docker host, worker and image. The local child JVM runs with the launching user's OS authority. Use synthetic inputs. The tests establish application behavior within these fixtures.
+
+## Reproduce
+
+From [the prototype module](../README.md#build-and-run), run `mvn test`. The same tests can exercise an independent Docker machine using the [remote setup](../alternative-g-service-catalog/README.md#reproduce-on-another-machine). Check the skip count.
+
+```sh
+mvn -Dtest=SandboxPolicyTest,CallerDispatchLifecycleTest,ServiceEvidenceTest,RemoteFramesTest test
+mvn -Dtest=SandboxParityTest,ServicePolicyParityTest,TransactionPolicyTest,RemoteProviderTest test
+```
+
+The [standalone tests](../alternative-g-service-catalog/examples/remote/SandboxParityTest.kt) cover incorrect argument types, withheld evidence, denied calls, exhausted budgets, invalid results and changed access on reuse. The [service tests](../alternative-g-service-catalog/examples/remote/ServicePolicyParityTest.kt) compare denial before dispatch with revocation after a real effect. The [transaction controls](../alternative-g-service-catalog/examples/aop/TransactionPolicyTest.kt) inspect actual JDBC state. None requires a live model.
+
+## Compatibility for prototype adopters
+
+Existing Action syntax and constructor calls still work. `Profile` and `ServiceCall` protect their snapshots and lose Kotlin data-class helpers. Update exhaustive matches for `Reply.NotDispatched` and `Disposition.IN_FLIGHT`. Older traces can show a late reply as released. The current host records a reply withheld by the deadline as `WITHHELD`.
