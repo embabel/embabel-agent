@@ -64,6 +64,12 @@ class OpenAiModelsConfigApiKeyTest {
     }
 
     @Test
+    fun `a blank OPENAI_API_KEY with a blank configured api-key fails fast`() {
+        val e = assertThrows<IllegalStateException> { config(envApiKey = "", propertyApiKey = "  ") }
+        assertTrue(e.message!!.contains("OPENAI_API_KEY"))
+    }
+
+    @Test
     fun `a set OPENAI_API_KEY still takes precedence over the configured api-key`() {
         assertEquals("env-key", apiKeyOf(config(envApiKey = "env-key", propertyApiKey = "property-key")))
     }

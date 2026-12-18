@@ -59,6 +59,12 @@ class AnthropicModelsConfigApiKeyTest {
     }
 
     @Test
+    fun `a blank ANTHROPIC_API_KEY with a blank configured api-key fails fast`() {
+        val e = assertThrows<IllegalStateException> { config(envApiKey = "", propertyApiKey = "  ") }
+        assertTrue(e.message!!.contains("ANTHROPIC_API_KEY"))
+    }
+
+    @Test
     fun `a set ANTHROPIC_API_KEY still takes precedence over the configured api-key`() {
         assertEquals("env-key", apiKeyOf(config(envApiKey = "env-key", propertyApiKey = "property-key")))
     }

@@ -62,6 +62,12 @@ class MistralAiModelsConfigApiKeyTest {
     }
 
     @Test
+    fun `a blank MISTRAL_API_KEY with a blank configured api-key fails fast`() {
+        val e = assertThrows<IllegalStateException> { config(envApiKey = "", propertyApiKey = "  ") }
+        assertTrue(e.message!!.contains("MISTRAL_API_KEY"))
+    }
+
+    @Test
     fun `a set MISTRAL_API_KEY still takes precedence over the configured api-key`() {
         assertEquals("env-key", apiKeyOf(config(envApiKey = "env-key", propertyApiKey = "property-key")))
     }
