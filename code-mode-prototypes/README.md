@@ -1,5 +1,7 @@
 # Embabel code mode prototype
 
+**Team review** · [Kotlin and Java API](docs/api-review.md) · [Runtime and SPIs](docs/architecture.md) · [Remote renewal results](docs/renewal-results.md)
+
 An Action can ask a model to write a small program against selected application services.
 The program runs in a worker. The host checks each call against the current catalog, invokes
 the managed receiver, and checks the result before handing a typed value back to the Action.
@@ -12,6 +14,17 @@ uses a single Action, three read methods and three different requests. The langu
 supplies author instructions, validates the calling convention and links the worker source.
 A [provider](alternative-f-typed-sandbox/main/spi/SandboxProvider.kt) advertises one versioned
 language ID. Selecting a different language requires a matching provider.
+
+## What to review
+
+1. **Application API** — Should a registered environment expose all its approved reads by default? Selectors can narrow that scope for one request. Writes require an explicit grant and a business check.
+2. **Provider API** — Can `ServiceLanguage` and `SandboxProvider` evolve independently? Try the same Action with a different worker. The sandbox also supports supplied and retained programs without a model.
+3. **Evidence** — Compare the [failed SpEL median](alternative-g-service-catalog/flows/renewals/spel/median/) with [SCI](alternative-g-service-catalog/flows/renewals/clj/median/) and [SpEL with local bindings](alternative-g-service-catalog/flows/renewals/spel-locals/median/). All reached the same host services.
+
+This branch combines the three experiments. Review the [shared runtime and JavaScript](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-runtime/code-mode-prototypes) first.
+The [SpEL change](https://github.com/embabel/embabel-agent/compare/james/feat/code-mode-runtime...james/feat/code-mode-spel)
+and [SCI change](https://github.com/embabel/embabel-agent/compare/james/feat/code-mode-runtime...james/feat/code-mode-sci)
+each build on that base. All changes live under `code-mode-prototypes/`.
 
 ## Build and run
 
@@ -46,6 +59,10 @@ Compare with [the recorded drafts](alternative-g-service-catalog/flows/renewals/
 Use `G_RENEWAL_REPLAY=true mvn -Dtest=JavaScriptMedianReplayTest test` to run the saved
 median program against seven synthetic datasets on the remote worker without a model request.
 A test runner retry would regenerate a draft, so the module turns off inherited Surefire reruns.
+
+The [SpEL worker](alternative-g-service-catalog/workers/spel/README.md) and
+[SCI worker](alternative-g-service-catalog/workers/sci/README.md) have separate staging
+instructions and test selectors. Their current adapters support the renewal contract only.
 
 ## Review boundaries
 
