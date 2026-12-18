@@ -31,6 +31,7 @@ import com.embabel.agent.core.AgentProcessRepository
 import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.internal.LlmOperations
 import com.embabel.agent.spi.OperationScheduler
+import com.embabel.agent.spi.action.ActionInterceptor
 import com.embabel.agent.spi.config.spring.AgentPlatformProperties
 import com.embabel.agent.spi.expression.spel.SpelLogicalExpressionParser
 import com.embabel.chat.ConversationFactoryProvider
@@ -61,6 +62,7 @@ data class SpringContextPlatformServices(
     override val templateRenderer: TemplateRenderer,
     val customLogicalExpressionParser: LogicalExpressionParser? = null,
     private val applicationContext: ApplicationContext?,
+    private val actionInterceptors: List<ActionInterceptor> = emptyList(),
 ) : PlatformServices {
 
     override val objectMapper: ObjectMapper = embabelObjectMapperHolder.get()
@@ -101,6 +103,8 @@ data class SpringContextPlatformServices(
     }
 
     override fun decisionServices(): DecisionServiceRegistry = decisionServiceRegistry
+
+    override fun actionInterceptors(): List<ActionInterceptor> = actionInterceptors
 
     override fun withEventListener(agenticEventListener: AgenticEventListener): PlatformServices {
         return copy(

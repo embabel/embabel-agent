@@ -161,6 +161,7 @@ class AgentMetadataReaderActionTest {
             val mockAgentProcess = mockk<AgentProcess>()
             every { mockAgentProcess.agent } returns agent
             val mockPlatformServices = mockk<PlatformServices>()
+            every { mockPlatformServices.actionInterceptors() } returns emptyList()
             every { mockPlatformServices.llmOperations } returns mockk()
             every { mockPlatformServices.eventListener } returns DevNull
             val blackboard = InMemoryBlackboard().bind(IoBinding.DEFAULT_BINDING, UserInput("John Doe"))
@@ -291,6 +292,7 @@ class AgentMetadataReaderActionTest {
             val mockAgentProcess = mockk<AgentProcess>()
             every { mockAgentProcess.agent } returns agent
             val mockPlatformServices = mockk<PlatformServices>()
+            every { mockPlatformServices.actionInterceptors() } returns emptyList()
             every { mockPlatformServices.llmOperations } returns mockk()
             every { mockPlatformServices.eventListener } returns DevNull
             val blackboard = InMemoryBlackboard().bind(IoBinding.DEFAULT_BINDING, UserInput("John Doe"))
@@ -395,6 +397,7 @@ class AgentMetadataReaderActionTest {
             val mockAgentProcess = mockk<AgentProcess>()
             every { mockAgentProcess.agent } returns agent
             val mockPlatformServices = mockk<PlatformServices>()
+            every { mockPlatformServices.actionInterceptors() } returns emptyList()
             every { mockPlatformServices.llmOperations } returns mockk()
             every { mockPlatformServices.eventListener } returns DevNull
             val blackboard = InMemoryBlackboard().bind(IoBinding.DEFAULT_BINDING, UserInput("John Doe"))
@@ -451,6 +454,7 @@ class AgentMetadataReaderActionTest {
             val mockAgentProcess = mockk<AgentProcess>()
             every { mockAgentProcess.agent } returns agent
             val mockPlatformServices = mockk<PlatformServices>()
+            every { mockPlatformServices.actionInterceptors() } returns emptyList()
             every { mockPlatformServices.llmOperations } returns mockk()
             every { mockPlatformServices.eventListener } returns DevNull
 
@@ -510,6 +514,7 @@ class AgentMetadataReaderActionTest {
             val mockAgentProcess = mockk<AgentProcess>()
             every { mockAgentProcess.agent } returns agent
             val mockPlatformServices = mockk<PlatformServices>()
+            every { mockPlatformServices.actionInterceptors() } returns emptyList()
             every { mockPlatformServices.llmOperations } returns mockk()
             every { mockPlatformServices.eventListener } returns DevNull
 
@@ -642,6 +647,7 @@ class AgentMetadataReaderActionTest {
                 )
             } returns PersonWithReverseTool("John Doe")
             val mockPlatformServices = mockk<PlatformServices>()
+            every { mockPlatformServices.actionInterceptors() } returns emptyList()
             every { mockPlatformServices.llmOperations } returns llmt
             every { mockPlatformServices.eventListener } returns DevNull
             every { mockPlatformServices.outputChannel } returns DevNullOutputChannel
@@ -712,6 +718,7 @@ class AgentMetadataReaderActionTest {
                 )
             } returns PersonWithReverseTool("John Doe")
             val mockPlatformServices = mockk<PlatformServices>()
+            every { mockPlatformServices.actionInterceptors() } returns emptyList()
             every { mockPlatformServices.llmOperations } returns llmt
             every { mockPlatformServices.eventListener } returns DevNull
             every { mockPlatformServices.outputChannel } returns DevNullOutputChannel
@@ -834,6 +841,7 @@ class AgentMetadataReaderActionTest {
                 )
             } returns UserInput("John Doe")
             val mockPlatformServices = mockk<PlatformServices>()
+            every { mockPlatformServices.actionInterceptors() } returns emptyList()
             every { mockPlatformServices.llmOperations } returns llmt
             every { mockPlatformServices.eventListener } returns DevNull
             every { mockPlatformServices.outputChannel } returns DevNullOutputChannel
@@ -1039,6 +1047,8 @@ class AgentMetadataReaderActionTest {
             every { mockAgentProcess.id } returns "mythical_beast"
 
             val mockPlatformServices = mockk<PlatformServices>()
+
+            every { mockPlatformServices.actionInterceptors() } returns emptyList()
             val llmt = mockk<LlmOperations>()
             every { mockPlatformServices.llmOperations } returns llmt
             every { mockPlatformServices.eventListener } returns DevNull
