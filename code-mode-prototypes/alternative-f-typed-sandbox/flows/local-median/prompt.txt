@@ -1,0 +1,3 @@
+Write only source code. No Markdown, imports, host calls, I/O or explanatory text.
+Return a JavaScript arrow function expression. Input is a nonempty array of nonnegative integer order counts. Return an integer.
+Task: Count how many customers have strictly fewer orders than the median. For even sizes average the middle pair.

@@ -92,12 +92,14 @@ class Program private constructor(val source: String, internal val fingerprint: 
     val digest: String = digest(listOf(fingerprint, source))
 
     companion object {
+        internal fun valueOnly(binding: String, source: String) = Program(source, binding)
+
         @JvmStatic
         fun supplied(contract: ProgramContract<*, *>, source: String) = Program(source, contract.fingerprint)
     }
 }
 
-private fun digest(parts: List<String>): String {
+internal fun digest(parts: List<String>): String {
     val sha = MessageDigest.getInstance("SHA-256")
     for (part in parts) {
         val bytes = part.toByteArray()

@@ -41,3 +41,21 @@ class CodeMode @JvmOverloads constructor(
         return sandbox.run(contract, Program.supplied(contract, draft.source), input)
     }
 }
+
+/** A tool-free Action can draft a calculation before the host supplies the projected data. */
+class ValueCodeMode(private val context: OperationContext) {
+    fun write(sandbox: ValueSandbox<*>, task: String): Program {
+        require(sandbox.canAuthor()) { "Authoring refused" }
+        val author = context.promptRunner()
+        require(context.toolGroups.isEmpty() && author.toolGroups.isEmpty() && author.toolObjects.isEmpty()
+            && author.messages.isEmpty() && author.images.isEmpty()) {
+            "Use a dedicated authoring Action without tools or prior messages"
+        }
+        val prompt = """
+            Write only source code. No Markdown, imports, host calls, I/O or explanatory text.
+            ${sandbox.instructions}
+            Task: $task
+        """.trimIndent()
+        return sandbox.program(author.createObject(prompt, Draft::class.java).source)
+    }
+}
