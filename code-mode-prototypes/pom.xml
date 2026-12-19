@@ -98,7 +98,7 @@
     </dependencies>
 
     <build>
-        <testSourceDirectory>alternative-f-typed-sandbox/examples</testSourceDirectory>
+        <testSourceDirectory>sandbox/examples</testSourceDirectory>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -118,7 +118,7 @@
                         <phase>generate-test-sources</phase>
                         <goals><goal>add-test-source</goal></goals>
                         <configuration>
-                            <sources><source>alternative-g-service-catalog/examples/java</source></sources>
+                            <sources><source>services/examples/java</source></sources>
                         </configuration>
                     </execution>
                 </executions>
@@ -132,8 +132,8 @@
                         <configuration>
                             <sourceDirs>
                                 <source>shared-use-cases</source>
-                                <source>alternative-f-typed-sandbox/main</source>
-                                <source>alternative-g-service-catalog/main</source>
+                                <source>sandbox/main</source>
+                                <source>services/main</source>
                             </sourceDirs>
                         </configuration>
                     </execution>
@@ -141,8 +141,8 @@
                         <id>test-compile</id>
                         <configuration>
                             <sourceDirs>
-                                <source>alternative-f-typed-sandbox/examples</source>
-                                <source>alternative-g-service-catalog/examples</source>
+                                <source>sandbox/examples</source>
+                                <source>services/examples</source>
                             </sourceDirs>
                         </configuration>
                     </execution>

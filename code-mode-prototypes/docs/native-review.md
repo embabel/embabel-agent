@@ -2,13 +2,24 @@
 
 **Decision for the team.** Keep the native Action call and make the provider an application choice. Start with a read-only preview. Hold general write support until the host can reconcile a lost reply and an Action retry against a durable business operation. The [retry example](qualification.md#one-action-history-entry-two-commits) produced two committed labels for one Action history entry.
 
+**How much can change behind one signature?** The [local comparison](what-changes.md)
+ran three earlier model drafts through a single registered `RenewalReview.review`.
+One checked every customer, one kept a running winner and one calculated a
+median. The same Spring receivers served all three. A second check ran both
+Embabel tool loops against those reads. The [proxy and REST checks](what-changes.md#what-happens-to-our-spring-advice)
+cover separate fixtures. None of these runs required a new model request.
+
+A typed criteria Action with the right operators can cover all three requests.
+The design question is whether we want to keep extending those operators or
+let the model supply a computation within the existing service and result contract.
+
 ## What developers get
 
 A developer declares the operations once, beside the agent or Action. The framework registers those names against the actual Action. When the Action calls `context.codeMode().createObject<Investigation>(request.text)`, the application provider offers a current view of the allowed reads. A model chooses a computation. Service calls run on the host, where the application still owns authorization and result acceptance.
 
 - [Kotlin and Java API](api-review.md#declare-a-scope-once) shows the class default, the narrower sibling Action and the Java class token.
 - [Spring registration](api-review.md#start-with-a-registered-environment) shows the one provider bean. There is no delegate, agent constructor dependency or implicit bean scanning for guest functions.
-- [Provider contract](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) defines the request. [Service provider](../alternative-g-service-catalog/main/api/ProgrammingEnvironment.kt) shows how to project the catalog. [Standalone authoring](../alternative-g-service-catalog/main/api/ServicePrograms.kt) is a separate, application-controlled path.
+- [Provider contract](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) defines the request. [Service provider](../services/main/api/ProgrammingEnvironment.kt) shows how to project the catalog. [Standalone authoring](../services/main/api/ServicePrograms.kt) is a separate, application-controlled path.
 - [Qualification](qualification.md#native-action-api-verification) gives the tested revision, commands, pass counts and skips. Read the [authorization evidence](method-security.md) before considering writes.
 
 ## What ran remotely
@@ -138,10 +149,10 @@ The review covered the [initial change](https://github.com/embabel/embabel-agent
 | Finding | Resolution | Evidence |
 | --- | --- | --- |
 | A nested state could recover operations its enclosing state had removed. | Carry each class's effective selection into its nested states. Reject a shared state when paths disagree, including on metadata rows or an absent scope. | [Registration and convergence tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) |
-| A public adapter shortcut could skip the unique Action check. | Remove that shortcut. Construct one checked `CodeModeRequest` from the current context. The caller cannot pass a second independent scope. | [Request construction](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) and [invalid contexts](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt) |
+| A public adapter shortcut could skip the unique Action check. | Remove that shortcut. Construct one checked `CodeModeRequest` from the current context. The caller cannot pass a second independent scope. | [Request construction](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) and [invalid contexts](../services/examples/environment/DeclaredScopeTest.kt) |
 | The main framework build had no tests of the native call. | Run registered Java and Kotlin Actions through a Spring platform with a recording provider. Check the exact Action, effective scope, missing provider and duplicate names. | [Kotlin](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) and [Java](../../embabel-agent-api/src/test/java/com/embabel/agent/api/codemode/OperationContextCodeModeJavaTest.java) |
-| Competing helper names and assessment signatures obscured the public API. | The service adapter uses `ServicePrograms`. Both fluent paths accept the candidate and released calls. Only a typed sandbox assessment also needs its explicit input. | [Framework API](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) and [adapter](../alternative-g-service-catalog/main/api/CodeModeInvocation.kt) |
-| A refusal test could pass for an unrelated reason. | Check the missing operation, widening and empty-selection errors. Remove a current write grant and verify no new author request or write. | [Scope tests](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt) |
+| Competing helper names and assessment signatures obscured the public API. | The service adapter uses `ServicePrograms`. Both fluent paths accept the candidate and released calls. Only a typed sandbox assessment also needs its explicit input. | [Framework API](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) and [adapter](../services/main/api/CodeModeInvocation.kt) |
+| A refusal test could pass for an unrelated reason. | Check the missing operation, widening and empty-selection errors. Remove a current write grant and verify no new author request or write. | [Scope tests](../services/examples/environment/DeclaredScopeTest.kt) |
 | Reviewers could not reproduce the reported counts. | Pin the code, publish the selections, identify the optional author settings and separate host tests from off-machine runs. | [Reproduction](qualification.md#reproduce-the-native-runs) |
 
 ## Findings on the revised API
@@ -153,7 +164,7 @@ An independent check identified a compatibility issue for annotated agents with 
 | How do I unit-test the one-line call without Spring? | Use the [test context factory](api-review.md#test-a-registered-action) with a registered Action and a recording provider. |
 | Does a restriction follow the process into a new state? | The method declaration applies to one Action. Set a state class scope to constrain its Actions. A nested state inherits its enclosing class's upper bound. |
 | Can an Action implementation drop the scope? | The annotation reader refuses an unsupported method manager. Supervisor dispatch previously refused the original Action before authoring. It did not grant broader access. A custom replacement that discards metadata is outside this result. |
-| Which `CodeMode` do I import? | Native calls require no import for the return type. The older [contract experiment](../alternative-f-typed-sandbox/README.md) retains a different helper with the same simple name. Use a qualified import when comparing both. |
+| Which `CodeMode` do I import? | Native calls require no import for the return type. The older [contract experiment](../sandbox/README.md) retains a different helper with the same simple name. Use a qualified import when comparing both. |
 | Is provider interchangeability proved? | The dispatch SPI is exercised with a recording provider and the service implementation. A reusable provider conformance suite remains a release gate. |
 
 ## Trust and release boundaries

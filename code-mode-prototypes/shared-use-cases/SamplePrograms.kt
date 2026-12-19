@@ -18,9 +18,7 @@ package com.embabel.agent.codemode.prototype.usecases
 import java.security.MessageDigest
 
 /**
- * The shape an authoring model is asked to fill in. Every alternative gets one of these
- * from the existing structured-output call on the prompt runner. Getting a draft back
- * runs nothing and checks nothing about what the program will later return.
+ * The draft returned by the author. The host still has to run the program and check its result.
  */
 data class ProgramDraft(
     val language: String,
@@ -44,7 +42,7 @@ object SampleOperations {
  */
 object SamplePrograms {
 
-    /** Use cases A and B: search by interest, label what has no ambience yet, rank quiet places by distance. */
+    /** Search by interest, label what has no ambience yet, rank quiet places by distance. */
     val RANKING = ProgramDraft(
         language = "javascript",
         entryPoint = "rank",
@@ -82,7 +80,7 @@ object SamplePrograms {
         """.trimIndent(),
     )
 
-    /** Use case C: read each selected record through the host and return nothing. */
+    /** Read each selected record through the host and return nothing. */
     val ACCESS_CHECK = ProgramDraft(
         language = "javascript",
         entryPoint = "verify",
@@ -95,7 +93,7 @@ object SamplePrograms {
         """.trimIndent(),
     )
 
-    /** Use case D: a weighted score with ties. It asks the host for nothing. */
+    /** A weighted score with ties. It asks the host for nothing. */
     val SCORING = ProgramDraft(
         language = "javascript",
         entryPoint = "score",

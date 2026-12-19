@@ -1,12 +1,12 @@
 package org.example.codemode.integer
 
-import com.embabel.agent.codemode.prototype.f.api.Control
-import com.embabel.agent.codemode.prototype.f.spi.Attempt
-import com.embabel.agent.codemode.prototype.f.spi.AttemptEnd
-import com.embabel.agent.codemode.prototype.f.spi.AttemptHandle
-import com.embabel.agent.codemode.prototype.f.spi.HostPort
-import com.embabel.agent.codemode.prototype.f.spi.Profile
-import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
+import com.embabel.agent.codemode.prototype.sandbox.api.Control
+import com.embabel.agent.codemode.prototype.sandbox.spi.Attempt
+import com.embabel.agent.codemode.prototype.sandbox.spi.AttemptEnd
+import com.embabel.agent.codemode.prototype.sandbox.spi.AttemptHandle
+import com.embabel.agent.codemode.prototype.sandbox.spi.HostPort
+import com.embabel.agent.codemode.prototype.sandbox.spi.Profile
+import com.embabel.agent.codemode.prototype.sandbox.spi.SandboxProvider
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -17,7 +17,7 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 
-/** Reference adapter for F's process boundary. The worker protocol has no callback frames. */
+/** Runs integer formulas in a separate process. The worker protocol has no callback frames. */
 class LocalIntegerProvider : SandboxProvider {
     override val profile = Profile(
         "local-integer",

@@ -21,7 +21,7 @@ import java.time.LocalDate
 // None of them crosses into a guest program. The application projects them into plain
 // values (text, numbers, lists and maps) first.
 
-/** What the traveller asked for. Use cases A and B rank places for one of these. */
+/** The trip and the interests used to rank places. */
 data class TripRequest(
     val city: String,
     val visitDate: LocalDate,
@@ -50,7 +50,7 @@ data class PlaceShortlist(
     val caveat: String? = null,
 )
 
-/** One row of the comparison in use case D. */
+/** One row in the weighted comparison. */
 data class ScoreRow(
     val id: String,
     val walkMinutes: Int,
@@ -62,7 +62,7 @@ data class ScoreBreakdown(
     val ties: List<List<String>>,
 )
 
-/** What the records application learns from use case C. The program itself returns nothing. */
+/** The host builds the report from the reads it authorized. */
 data class AccessCheckReport(
     val checked: List<String>,
     val notChecked: List<String>,
@@ -71,8 +71,7 @@ data class AccessCheckReport(
 }
 
 /**
- * A pretend place service owned by the host. A guest program can only reach it
- * through whatever mediated route an alternative proposes.
+ * Sample directory. The host decides which rows a program can read.
  */
 class PlaceDirectory {
 
@@ -114,7 +113,7 @@ class PlaceDirectory {
 }
 
 /**
- * A pretend record store for use case C. A reference in [withheld] stands for a record
+ * A sample record store. A reference in [withheld] stands for a record
  * the current user may not read.
  */
 class RecordVault(private val withheld: Set<String> = emptySet()) {
@@ -125,7 +124,7 @@ class RecordVault(private val withheld: Set<String> = emptySet()) {
 }
 
 /**
- * A pretend stand-in for the one restricted model call in use case A.
+ * Deterministic classifier for the quiet places example.
  * A real one would be a host-controlled model call with a fixed instruction and no tools.
  */
 class AmbienceLabeller {

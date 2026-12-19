@@ -2,16 +2,16 @@ package org.example.codemode.integer
 
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Status
-import com.embabel.agent.codemode.prototype.f.api.Boundary
-import com.embabel.agent.codemode.prototype.f.api.Control
-import com.embabel.agent.codemode.prototype.f.api.Program
-import com.embabel.agent.codemode.prototype.f.api.ProgramContract
-import com.embabel.agent.codemode.prototype.f.api.Sandbox
-import com.embabel.agent.codemode.prototype.f.api.SandboxPolicy
-import com.embabel.agent.codemode.prototype.f.api.Scope
-import com.embabel.agent.codemode.prototype.f.spi.Attempt
-import com.embabel.agent.codemode.prototype.f.spi.AttemptEnd
-import com.embabel.agent.codemode.prototype.f.spi.HostPort
+import com.embabel.agent.codemode.prototype.sandbox.api.Boundary
+import com.embabel.agent.codemode.prototype.sandbox.api.Control
+import com.embabel.agent.codemode.prototype.sandbox.api.Program
+import com.embabel.agent.codemode.prototype.sandbox.api.ProgramContract
+import com.embabel.agent.codemode.prototype.sandbox.api.Sandbox
+import com.embabel.agent.codemode.prototype.sandbox.api.SandboxPolicy
+import com.embabel.agent.codemode.prototype.sandbox.api.Scope
+import com.embabel.agent.codemode.prototype.sandbox.spi.Attempt
+import com.embabel.agent.codemode.prototype.sandbox.spi.AttemptEnd
+import com.embabel.agent.codemode.prototype.sandbox.spi.HostPort
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull

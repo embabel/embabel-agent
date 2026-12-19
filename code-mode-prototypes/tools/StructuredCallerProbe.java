@@ -1,6 +1,6 @@
-import com.embabel.agent.codemode.prototype.g.aop.CallTrace;
-import com.embabel.agent.codemode.prototype.g.aop.PricingConfig;
-import com.embabel.agent.codemode.prototype.g.aop.SecuredPricing;
+import com.embabel.agent.codemode.prototype.services.aop.CallTrace;
+import com.embabel.agent.codemode.prototype.services.aop.PricingConfig;
+import com.embabel.agent.codemode.prototype.services.aop.SecuredPricing;
 import org.slf4j.MDC;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;

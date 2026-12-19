@@ -1,12 +1,44 @@
-# Code mode API for review
+# Using code mode in an Embabel Action
 
-**Experimental on this branch.** [`OperationContext.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt), [`@CodeModeScope`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeScope.kt) and the [provider SPI](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) are part of `embabel-agent-api`. The service catalog, Spring execution adapter and example workers build separately. Install the matching [framework snapshot](../README.md#build-and-run) first.
+If the question changes tomorrow, do I have to write another Action?
 
-A renewal service can look up completed orders. The next request might ask for customers below the median order count. The application can give the model a small set of functions, let it write that computation at runtime, then validate its proposed answer. The developer still defines the Action, the output type and the authority available to each invocation.
+We [tried three renewal requests](renewal-results.md) with one Action. The application
+supplied the services and the result type. The model decided which methods to call
+and wrote the code to combine the results. We could change the question without
+adding a new reporting method.
+
+```kotlin
+context.codeMode()
+    .withServices(customers, orders, pricing)
+    .createObject<RenewalReport>(request.content)
+```
+
+If the same services should be available every time, [declare the scope once](#declare-a-scope-once).
+For an existing program, [skip authoring](#separate-authoring-from-execution).
+
+The experimental [entry point](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt),
+[scope annotation](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeScope.kt)
+and [provider SPI](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt)
+are in `embabel-agent-api`. [Build the adapters and workers separately](../README.md#build-and-run).
+See [why we chose this API](alternatives.md).
+
+## What stays fixed?
+
+The caller supplies the same input type and expects the same result type. In the
+[renewal comparison](what-changes.md), the generated program changed which calls
+it made and how it combined their replies. Nobody added a report-specific method.
+If you want to include order counts alongside IDs, you still have to change the DTO.
+
+With the service adapter, `createObject` checks the candidate before constructing
+a Kotlin data class or Java record. An undeclared field, even in a nested list
+item, rejects the candidate. A fabricated ID can fit the schema. If a decision
+depends on the reads or their values, use `run` with an application assessment.
+See [the MVC tests](what-changes.md#could-javascript-add-a-field-to-my-rest-response)
+for what can reach a REST client.
 
 ## Start with a registered environment
 
-Register one [`ProgrammingEnvironment`](../alternative-g-service-catalog/main/api/ProgrammingEnvironment.kt) as a Spring bean. The platform resolves the provider on each call. The provider factory receives the current `OperationContext`, so facts, permissions and service receivers can differ by caller. For example, a service owner can expose one inventory method.
+Register one [`ProgrammingEnvironment`](../services/main/api/ProgrammingEnvironment.kt) as a Spring bean. The platform resolves the provider on each call. The provider factory receives the current `OperationContext`, so facts, permissions and service receivers can differ by caller. For example, a service owner can expose one inventory method.
 
 ```kotlin
 @Service
@@ -19,7 +51,7 @@ class InventoryService(private val repository: InventoryRepository) {
 
 Pass the managed receiver to the catalog with `ServiceCatalog.of(inventoryService)`. The annotation declares the intended effect. The service remains responsible for enforcing permissions and read-only behavior.
 
-An environment can also include views bound to the current process. In this [investigation example](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt), the application defines the fact, tool, knowledge and AI views. The framework adapters project approved Action and agent metadata.
+An environment can also include views bound to the current process. In this [investigation example](../services/examples/environment/InvestigationTest.kt), the application defines the fact, tool, knowledge and AI views. The framework adapters project approved Action and agent metadata.
 
 ```kotlin
 @Bean
@@ -39,7 +71,7 @@ The host chooses a sandbox bean and its worker. The views in the example are app
 
 ## Declare a scope once
 
-The [investigation agent](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt) needs only the operation context. Registration reads the class and method annotations. `ESCALATE` is the registered name of the support Action.
+The [investigation agent](../services/examples/environment/InvestigationTest.kt) needs only the operation context. Registration reads the class and method annotations. `ESCALATE` is the registered name of the support Action.
 
 ```kotlin
 @Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
@@ -70,7 +102,7 @@ The class supplies the default and the upper bound. The `investigate` Action see
 | Both | The Action's selection. A wider declaration fails when binding the agent. |
 | Neither | No implicit access. Select at the call site before authoring. |
 
-The [Java example](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) uses the same context member with a class token.
+The [Java example](../services/examples/java/JavaInvocationTest.java) uses the same context member with a class token.
 
 ```java
 @Agent(name = "stock", description = "Report current stock", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
@@ -84,7 +116,7 @@ public static class StockAgent {
 }
 ```
 
-The host rebuilds the catalog for the current caller on each call. A declaration cannot grant a write, recover a revoked binding or make `createObject` writable. A missing requested operation fails before the model runs. A selector on the invocation can narrow the declared scope further. Even `withAllApproved()` stays inside it. See the [scope tests](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt).
+The host rebuilds the catalog for the current caller on each call. A declaration cannot grant a write, recover a revoked binding or make `createObject` writable. A missing requested operation fails before the model runs. A selector on the invocation can narrow the declared scope further. Even `withAllApproved()` stays inside it. See the [scope tests](../services/examples/environment/DeclaredScopeTest.kt).
 
 **Registration and execution.** [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) attaches an immutable [selection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeSelection.kt) to the Action it creates. Nested states inherit the enclosing class's effective scope. Two paths to a shared state must agree on its effective scope, or registration fails. A method restriction applies to that Action only. If a narrowed triage method returns a state, put the restriction on the state class as well to constrain its own Actions. It does not derive the class from an operation name. The current process must contain exactly one Action with that name and it must be the executing instance. Unregistered contexts and ambiguous matches are refused. See the [registration tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) for custom names and proxy behavior.
 
@@ -94,7 +126,7 @@ The host rebuilds the catalog for the current caller on each call. A declaration
 
 ## Test a registered Action
 
-Use a [recording provider](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) when testing the framework call alone. For authoring and callbacks, register a real provider and script the model draft as in the [Java inventory test](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java). Neither fixture needs a live model.
+Use a [recording provider](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) when testing the framework call alone. For authoring and callbacks, register a real provider and script the model draft as in the [Java inventory test](../services/examples/java/JavaInvocationTest.java). Neither fixture needs a live model.
 
 1. Register the provider in a Spring `GenericApplicationContext` and refresh it. Build the agent from the annotated instance with `AgentMetadataReader().createAgentMetadata(instance)`.
 2. In Kotlin, use `IntegrationTestUtils.dummyAgentPlatform(model, spring)`. In Java, use `IntegrationTestUtils.dummyAgentPlatformWithContext(model, spring)`. Start the process with the registered agent, process options and typed input. Run it and assert the typed result.
@@ -121,7 +153,7 @@ For annotated agents with `PlannerType.SUPERVISOR`, the built-in [supervisor](..
 
 ## Select at the call site
 
-The [triage Action](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt) picks five functions from that catalog. It leaves knowledge retrieval and delegated AI out of this request.
+The [triage Action](../services/examples/environment/ScopedInvestigationTest.kt) picks five functions from that catalog. It leaves knowledge retrieval and delegated AI out of this request.
 
 ```kotlin
 @Agent(description = "Triage one case", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
@@ -159,16 +191,16 @@ Choose the scope in application code before passing the task to the author. With
 | Selection | What it means |
 | --- | --- |
 | `withServices(pricing, ledger)` | Select the original receiver instances and retain their approved operations and grant predicates. |
-| `withOperations("blackboard.caseFile", "tools.incident")` | Select exact published names. Here `blackboard.caseFile` names a method on the application's [Blackboard view](../alternative-g-service-catalog/examples/environment/InvestigationViews.kt). The application chooses which binding it reads. |
+| `withOperations("blackboard.caseFile", "tools.incident")` | Select exact published names. Here `blackboard.caseFile` names a method on the application's [Blackboard view](../services/examples/environment/InvestigationViews.kt). The application chooses which binding it reads. |
 | `withOperations("knowledge.search", "ai.classify")` | The same selector works for any application view. These two methods use a runbook and a delegated model operation in the sample. |
-| `withActions(escalation)`, `withAgents("support")` | Filter the [framework metadata adapters](../alternative-g-service-catalog/main/api/FrameworkCatalog.kt) by approved platform names. The model can suggest a handoff. Only the application can initiate one through this example. |
+| `withActions(escalation)`, `withAgents("support")` | Filter the [framework metadata adapters](../services/main/api/FrameworkCatalog.kt) by approved platform names. The model can suggest a handoff. Only the application can initiate one through this example. |
 | `withAllApproved()` | Choose the full declared scope or, without a declaration, the factory's approved view. `createObject` still exposes only reads. An assessed `run` can also use the factory's write grants. |
 
 Pass all exact names in **one** `withOperations` call. Different selectors compose. A repeated selector can only narrow its previous set. Exact names take precedence over a whole receiver in either order. Empty lists grant nothing in that group. Unknown names, attempts to restore a removed operation and attempts to select `actions.list` or `agents.list` as generic operations fail before authoring. Each selection returns a new invocation. Start a fresh invocation for a different scope.
 
 ### Explicit setup and grants
 
-Use [ServicePrograms](../alternative-g-service-catalog/main/api/ServicePrograms.kt) only when the application builds its own catalog outside the registered path. This lower-level helper does not look up a platform provider or apply an Action declaration. Keep it out of code that relies on the declared scope. Both fluent paths use the same two-argument assessment. The input-aware assessment belongs to the standalone sandbox. With `ServicePrograms.using(context, sandbox)`, the first `withServices` installs a catalog from receivers or accepts a prepared `ServiceCatalog`. Grant eligible writes on that initial catalog, then narrow. On the native path, authorize writes in the factory and use [an assessed run](../alternative-g-service-catalog/examples/environment/FluentTransactionTest.kt). The Action cannot add grants. Neither path allows replacing an installed catalog.
+Use [ServicePrograms](../services/main/api/ServicePrograms.kt) only when the application builds its own catalog outside the registered path. This lower-level helper does not look up a platform provider or apply an Action declaration. Keep it out of code that relies on the declared scope. Both fluent paths use the same two-argument assessment. The input-aware assessment belongs to the standalone sandbox. With `ServicePrograms.using(context, sandbox)`, the first `withServices` installs a catalog from receivers or accepts a prepared `ServiceCatalog`. Grant eligible writes on that initial catalog, then narrow. On the native path, authorize writes in the factory and use [an assessed run](../services/examples/environment/FluentTransactionTest.kt). The Action cannot add grants. Neither path allows replacing an installed catalog.
 
 ```kotlin
 val scoped = ServicePrograms.using(context, sandbox)
@@ -180,21 +212,21 @@ val scoped = ServicePrograms.using(context, sandbox)
 
 The first service list counts as a receiver selection on both paths. For example, selecting pricing and ledger, then naming only `securedPricing.amountCents` with `withOperations`, limits the pricing receiver to that method and keeps the separate ledger selection. To remove the ledger, narrow by receiver first, as above.
 
-The pricing grant survives because the exact receiver remains selected. The ledger and its grant drop out. A different pricing instance fails selection. [Java regression tests](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) exercise both setup paths and check that the retained grant runs before invocation and before release.
+The pricing grant survives because the exact receiver remains selected. The ledger and its grant drop out. A different pricing instance fails selection. [Java regression tests](../services/examples/java/JavaInvocationTest.java) exercise both setup paths and check that the retained grant runs before invocation and before release.
 
 ### Tool exposure
 
-[`@LlmTool`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/LlmTool.kt) opts a method into Embabel tool discovery. Code mode requires its own opt-in. A method marked with both `@LlmTool` and `@CodeModeRead` appears once in each surface when both are registered. A tool alias does not create another JavaScript function. The [discovery test](../alternative-g-service-catalog/examples/ServiceOptInTest.kt) checks all three annotation combinations. The sample `Tools.incident` manually wraps a `Tool`. It provides no automatic bridge to the tool registry.
+[`@LlmTool`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/LlmTool.kt) opts a method into Embabel tool discovery. Code mode requires its own opt-in. A method marked with both `@LlmTool` and `@CodeModeRead` appears once in each surface when both are registered. A tool alias does not create another JavaScript function. The [discovery test](../services/examples/ServiceOptInTest.kt) checks all three annotation combinations. The sample `Tools.incident` manually wraps a `Tool`. It provides no automatic bridge to the tool registry.
 
 ### Caller authority and task text
 
-[`ServiceSandbox(provider)`](../alternative-g-service-catalog/main/api/ServiceSandbox.kt) runs callbacks on the waiting caller thread for plain objects and Spring proxies. This includes the language example below. `SpringServiceSandbox` also uses the caller and supplies Spring transaction support. Explicit `CallbackThread.PROVIDER` opts out on the plain service sandbox. The lower-level standalone `Sandbox` keeps its provider-thread default.
+[`ServiceSandbox(provider)`](../services/main/api/ServiceSandbox.kt) runs callbacks on the waiting caller thread for plain objects and Spring proxies. This includes the language example below. `SpringServiceSandbox` also uses the caller and supplies Spring transaction support. Explicit `CallbackThread.PROVIDER` opts out on the plain service sandbox. The lower-level standalone `Sandbox` keeps its provider-thread default.
 
-The [author](../alternative-g-service-catalog/main/api/ServicePrograms.kt) includes the task text in the prompt. Treat it as untrusted. A request can influence which granted operations the model tries and with what arguments. Keep the factory scoped to the caller, choose the smallest useful selection, and enforce permissions and argument checks in the host. The [selection tests](../alternative-g-service-catalog/examples/environment/ProgrammingEnvironmentPolicyTest.kt) show that text asking for additional services or writes cannot add them to the prompt's declarations or the worker bindings. They do not establish that every use of a granted method is safe.
+The [author](../services/main/api/ServicePrograms.kt) includes the task text in the prompt. Treat it as untrusted. A request can influence which granted operations the model tries and with what arguments. Keep the factory scoped to the caller, choose the smallest useful selection, and enforce permissions and argument checks in the host. The [selection tests](../services/examples/environment/ProgrammingEnvironmentPolicyTest.kt) show that text asking for additional services or writes cannot add them to the prompt's declarations or the worker bindings. They do not establish that every use of a granted method is safe.
 
 ## Choose a language the worker supports
 
-JavaScript is the default. The [renewal comparison](../alternative-g-service-catalog/examples/languages/RenewalComparison.kt) pairs the provider and language when constructing the environment. All profiles use the same Action.
+JavaScript is the default. The [renewal comparison](../services/examples/languages/RenewalComparison.kt) pairs the provider and language when constructing the environment. All profiles use the same Action.
 
 ```kotlin
 val environment = ProgrammingEnvironment(ServiceSandbox(provider), language) {
@@ -241,12 +273,12 @@ The SpEL and SCI adapters accept only the three renewal reads and convert an ID 
 ## Choose how to accept the result
 
 - **`createObject<T>`** returns a decoded value only for `ACCEPTED`. Both setup paths project reads only. Use an assessed `run` for writes. If execution returns any other status, inspect `CodeModeException.outcome`. Authoring errors can propagate directly.
-- **`run<T>`** takes an assessment and returns an `Outcome<T>`. Use this for writes and for reads requiring evidence. The assessment receives a fresh reconstruction of the projected input, the decoded candidate, and the ordered calls whose responses the host released. A valid DTO can still contain an invented customer ID.
+- **`run<T>`** returns a [`CodeModeOutcome<T>`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt). Supply a [`ResultAssessment<T>`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) that checks the decoded candidate against the ordered calls whose replies the host released. A valid DTO can still contain an invented customer ID.
 - **`transactional()`** selects the Spring execution boundary. It requires a configured transaction manager and adds no authority. See [transaction semantics](architecture.md#transactions-and-worker-loss).
 
 ### A write-only receiver
 
-A [label printer](../alternative-g-service-catalog/examples/aop/ShipmentRetryTest.kt) needs only
+A [label printer](../services/examples/aop/ShipmentRetryTest.kt) needs only
 `@CodeModeWrite fun issue(shipment: String): Int`. Passing the receiver exposes zero operations until
 the application grants `labelPrinter.issue`. An explicitly granted write also requires an assessment.
 The [retry experiment](qualification.md#one-action-history-entry-two-commits) shows why the service
@@ -265,7 +297,7 @@ val environment = ProgrammingEnvironment(SpringServiceSandbox(provider, manager)
 }
 ```
 
-The [renewal Action](../alternative-g-service-catalog/examples/environment/FluentTransactionTest.kt) checks that both services agree. Keep authorization and assessment separate. Rejecting the final report cannot undo an independent commit.
+The [renewal Action](../services/examples/environment/FluentTransactionTest.kt) checks that both services agree. Keep authorization and assessment separate. Rejecting the final report cannot undo an independent commit.
 
 ```kotlin
 val result = context.codeMode()
@@ -282,7 +314,7 @@ val result = context.codeMode()
     }
 ```
 
-In Java the [assessment callback](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) accepts a `ResultAssessment<Integer>`. Here `verifyPosting` is an application function that checks both released calls and returns an `Assessment<Integer>`.
+In Java the [assessment callback](../services/examples/java/JavaInvocationTest.java) accepts a `ResultAssessment<Integer>`. Here `verifyPosting` is an application function that checks both released calls and returns an `Assessment<Integer>`.
 
 ```java
 var outcome = context.codeMode()
@@ -293,9 +325,9 @@ var outcome = context.codeMode()
 
 ## Separate authoring from execution
 
-For a standalone sandbox with no service catalog, see the [typed contract examples in Kotlin and Java](../alternative-f-typed-sandbox/README.md). A caller with a program and a provider needs no model or agent process.
+For a standalone sandbox with no service catalog, see the [typed contract examples in Kotlin and Java](../sandbox/README.md). A caller with a program and a provider needs no model or agent process.
 
-Use the lower-level API to inspect source, supply application-owned code, retain a program or pass typed input separately. The [Java test](../alternative-g-service-catalog/examples/java/JavaServiceTest.java) uses a directory proxy and two record types.
+The native outcome exposes an optional `AuthoredProgram` with source and a digest. If you need a reusable `Program`, use the adapter below. It keeps the contract binding and takes typed input separately. The [Java test](../services/examples/java/JavaServiceTest.java) uses a directory proxy and two record types.
 
 ```java
 var env = new ServiceEnvironment<>(ServiceCatalog.of(proxy), Request.class, Selection.class);
@@ -330,6 +362,6 @@ An application can bind a [sandbox policy](hardening.md) to a trusted request sc
 | Can a second selection replace the catalog? | Narrow by receiver identity and preserve surviving grants on both paths. | Replacing a catalog or switching to unrelated receivers requires a fresh invocation. |
 | Should all approved methods be available automatically? | Select once with `@CodeModeScope` or per invocation. Reserve `withAllApproved()` for a deliberately small, trusted scope. | Full scope tracks new registrations. Selecting a receiver also includes its newly approved methods. Use exact operation names to pin a list. |
 | Should `@LlmTool` also expose a code-mode method? | Keep independent opt-ins. With both annotations, the method can be invoked through both surfaces. | Enforce policy in the shared service and account for both access paths. |
-| What should a Java assessment receive? | Use `ResultAssessment<O>` for the candidate and released calls. Keep `ServiceAssessment<I, O>` for typed inputs. | Two overloads let Java callers use an ordinary two-argument lambda. |
+| What does a Java assessment receive? | Native `run` takes a two-argument `ResultAssessment<O>`. The standalone [`ServiceAssessment<I, O>`](../services/main/api/ServiceEnvironment.kt) also receives a reconstruction of the projected input. | Java callers of the native API never need to name `kotlin.Unit`. |
 | Which operations need business validation? | Require assessment for every write. Encourage it for decisions consumed by other Actions. | The host defines what evidence is sufficient. |
 | What should remain experimental? | Keep language adapters, remote transport and transaction integration replaceable. | Each combination needs evidence for its actual binding, failure and context behavior. |

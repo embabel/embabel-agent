@@ -35,14 +35,14 @@ its result. A valid formula can return the input unchanged.
 ## Through the standalone sandbox
 
 [LocalIntegerProvider](src/main/kotlin/org/example/codemode/integer/LocalIntegerProvider.kt) runs the same evaluator in a fresh local JVM
-to meet the existing [sandbox contract](../../alternative-f-typed-sandbox/README.md). Use a `ProgramContract<Long, Int>`
+to meet the existing [sandbox contract](../../sandbox/README.md). Use a `ProgramContract<Long, Int>`
 with `languageId = IntegerExpressions.LANGUAGE_ID` (`integer-postfix/1`), no operations, and a
 scope that projects one integer and checks the result. The [complete example](src/test/kotlin/org/example/codemode/integer/LocalIntegerProviderTest.kt)
 checks the score range and reruns a retained program on fresh input.
 
 ```kotlin
 import org.example.codemode.integer.LocalIntegerProvider
-import com.embabel.agent.codemode.prototype.f.api.*
+import com.embabel.agent.codemode.prototype.sandbox.api.*
 
 val policy = SandboxPolicy(maxSourceBytes = 512, maxValueBytes = 20, maxCalls = 0)
 val sandbox = Sandbox(LocalIntegerProvider(), policy = policy)
@@ -53,7 +53,7 @@ val outcome = sandbox.run(scoreContract, program, 12L)
 The provider accepts one canonical signed 64-bit JSON integer and returns one. The child receives
 the expression and number over stdin. The host port stays unused. Neither a callback nor a
 diagnostic string is a valid worker result. The host still owns policy and assessment. Split
-authoring from execution here. The JavaScript author in F cannot generate this language.
+authoring from execution here. The JavaScript author in the sandbox example cannot generate this language.
 
 * A shared provider instance admits one worker at a time. It fails additional attempts while busy.
   Reuse the instance and bound request rates at the application boundary. Cap raw input before

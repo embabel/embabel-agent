@@ -63,7 +63,7 @@ process memory. The 60-second Surefire timeout protects the test runner only. Re
 native dependencies, resource pressure and deployment controls before enabling this
 for untrusted workloads.
 
-**Integration decision** — Keep this as a data-only execution option. The
-[existing worker contract](../../alternative-f-typed-sandbox/main/api/ProgramContract.kt)
+Use the isolate for **data-only execution**. The
+[existing worker contract](../../sandbox/main/api/ProgramContract.kt)
 requires a separate process. This experiment cannot satisfy that requirement or execute
 an Action that needs live host calls. If a caller requires either, refuse the request.

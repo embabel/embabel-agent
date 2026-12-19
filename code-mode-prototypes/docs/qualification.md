@@ -2,6 +2,11 @@
 
 **Release recommendation.** Start the read-only preview work in the [delivery plan](delivery-and-release.md). Keep general write access off. The most important failure survived a successful transaction and an accepted result.
 
+The tables report historical runs. The commands and file links use the current checkout.
+Older logs and the CSV retain the original package and trace names. When reproducing
+an exact revision, use its [original settings](alternatives.md#running-an-older-example)
+and build its matching framework snapshot.
+
 ## Native Action API verification
 
 The [live-model run](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7) used JDK 21 and Maven 3.9.9. It preceded the [supervisor follow-up](#supervisor-and-test-context-verification). The first table covers only the live-model revision. The [per-suite results](native-test-results.csv) summarize the Surefire XML files, omitting empty suite containers. Counts exclude skips. These runs overlap and should not be added.
@@ -15,10 +20,10 @@ The [live-model run](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc4
 
 Five fresh model drafts ran on off-machine Linux workers. See the [captured JavaScript](native-review.md#what-ran-remotely).
 
-- The [agent default](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt) used seven functions. The delegated classifier used a scripted response.
-- [Triage](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt) ran twice. The annotation and per-call selection produced byte-identical prompts. The drafts differed only in semicolons. Separate workers made the same five host calls in order and returned the same tier, status and support handoff.
-- The [transactional Action](../alternative-g-service-catalog/examples/environment/FluentTransactionTest.kt) generated JavaScript outside the transaction. Both calls went through host Spring proxies. Rolling back the outer transaction left zero discount, ledger and marker rows. [Worker-loss controls](../alternative-g-service-catalog/examples/aop/TransactionalRenewalTest.kt) test the adapter separately.
-- [Refund SQL](../alternative-g-service-catalog/examples/scenarios/RefundInvestigationTest.kt) returned C17 with 150 cents and C39 with 100 cents in that order. The local recorded control returned the same result.
+- The [agent default](../services/examples/environment/InvestigationTest.kt) used seven functions. The delegated classifier used a scripted response.
+- [Triage](../services/examples/environment/ScopedInvestigationTest.kt) ran twice. The annotation and per-call selection produced byte-identical prompts. The drafts differed only in semicolons. Separate workers made the same five host calls in order and returned the same tier, status and support handoff.
+- The [transactional Action](../services/examples/environment/FluentTransactionTest.kt) generated JavaScript outside the transaction. Both calls went through host Spring proxies. Rolling back the outer transaction left zero discount, ledger and marker rows. [Worker-loss controls](../services/examples/aop/TransactionalRenewalTest.kt) test the adapter separately.
+- [Refund SQL](../services/examples/scenarios/RefundInvestigationTest.kt) returned C17 with 150 cents and C39 with 100 cents in that order. The local recorded control returned the same result.
 
 ### Supervisor and test context verification
 
@@ -31,7 +36,7 @@ The [supervisor follow-up](https://github.com/embabel/embabel-agent/commit/34d44
 
 The supervisor test used a scripted planner and a recording provider. It observed `catalog.find` on the tool Action and `catalog.check` on the goal. A different agent's same-named child and a duplicate membership were both refused. The Java fixture called a registered Action without Spring. The separate remote controls exercised ordinary Actions against the Spring service provider. They did not run the supervisor remotely.
 
-To rerun the follow-up, use the matching checkout and dependencies. From the repository root, with the [remote worker configured](../alternative-g-service-catalog/README.md#reproduce-on-another-machine) and the author variables unset, run the following commands. The recorded run reused the compiled prototype classes with `surefire:test`. Use `test` below for a fresh checkout.
+To rerun the follow-up, use the matching checkout and dependencies. From the repository root, with the [remote worker configured](../services/remote.md#reproduce-on-another-machine) and the author variables unset, run the following commands. The recorded run reused the compiled prototype classes with `surefire:test`. Use `test` below for a fresh checkout.
 
 ```sh
 mvn -f embabel-agent-api/pom.xml \
@@ -42,7 +47,7 @@ mvn -f code-mode-prototypes/pom.xml '-Dtest=InvestigationTest,ScopedInvestigatio
 
 ### Reproduce the native runs
 
-Use [the live-model revision](https://github.com/embabel/embabel-agent/tree/ecb9fb58bc493e276832e0384e578cb0aea80cb7) for the first table. The commands below include the original framework entry-point tests and enable the live refund case alongside the other remote examples. The CSV marks remote cases by the worker that each test exercised. A test may also contain local controls. The column counts cases, not how many workers they launched.
+For the original naming and test set, see [the live-model revision](https://github.com/embabel/embabel-agent/tree/ecb9fb58bc493e276832e0384e578cb0aea80cb7) from the first table. The commands below use the current example names. They include the original framework entry-point tests and enable the live refund case alongside the other remote examples. The CSV marks remote cases by the worker that each test exercised. A test may also contain local controls. The column counts cases, not how many workers they launched.
 
 Use JDK 21 and Maven 3.9. Run the [framework build](../README.md#build-and-run) from the same checkout first. The examples below omit the local cache settings. The recorded runs used an isolated Maven repository backed by a prefilled dependency cache. Set `-Dmaven.gitcommitid.skip=true` if a linked worktree prevents reading Git metadata.
 
@@ -57,14 +62,14 @@ mvn clean test
 python3 tools/check-qualification.py local
 ```
 
-For the remote selection, use the [Docker worker instructions](../alternative-g-service-catalog/README.md#reproduce-on-another-machine). Set `G_SANDBOX_SSH` and the worker image. Set `G_ENV_AUTHOR` and `G_SCENARIO_AUTHOR` to trusted executables that read the prompt from stdin and return JavaScript on stdout. Keep model credentials on the author host. With the local build above still in place, run from `code-mode-prototypes/`.
+For the remote selection, use the [Docker worker instructions](../services/remote.md#reproduce-on-another-machine). Set `CODE_MODE_SANDBOX_SSH` and the worker image. Set `CODE_MODE_ENV_AUTHOR` and `CODE_MODE_SCENARIO_AUTHOR` to trusted executables that read the prompt from stdin and return JavaScript on stdout. Keep model credentials on the author host. With the local build above still in place, run from `code-mode-prototypes/`.
 
 ```sh
 mvn '-Dtest=CallerActionTest,ScopedInvestigationTest,InvestigationTest,FluentTransactionTest,ProgrammingEnvironmentPolicyTest,JavaInvocationTest,ServiceCatalogTest,ServiceOptInTest,InvocationTest,WriteGrantTest,LanguageAdmissionTest,ArgumentSecurityTest,ResultSecurityTest,WriteAuthorizationTest,ServicePolicyParityTest,QueryBeanTest,CallerDispatchTest,CallerDispatchLifecycleTest,TransactionalRenewalTest,MethodSecurityIntegrationTest,DeclaredScopeTest,RefundInvestigationTest' surefire:test
-cmp target/live-g-triage/prompt.txt target/live-g-declared-triage/prompt.txt
+cmp target/live-triage/prompt.txt target/live-declared-triage/prompt.txt
 ```
 
-Compare the adjacent `program.js` files and the host assertions in [ScopedInvestigationTest](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt). A new model run can produce different programs or fail an assertion. These fixtures use synthetic data. They do not measure general model accuracy. The [independent provider build](../providers/integer/README.md#build-the-provider-independently) writes results to `providers/integer/target/surefire-reports/`. The provider compiles against the prototype JAR with transitive dependencies excluded. Its test host also needs the matching Agent API.
+Compare the adjacent `program.js` files and the host assertions in [ScopedInvestigationTest](../services/examples/environment/ScopedInvestigationTest.kt). A new model run can produce different programs or fail an assertion. These fixtures use synthetic data. They do not measure general model accuracy. The [independent provider build](../providers/integer/README.md#build-the-provider-independently) writes results to `providers/integer/target/surefire-reports/`. The provider compiles against the prototype JAR with transitive dependencies excluded. Its test host also needs the matching Agent API.
 
 ## Earlier sandbox evidence
 
@@ -72,7 +77,7 @@ Compare the adjacent `program.js` files and the host assertions in [ScopedInvest
 
 ## One Action history entry, two commits
 
-[ShipmentRetryTest](../alternative-g-service-catalog/examples/aop/ShipmentRetryTest.kt) runs a real annotated Action through Embabel's test platform. A scripted author supplies the same JavaScript twice. The Action calls a write-only label service through a Spring transaction with a one-call budget. After the first call commits, the Action throws a transient preview error. The framework retries the Action. The experiment does not enable a sandbox retry.
+[ShipmentRetryTest](../services/examples/aop/ShipmentRetryTest.kt) runs a real annotated Action through Embabel's test platform. A scripted author supplies the same JavaScript twice. The Action calls a write-only label service through a Spring transaction with a one-call budget. After the first call commits, the Action throws a transient preview error. The framework retries the Action. The experiment does not enable a sandbox retry.
 
 | Result measured on the host | Insert every time | Unique shipment key and prior-result lookup |
 | --- | ---: | ---: |
@@ -88,13 +93,13 @@ Use [single-attempt Action policy](../../embabel-agent-api/src/main/kotlin/com/e
 
 ## Three fresh programs, eleven remote workers
 
-One invocation of a [test author adapter](../alternative-f-typed-sandbox/examples/live/LiveAuthor.kt) per scenario sent a synthetic task and signatures to a model at test time. The adapter invoked the configured executable through stdin, captured JavaScript from stdout and allowed a single draft. Each retained program then ran in fresh Docker containers on a separate Linux x64 host over SSH. The [scenario harness](../alternative-g-service-catalog/examples/scenarios/ScenarioProof.kt) checks distinct worker IDs, linked source hashes, Spring proxy calls and host receipts. The programs did not receive Spring objects. Worker IDs in the traces are ephemeral.
+One invocation of a [test author adapter](../sandbox/examples/live/LiveAuthor.kt) per scenario sent a synthetic task and signatures to a model at test time. The adapter invoked the configured executable through stdin, captured JavaScript from stdout and allowed a single draft. Each retained program then ran in fresh Docker containers on a separate Linux x64 host over SSH. The [scenario harness](../services/examples/scenarios/ScenarioProof.kt) checks distinct worker IDs, linked source hashes, Spring proxy calls and host receipts. The programs did not receive Spring objects. Worker IDs in the traces are ephemeral.
 
 | Application request | Observed behavior | Review artifacts |
 | --- | --- | --- |
-| [Allocate a payout](../alternative-g-service-catalog/examples/scenarios/SplitPayoutTest.kt) | Four workers handled a rounding tie, insufficient funds, a zero share and an exception after two updates. | [Prompt](../alternative-g-service-catalog/flows/payout.prompt.txt) · [Generated source](../alternative-g-service-catalog/flows/qualification/payout.js) · [Trace](../alternative-g-service-catalog/flows/qualification/payout.txt) |
-| [Find step-free venues](../alternative-g-service-catalog/examples/scenarios/TripperTest.kt) | An unknown entrance yielded a partial result. Fresh evidence produced a complete result. A tighter limit produced an empty set. A failed lookup yielded no result. | [Prompt](../alternative-g-service-catalog/flows/tripper.prompt.txt) · [Generated source](../alternative-g-service-catalog/flows/qualification/tripper.js) · [Trace](../alternative-g-service-catalog/flows/qualification/tripper.txt) |
-| [Hold stock and book shipment](../alternative-g-service-catalog/examples/scenarios/FulfillmentTest.kt) | Three simulated carrier outcomes. A verified decline was a valid result. A failed reply left a booking and a stock hold. Host lookup recovered the booking when it became available. | [Prompt](../alternative-g-service-catalog/flows/fulfillment.prompt.txt) · [Generated source](../alternative-g-service-catalog/flows/fulfillment.js) · [Trace](../alternative-g-service-catalog/flows/qualification/fulfillment.txt) |
+| [Allocate a payout](../services/examples/scenarios/SplitPayoutTest.kt) | Four workers handled a rounding tie, insufficient funds, a zero share and an exception after two updates. | [Prompt](../services/flows/payout.prompt.txt) · [Generated source](../services/flows/qualification/payout.js) · [Trace](../services/flows/qualification/payout.txt) |
+| [Find step-free venues](../services/examples/scenarios/TripperTest.kt) | An unknown entrance yielded a partial result. Fresh evidence produced a complete result. A tighter limit produced an empty set. A failed lookup yielded no result. | [Prompt](../services/flows/tripper.prompt.txt) · [Generated source](../services/flows/qualification/tripper.js) · [Trace](../services/flows/qualification/tripper.txt) |
+| [Hold stock and book shipment](../services/examples/scenarios/FulfillmentTest.kt) | Three simulated carrier outcomes. A verified decline was a valid result. A failed reply left a booking and a stock hold. Host lookup recovered the booking when it became available. | [Prompt](../services/flows/fulfillment.prompt.txt) · [Generated source](../services/flows/fulfillment.js) · [Trace](../services/flows/qualification/fulfillment.txt) |
 
 The payout service uses H2 on the host. Each case starts with 800 cents in the pool and zero for each recipient. Calls enter a Spring AOP proxy. The host checks the proposed shares and ordered postings against the request before accepting the result.
 
@@ -105,18 +110,18 @@ The payout service uses H2 on the host. Each case starts with 800 cents in the p
 | 101 at 0% east | 2 | 699 | 0 | 101 | Accepted |
 | 537 at 50%, throw after east update | 2 | 800 | 0 | 0 | Failed, both updates rolled back |
 
-An [earlier independent draft](../alternative-g-service-catalog/flows/payout.js) produced [the same balances](../alternative-g-service-catalog/flows/G.payout_remote-live.txt) and is the offline fixture. It had a different source hash. The fulfillment author returned the same bytes as the existing fixture. Matching a few examples does not establish general correctness or exactly-once behavior.
+An [earlier independent draft](../services/flows/payout.js) produced [the same balances](../services/flows/payout_remote-live.txt) and is the offline fixture. It had a different source hash. The fulfillment author returned the same bytes as the existing fixture. Matching a few examples does not establish general correctness or exactly-once behavior.
 
 ## What broke and what changed
 
 | Observed failure or missing case | Behavior on the review branch | Regression evidence |
 | --- | --- | --- |
-| The fluent and saved paths allowed stock to fall from 10 to 9 inside a Spring read-only caller. | A writable environment is refused before fluent generation and again on execution. Read paths still work. Java cannot change the lazy wrapper's required controls by mutating its argument array. | [Read-only caller](../alternative-g-service-catalog/examples/aop/ReadOnlyHostTest.kt) · [Java controls](../alternative-g-service-catalog/examples/java/SpringControlSnapshotTest.java) |
-| A terminated worker could still trigger a write when the application grant returned. A cancelled transport future could lose evidence. | The host closes pending checks, tests liveness immediately before proxy dispatch and releases pending replies before provider cleanup. A lost transport leaves an indeterminate result. Work that has entered the service may continue. | [Service grant race](../alternative-g-service-catalog/examples/ServiceDisconnectTest.kt) · [Provider lifecycle](../alternative-f-typed-sandbox/examples/worker/ProviderFailureTest.kt) |
-| A packing constructor changed three units to six. A JSON decimal could round before the host compared it to a Double. | The host validates reconstructed fields before dispatch, preserves numeric values during parsing and distinguishes input refusal from errors after entering the receiver. A Java assessment returning null now fails the attempt. | [Inventory batches](../alternative-g-service-catalog/examples/InventoryBatchTest.kt) · [Java projection and decisions](../alternative-g-service-catalog/examples/java/JavaProjectionFailureTest.java) |
-| Mutable inputs changed assessment evidence. Unsupported nested Java nullability could be advertised. | Assessment sees a reconstruction of the declared projection. Java records and Kotlin DTOs must have pure constructors and accessors. Wire conversion cannot recover precision lost inside JavaScript. | [Java invoices](../alternative-g-service-catalog/examples/java/JavaInvoiceTest.java) · [Conversion](../alternative-g-service-catalog/main/api/WireType.kt) |
-| A write-only receiver needed a dummy read. | `ServiceCatalog.of(printer)` exposes zero functions. A specific grant enables the annotated write. The host still requires an assessment. | [Opt-in rules](../alternative-g-service-catalog/examples/ServiceOptInTest.kt) · [Label Action](../alternative-g-service-catalog/examples/aop/ShipmentRetryTest.kt) |
-| Exact settlement lost cents, invalid text reached an evaluator and missing Java decisions escaped. | Optional versioned `ValueProjection` checks the projected JSON before evaluation. Host parsing preserves decimal scale. Input checks receive a private copy. The evaluator owns numeric behavior and resource controls. | [Decimal settlement](../alternative-f-typed-sandbox/examples/ValueReconciliationTest.kt) · [Java replenishment](../alternative-f-typed-sandbox/examples/java/JavaValueSandboxTest.java) |
+| The fluent and saved paths allowed stock to fall from 10 to 9 inside a Spring read-only caller. | A writable environment is refused before fluent generation and again on execution. Read paths still work. Java cannot change the lazy wrapper's required controls by mutating its argument array. | [Read-only caller](../services/examples/aop/ReadOnlyHostTest.kt) · [Java controls](../services/examples/java/SpringControlSnapshotTest.java) |
+| A terminated worker could still trigger a write when the application grant returned. A cancelled transport future could lose evidence. | The host closes pending checks, tests liveness immediately before proxy dispatch and releases pending replies before provider cleanup. A lost transport leaves an indeterminate result. Work that has entered the service may continue. | [Service grant race](../services/examples/ServiceDisconnectTest.kt) · [Provider lifecycle](../sandbox/examples/worker/ProviderFailureTest.kt) |
+| A packing constructor changed three units to six. A JSON decimal could round before the host compared it to a Double. | The host validates reconstructed fields before dispatch, preserves numeric values during parsing and distinguishes input refusal from errors after entering the receiver. A Java assessment returning null now fails the attempt. | [Inventory batches](../services/examples/InventoryBatchTest.kt) · [Java projection and decisions](../services/examples/java/JavaProjectionFailureTest.java) |
+| Mutable inputs changed assessment evidence. Unsupported nested Java nullability could be advertised. | Assessment sees a reconstruction of the declared projection. Java records and Kotlin DTOs must have pure constructors and accessors. Wire conversion cannot recover precision lost inside JavaScript. | [Java invoices](../services/examples/java/JavaInvoiceTest.java) · [Conversion](../services/main/api/WireType.kt) |
+| A write-only receiver needed a dummy read. | `ServiceCatalog.of(printer)` exposes zero functions. A specific grant enables the annotated write. The host still requires an assessment. | [Opt-in rules](../services/examples/ServiceOptInTest.kt) · [Label Action](../services/examples/aop/ShipmentRetryTest.kt) |
+| Exact settlement lost cents, invalid text reached an evaluator and missing Java decisions escaped. | Optional versioned `ValueProjection` checks the projected JSON before evaluation. Host parsing preserves decimal scale. Input checks receive a private copy. The evaluator owns numeric behavior and resource controls. | [Decimal settlement](../sandbox/examples/ValueReconciliationTest.kt) · [Java replenishment](../sandbox/examples/java/JavaValueSandboxTest.java) |
 
 ## Builds and scope
 
@@ -144,21 +149,21 @@ cd code-mode-prototypes
 mvn clean test && python3 tools/check-qualification.py local
 ```
 
-For an approved remote host, follow [the Docker setup](../alternative-g-service-catalog/README.md#reproduce-on-another-machine). Set `G_SANDBOX_SSH` and the required image or runtime settings in the test environment. Leave author variables unset for recorded programs. The live lane also needs `G_SCENARIO_AUTHOR` pointing to a trusted executable accepting a prompt on stdin and emitting JavaScript source on stdout.
+For an approved remote host, follow [the Docker setup](../services/remote.md#reproduce-on-another-machine). Set `CODE_MODE_SANDBOX_SSH` and the required image or runtime settings in the test environment. Leave author variables unset for recorded programs. The live lane also needs `CODE_MODE_SCENARIO_AUTHOR` pointing to a trusted executable accepting a prompt on stdin and emitting JavaScript source on stdout.
 
 ```sh
 mvn clean test && python3 tools/check-qualification.py remote
-# With G_SCENARIO_AUTHOR configured, run a fresh qualification.
+# With CODE_MODE_SCENARIO_AUTHOR configured, run a fresh qualification.
 mvn clean test && python3 tools/check-qualification.py live
 ```
 
-For a focused check of the current native call path, run the following cases. `G_SANDBOX_SSH` enables the remote cases. `G_ENV_AUTHOR` selects a live author for the remote environment examples. Without that executable the same examples use scripted drafts.
+For a focused check of the current native call path, run the following cases. `CODE_MODE_SANDBOX_SSH` enables the remote cases. `CODE_MODE_ENV_AUTHOR` selects a live author for the remote environment examples. Without that executable the same examples use scripted drafts.
 
 ```sh
 mvn -Dtest=JavaInvocationTest,DeclaredScopeTest,InvestigationTest,ScopedInvestigationTest,FluentTransactionTest test
 ```
 
-The earlier focused integration run used this selection with `G_SANDBOX_SSH` and `G_SCENARIO_AUTHOR` set.
+The earlier focused integration run used this selection with `CODE_MODE_SANDBOX_SSH` and `CODE_MODE_SCENARIO_AUTHOR` set.
 
 ```sh
 mvn clean -Dtest=ServiceDisconnectTest,JavaProjectionFailureTest,ServiceOptInTest,SplitPayoutTest,ServicePolicyParityTest,TransactionPolicyTest,ProgrammingEnvironmentPolicyTest,RemoteProviderTest test

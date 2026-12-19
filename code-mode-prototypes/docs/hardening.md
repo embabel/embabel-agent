@@ -6,11 +6,11 @@ The [qualification record](qualification.md) covers disconnects during applicati
 
 ## Application API
 
-The native [`OperationContext.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt) uses the current platform's `CodeModeProvider`. Spring resolves the provider on each call. Register the [`ProgrammingEnvironment`](../alternative-g-service-catalog/main/api/ProgrammingEnvironment.kt) below as a bean to supply the example implementation. Without a provider, the framework cannot author or run a program. Ambiguous providers fail lookup.
+The native [`OperationContext.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt) uses the current platform's `CodeModeProvider`. Spring resolves the provider on each call. Register the [`ProgrammingEnvironment`](../services/main/api/ProgrammingEnvironment.kt) below as a bean to supply the example implementation. Without a provider, the framework cannot author or run a program. Ambiguous providers fail lookup.
 
-An agent's `@CodeModeScope` sets a default and an upper bound. An Action declaration may narrow it or stand alone. The framework records the effective selection on the registered Action. The example provider applies it to the current caller's catalog before describing or linking any services. Missing operations fail before authoring. An undeclared Action must choose a selection explicitly. Test [scope enforcement](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt) separately from [Spring method authorization](method-security.md). Each provider implementation is responsible for honoring the selection.
+An agent's `@CodeModeScope` sets a default and an upper bound. An Action declaration may narrow it or stand alone. The framework records the effective selection on the registered Action. The example provider applies it to the current caller's catalog before describing or linking any services. Missing operations fail before authoring. An undeclared Action must choose a selection explicitly. Test [scope enforcement](../services/examples/environment/DeclaredScopeTest.kt) separately from [Spring method authorization](method-security.md). Each provider implementation is responsible for honoring the selection.
 
-Configure a [SandboxPolicy](../alternative-f-typed-sandbox/main/api/SandboxPolicy.kt) when constructing the sandbox. The examples assume an application-owned `grant` for one request. A singleton must resolve the current grant correctly every time. Use caller dispatch for thread-bound identity or capture an explicit request-scoped authority.
+Configure a [SandboxPolicy](../sandbox/main/api/SandboxPolicy.kt) when constructing the sandbox. The examples assume an application-owned `grant` for one request. A singleton must resolve the current grant correctly every time. Use caller dispatch for thread-bound identity or capture an explicit request-scoped authority.
 
 ```kotlin
 val policy = SandboxPolicy(maxSourceBytes = 32_768, maxValueBytes = 16_384, maxCalls = 12) {
@@ -35,7 +35,7 @@ The default predicate allows all phases. The default limits are 256 KiB per UTF-
 
 | Check | When it runs | Failure behavior |
 | --- | --- | --- |
-| `AUTHOR` | Before the fluent generation path or F's `generateAndRun` asks for a draft | Refuse before a model call. Direct G `ServicePrograms.write` has no sandbox and needs separate authoring policy. |
+| `AUTHOR` | Before the fluent generation path or the sandbox's `generateAndRun` asks for a draft | Refuse before a model call. Direct `ServicePrograms.write` has no sandbox and needs separate authoring policy. |
 | `START` | Before binding input and again after projection and linking, including retained source | Refuse before launching a worker. |
 | `CALL` | Before invoking a registered host operation within its budget | Reject the request and close callback access. |
 | `RELEASE` | After a host operation produces a value, before returning the serialized reply | Suppress the reply and reject a normal guest result. Effects can remain. |
@@ -73,14 +73,14 @@ The remote example expects one matching startup message, strictly typed frames, 
 
 ## Reproduce
 
-From [the prototype module](../README.md#build-and-run), run `mvn test`. The same tests can exercise an independent Docker machine using the [remote setup](../alternative-g-service-catalog/README.md#reproduce-on-another-machine). Check the skip count.
+From [the prototype module](../README.md#build-and-run), run `mvn test`. The same tests can exercise an independent Docker machine using the [remote setup](../services/remote.md#reproduce-on-another-machine). Check the skip count.
 
 ```sh
 mvn -Dtest=SandboxPolicyTest,CallerDispatchLifecycleTest,ServiceEvidenceTest,RemoteFramesTest test
 mvn -Dtest=SandboxParityTest,ServicePolicyParityTest,TransactionPolicyTest,RemoteProviderTest test
 ```
 
-The [standalone tests](../alternative-g-service-catalog/examples/remote/SandboxParityTest.kt) cover incorrect argument types, withheld evidence, denied calls, exhausted budgets, invalid results and changed access on reuse. The [service tests](../alternative-g-service-catalog/examples/remote/ServicePolicyParityTest.kt) compare denial before dispatch with revocation after a real effect. The [transaction controls](../alternative-g-service-catalog/examples/aop/TransactionPolicyTest.kt) inspect actual JDBC state. None requires a live model.
+The [standalone tests](../services/examples/remote/SandboxParityTest.kt) cover incorrect argument types, withheld evidence, denied calls, exhausted budgets, invalid results and changed access on reuse. The [service tests](../services/examples/remote/ServicePolicyParityTest.kt) compare denial before dispatch with revocation after a real effect. The [transaction controls](../services/examples/aop/TransactionPolicyTest.kt) inspect actual JDBC state. None requires a live model.
 
 ## Compatibility for prototype adopters
 

@@ -9,23 +9,23 @@ fun investigate(request: UserInput, context: OperationContext): Report =
     context.codeMode().withServices(reports).createObject<Report>(request.content)
 ```
 
-[The runnable Action](../alternative-g-service-catalog/examples/scenarios/RefundInvestigationTest.kt) calls the framework's `OperationContext.codeMode()` method. Spring injects the `SalesReports` proxy into the agent. The host registers a `ProgrammingEnvironment` bean whose catalog includes that same proxy. The Action selects it by identity. The [declarative alternative](api-review.md) is to annotate the Action with `@CodeModeScope("salesReports.sql")` and omit `withServices(reports)`.
+[The runnable Action](../services/examples/scenarios/RefundInvestigationTest.kt) calls the framework's `OperationContext.codeMode()` method. Spring injects the `SalesReports` proxy into the agent. The host registers a `ProgrammingEnvironment` bean whose catalog includes that same proxy. The Action selects it by identity. The [declarative alternative](api-review.md) is to annotate the Action with `@CodeModeScope("salesReports.sql")` and omit `withServices(reports)`.
 
 In the live case, the model writes JavaScript during the Action. A fresh Linux container runs it on a different machine. The worker sends one call over the existing bridge. The Spring bean runs the query on the host and returns typed rows. Neither JDBC nor database credentials enter the worker.
 
-The [actual generated refund program](../alternative-g-service-catalog/flows/sql-refunds.js) joined customers, orders and refunds, grouped by customer and used `HAVING SUM(r.cents) >= :minimum`. The worker called `salesReports.sql(statement, 'west', 100)`. The report contained **C17 with 150 cents** and **C39 with 100 cents**. The test checks one Action, one draft, one proxy invocation and the expected report. No query template or list of customer IDs was in the prompt.
+The [actual generated refund program](../services/flows/sql-refunds.js) joined customers, orders and refunds, grouped by customer and used `HAVING SUM(r.cents) >= :minimum`. The worker called `salesReports.sql(statement, 'west', 100)`. The report contained **C17 with 150 cents** and **C39 with 100 cents**. The test checks one Action, one draft, one proxy invocation and the expected report. No query template or list of customer IDs was in the prompt.
 
 ## Does the computation change?
 
-The [query beans](../alternative-g-service-catalog/examples/scenarios/QueryBeans.kt) accept query text plus two bound values. The model can change the structure of a query or reuse one structure with different inputs. The [reusable program tests](../alternative-g-service-catalog/examples/scenarios/QueryProgramTest.kt) distinguish the two.
+The [query beans](../services/examples/scenarios/QueryBeans.kt) accept query text plus two bound values. The model can change the structure of a query or reuse one structure with different inputs. The [reusable program tests](../services/examples/scenarios/QueryProgramTest.kt) distinguish the two.
 
 | Request | What the model wrote | Where the computation ran |
 | --- | --- | --- |
-| [Find all top spenders, including ties](../alternative-g-service-catalog/flows/sql-leaders.js) | Four CTEs, separate line and refund aggregates, joins, a threshold and a `DENSE_RANK` window | SQLite via `SalesReports.sql` |
-| [Find everyone at or above the threshold](../alternative-g-service-catalog/flows/sql-totals.js) | Two CTEs and grouped net spend with a different final selection | The same SQL method |
-| [Find qualifying customers through orders](../alternative-g-service-catalog/flows/graph-totals.js) | A parameterized graph pattern, paid-state check, aggregate, filter and ordering | `OrderGraph.cypher` backed by Neo4j or an optional virtual graph |
+| [Find all top spenders, including ties](../services/flows/sql-leaders.js) | Four CTEs, separate line and refund aggregates, joins, a threshold and a `DENSE_RANK` window | SQLite via `SalesReports.sql` |
+| [Find everyone at or above the threshold](../services/flows/sql-totals.js) | Two CTEs and grouped net spend with a different final selection | The same SQL method |
+| [Find qualifying customers through orders](../services/flows/graph-totals.js) | A parameterized graph pattern, paid-state check, aggregate, filter and ordering | `OrderGraph.cypher` backed by Neo4j or an optional virtual graph |
 
-The first prompt requested a window and CTEs. Both SQL prompts directed the model to aggregate the two child tables separately. This matters because order O1 has two lines and two refunds. A direct join of both would double its net. The graph projection already carries net cents on each order. The graph does less arithmetic than the SQL version.
+The leaders prompt specified CTEs and `DENSE_RANK()`. The refund draft had fixed arguments. Only the reusable queries below took new inputs. Both SQL prompts directed the model to aggregate the two child tables separately. This matters because order O1 has two lines and two refunds. A direct join of both would double its net. The graph projection already carries net cents on each order. The graph does less arithmetic than the SQL version.
 
 The model saw the schema and types before the test supplied any case values. Each saved program runs unchanged on the following inputs. The host checks the two bindings before dispatch and after the call. For these reusable programs, it compares the final rows to the exact proxy response. A separate Kotlin calculation checks the business answer in the test.
 
@@ -36,11 +36,26 @@ The model saw the schema and types before the test supplied any case values. Eac
 | east | 900 | C41 1500 | C41 1500 |
 | west | 1001 | None | None |
 
+## What if I expose the query method as a tool?
+
+The model supplied the reporting logic. For a single query the database can
+execute that logic with or without a JavaScript worker. We [checked that locally](../tools/comparison/SqlComparisonProbe.java).
+We took the SQL and bindings each saved program sent to the Spring proxy and
+passed them to the same proxy through an ordinary Embabel tool. In all nine
+pairs the two paths returned the same ordered `Report`. This isolates execution.
+We then asked two independent model sessions a new question about spending
+above the regional average. [Both first drafts worked](sample-comparison.md#can-the-model-write-the-query-either-way).
+All five inputs matched through a worker and both ordinary and direct-return
+tool loops. We used scripted loop responses to run the drafts. We haven't
+compared live end-to-end authoring or run that control on either graph.
+
 ## Where does filtering happen?
 
 The stored graph has five customers and seven orders. In the virtual run, the host starts with customer anchors, obtains orders from a synthetic producer on demand, executes the read, then checks that rollback left zero graph nodes. The fixture supplies the synthetic source data to the adapter. These measurements count what the producer returns to the graph engine.
 
-For west at 600 cents, I compared the model's pattern with a second equivalent query that moved both properties into a combined `WHERE`. Both returned the same three customers. The generated pattern requested **3 customer keys and fetched 5 orders**. The combined `WHERE` requested **5 keys and fetched 7 orders**. A small result alone tells you little about how much the underlying producer read. The second query was a controlled comparison, separate from model generation.
+We [asked for the region on the customer pattern](../services/examples/scenarios/QueryProgramTest.kt#L35-L46). In the [fresh graph run](#fresh-graph-run-after-both-fixes) the synthetic producer returned **5 orders for 3 customer keys** in the west at both 600 and 1,001 cents. The first query returned three rows. The second returned none. The [recorded counts](../services/flows/query-runs.txt) measure work inside the adapter. They don't tell us how much data crossed the network.
+
+An earlier handwritten variation moved the predicates into a combined `WHERE`. The original note reported seven orders for five keys and the same three rows at 600 cents. We have no matching trace for that control in this checkout. I'd leave it out of a performance comparison.
 
 ## What failed during the experiment
 
@@ -76,7 +91,7 @@ One model request produced eight executions in distinct off-machine Linux x64 No
 
 - An application can use the existing service catalog for a query-capable method with a supported wire contract. It must supply a dialect description, approved schema and serializable types. This example uses `String`, `Int` and `List<Score>`. A general JDBC cursor, graph node or arbitrary map needs an adapter.
 - A method marked `@CodeModeRead` is a powerful grant if it accepts query text. The worker sandbox has no control over SQL executed by the host. Treat the whole source visible to the query as exposed. A bound region argument alone cannot force a query to use that predicate. Use caller-scoped data and database-enforced privileges before admitting real customer data. Apply the same scope before each virtual fetch.
-- SQLite gets only a disposable synthetic projection. Query-only mode, disabled extension loading, attachment and execution limits, ten rows and strict column types bound the exercise. The [Neo4j fixture](../alternative-g-service-catalog/examples/scenarios/Neo4jFixture.kt) reopens its seeded volume read-only and verifies a write refusal. Its containers have no external network. The Cypher vocabulary check is example-specific. None of these tests certifies arbitrary queries against a production database.
+- SQLite gets only a disposable synthetic projection. Query-only mode, disabled extension loading, attachment and execution limits, ten rows and strict column types bound the exercise. The [Neo4j fixture](../services/examples/scenarios/Neo4jFixture.kt) reopens its seeded volume read-only and verifies a write refusal. Its containers have no external network. The Cypher vocabulary check is example-specific. None of these tests certifies arbitrary queries against a production database.
 - The result checks establish what was called and returned. The verifier for business meaning is specific to these questions. The simple refund Action uses typed conversion and an independent test assertion. It has no general semantic verifier.
 
 ## Verification record
@@ -90,16 +105,16 @@ The measurements below predate the native Action API. I used the Agent prototype
 | Replay of the first graph program | 0 during replay | 8 |
 | New graph program against both backends | 1 | 8 |
 
-These 25 successful runs exclude the failed and incomplete attempts described above and their partial runs. The original graph draft took a separate model request. I added the pre-dispatch comparison of bound arguments after the first live SQL run. The saved SQL programs passed that check locally. The new graph program passed it remotely. The full default prototype run passed the local qualification check with 196 executed, 45 skipped and zero failures. Separate opt-in tests supplied the remote and virtual evidence.
+These [25 successful runs](../services/flows/query-runs.txt) exclude the failed and incomplete attempts described above and their partial runs. The original graph draft took a separate model request. I added the pre-dispatch comparison of bound arguments after the first live SQL run. The saved SQL programs passed that check locally. The new graph program passed it remotely. The full default prototype run passed the local qualification check with 196 executed, 45 skipped and zero failures. Separate opt-in tests supplied the remote and virtual evidence.
 
 ## Reproduce from code-mode-prototypes
 
-Follow the [prototype build instructions](../README.md#build-and-run). The default path runs saved SQL programs in local JavaScript workers and checks [input and result constraints](../alternative-g-service-catalog/examples/scenarios/QueryBeanTest.kt).
+Follow the [prototype build instructions](../README.md#build-and-run). The default path runs saved SQL programs in local JavaScript workers and checks [input and result constraints](../services/examples/scenarios/QueryBeanTest.kt).
 
 ```sh
 mvn -Dtest=QueryBeanTest,RefundInvestigationTest,QueryProgramTest test
 ```
 
-Set `G_QUERY_NEO4J=1` with Docker and a preloaded `neo4j:5-community` image to opt into the stored graph. For the optional on-demand graph, set `G_VIRTUAL_QUERY` to an absolute path to a trusted test executable implementing [this host protocol](../alternative-g-service-catalog/examples/scenarios/VirtualQuery.kt). The adapter runs outside the guest. It accepts `--serve`, announces `READY`, reads one JSON object per line with customers, orders, statement and parameters, and returns a JSON array of customer and score pairs on one line. No adapter is required for SQL or stored Cypher.
+Set `CODE_MODE_QUERY_NEO4J=1` with Docker and a preloaded `neo4j:5-community` image to opt into the stored graph. For the optional on-demand graph, set `CODE_MODE_VIRTUAL_QUERY` to an absolute path to a trusted test executable implementing [this host protocol](../services/examples/scenarios/VirtualQuery.kt). The adapter runs outside the guest. It accepts `--serve`, announces `READY`, reads one JSON object per line with customers, orders, statement and parameters, and returns a JSON array of customer and score pairs on one line. No adapter is required for SQL or stored Cypher.
 
-Use the [remote worker settings](../alternative-g-service-catalog/README.md#reproduce-on-another-machine) to replay the saved graph program remotely. To generate new drafts, also set `G_SCENARIO_AUTHOR` to a trusted executable that reads the prompt on stdin and writes just JavaScript on stdout. Test reports identify skips. Each fresh draft is saved in `target/live-g-<scenario>/program.js` with its prompt. A fresh run can produce different source or fail. Do not count replay as another live generation.
+Use the [remote worker settings](../services/remote.md#reproduce-on-another-machine) to replay the saved graph program remotely. To generate new drafts, also set `CODE_MODE_SCENARIO_AUTHOR` to a trusted executable that reads the prompt on stdin and writes just JavaScript on stdout. Test reports identify skips. Each fresh draft is saved in `target/live-<scenario>/program.js` with its prompt. A fresh run can produce different source or fail. Do not count replay as another live generation.

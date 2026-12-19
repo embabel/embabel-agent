@@ -1,0 +1,100 @@
+== sql-refunds/remote-live ==
+01 [existing               ] Remote worker                salesReports.sql on a0f3ca022f16, linked SHA-256 a4f8b3c33d62d94f380358ab486b0e9bc5d1157faef560a832e5ebaa95fd5646
+
+== sql-leaders/remote-live ==
+01 [proposed               ] Program                      source SHA-256 ab9b8ad4c8970b20b230c7287227992b1d550bdd1843e9750bee08397f79530a, digest 449246d127495cd07cee87f9536fa8af11d3fa28a209179ea9a3a791009e4445
+02 [existing               ] Remote worker                be90a166631d linux/x64 Node v26.11.1, linked SHA-256 d5410b0efc6617acc0d754fada344ed561171bc3c61934c10727098b4dcc12b8
+03 [existing               ] Spring proxy calls           salesReports.sql
+04 [proposed               ] sqlite Filter(region=west, minimum=600) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)]) gaps=[] RELEASED
+05 [existing               ] Remote worker                1d4da92c618e linux/x64 Node v26.11.1, linked SHA-256 d5410b0efc6617acc0d754fada344ed561171bc3c61934c10727098b4dcc12b8
+06 [existing               ] Spring proxy calls           salesReports.sql
+07 [proposed               ] sqlite Filter(region=west, minimum=601) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)]) gaps=[] RELEASED
+08 [existing               ] Remote worker                0496edf4b001 linux/x64 Node v26.11.1, linked SHA-256 d5410b0efc6617acc0d754fada344ed561171bc3c61934c10727098b4dcc12b8
+09 [existing               ] Spring proxy calls           salesReports.sql
+10 [proposed               ] sqlite Filter(region=east, minimum=900) ACCEPTED value=Report(rows=[Score(customer=C41, score=1500)]) gaps=[] RELEASED
+11 [existing               ] Remote worker                8cb92216e46e linux/x64 Node v26.11.1, linked SHA-256 d5410b0efc6617acc0d754fada344ed561171bc3c61934c10727098b4dcc12b8
+12 [existing               ] Spring proxy calls           salesReports.sql
+13 [proposed               ] sqlite Filter(region=west, minimum=1001) ACCEPTED value=Report(rows=[]) gaps=[] RELEASED
+14 [existing               ] Author                       1 model request for 4 fresh containers
+
+== sql-totals/remote-live ==
+01 [proposed               ] Program                      source SHA-256 25cf7aa55aaec5cea7d2722afb2b9805c8118401004bdfb5d7d21f93118f3d60, digest ece803a60c97d316c8c7c3b9403b929d175a817b7167634bc092e73953cb025e
+02 [existing               ] Remote worker                3e7a9e0ea99f linux/x64 Node v26.11.1, linked SHA-256 94f5471a2bb5d8f4a97851c50508d279d11c745d32084b8d90cfe91c52d81cbb
+03 [existing               ] Spring proxy calls           salesReports.sql
+04 [proposed               ] sqlite Filter(region=west, minimum=600) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000), Score(customer=C39, score=600)]) gaps=[] RELEASED
+05 [existing               ] Remote worker                2dda701ae6ab linux/x64 Node v26.11.1, linked SHA-256 94f5471a2bb5d8f4a97851c50508d279d11c745d32084b8d90cfe91c52d81cbb
+06 [existing               ] Spring proxy calls           salesReports.sql
+07 [proposed               ] sqlite Filter(region=west, minimum=601) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)]) gaps=[] RELEASED
+08 [existing               ] Remote worker                544e50251a14 linux/x64 Node v26.11.1, linked SHA-256 94f5471a2bb5d8f4a97851c50508d279d11c745d32084b8d90cfe91c52d81cbb
+09 [existing               ] Spring proxy calls           salesReports.sql
+10 [proposed               ] sqlite Filter(region=east, minimum=900) ACCEPTED value=Report(rows=[Score(customer=C41, score=1500)]) gaps=[] RELEASED
+11 [existing               ] Remote worker                ef37fad33668 linux/x64 Node v26.11.1, linked SHA-256 94f5471a2bb5d8f4a97851c50508d279d11c745d32084b8d90cfe91c52d81cbb
+12 [existing               ] Spring proxy calls           salesReports.sql
+13 [proposed               ] sqlite Filter(region=west, minimum=1001) ACCEPTED value=Report(rows=[]) gaps=[] RELEASED
+14 [existing               ] Author                       1 model request for 4 fresh containers
+
+== graph-totals/recorded-remote ==
+01 [proposed               ] Program                      source SHA-256 aff084294aad93fc0aff3be1a15bd100b88e0f4767e9bd6568583083f5ed07a4, digest be3ec5fe7f0c3dbe99e7c9e57ed7d128067a955b514f698fd6ddf9347252301b
+02 [existing               ] Remote worker                26f7badce7d5 linux/x64 Node v26.11.1, linked SHA-256 e5c72b799f5eb26483ad2f2e381f1368c3058f6fadd673484faf71dbf1084ede
+03 [existing               ] Spring proxy calls           orderGraph.cypher
+04 [proposed               ] neo4j Filter(region=west, minimum=600) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000), Score(customer=C39, score=600)]) gaps=[] RELEASED
+05 [existing               ] Remote worker                b012bf6a4a18 linux/x64 Node v26.11.1, linked SHA-256 e5c72b799f5eb26483ad2f2e381f1368c3058f6fadd673484faf71dbf1084ede
+06 [existing               ] Spring proxy calls           orderGraph.cypher
+07 [proposed               ] neo4j Filter(region=west, minimum=601) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)]) gaps=[] RELEASED
+08 [existing               ] Remote worker                4b5a391757c9 linux/x64 Node v26.11.1, linked SHA-256 e5c72b799f5eb26483ad2f2e381f1368c3058f6fadd673484faf71dbf1084ede
+09 [existing               ] Spring proxy calls           orderGraph.cypher
+10 [proposed               ] neo4j Filter(region=east, minimum=900) ACCEPTED value=Report(rows=[Score(customer=C41, score=1500)]) gaps=[] RELEASED
+11 [existing               ] Remote worker                0979076f9165 linux/x64 Node v26.11.1, linked SHA-256 e5c72b799f5eb26483ad2f2e381f1368c3058f6fadd673484faf71dbf1084ede
+12 [existing               ] Spring proxy calls           orderGraph.cypher
+13 [proposed               ] neo4j Filter(region=west, minimum=1001) ACCEPTED value=Report(rows=[]) gaps=[] RELEASED
+14 [existing               ] Remote worker                909915af90a1 linux/x64 Node v26.11.1, linked SHA-256 e5c72b799f5eb26483ad2f2e381f1368c3058f6fadd673484faf71dbf1084ede
+15 [existing               ] Spring proxy calls           orderGraph.cypher
+16 [proposed               ] virtual Filter(region=west, minimum=600) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000), Score(customer=C39, score=600)]) gaps=[] RELEASED
+17 [existing               ] Remote worker                c8bbd151e044 linux/x64 Node v26.11.1, linked SHA-256 e5c72b799f5eb26483ad2f2e381f1368c3058f6fadd673484faf71dbf1084ede
+18 [existing               ] Spring proxy calls           orderGraph.cypher
+19 [proposed               ] virtual Filter(region=west, minimum=601) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)]) gaps=[] RELEASED
+20 [existing               ] Remote worker                2a2e557da698 linux/x64 Node v26.11.1, linked SHA-256 e5c72b799f5eb26483ad2f2e381f1368c3058f6fadd673484faf71dbf1084ede
+21 [existing               ] Spring proxy calls           orderGraph.cypher
+22 [proposed               ] virtual Filter(region=east, minimum=900) ACCEPTED value=Report(rows=[Score(customer=C41, score=1500)]) gaps=[] RELEASED
+23 [existing               ] Remote worker                8f66b271988b linux/x64 Node v26.11.1, linked SHA-256 e5c72b799f5eb26483ad2f2e381f1368c3058f6fadd673484faf71dbf1084ede
+24 [existing               ] Spring proxy calls           orderGraph.cypher
+25 [proposed               ] virtual Filter(region=west, minimum=1001) ACCEPTED value=Report(rows=[]) gaps=[] RELEASED
+26 [existing               ] Author                       0 model request(s) for 8 fresh containers
+
+== graph-totals/remote-live ==
+01 [proposed               ] Program                      source SHA-256 23ad99ff14135fe6959183c5405c7b8edf6d9b4ee6b0ee5ea510b500ced0b342, digest 284de533f3e08f923730001828f5dd419d87f19eea2dd85ae177380555b4fab5
+02 [existing               ] Remote worker                ab0d5924d12c linux/x64 Node v26.11.1, linked SHA-256 db8de224a238a9943e41953e5b5905c6c3ead499d0a7184ecd98032fabf4905b
+03 [existing               ] Spring proxy calls           orderGraph.cypher
+04 [proposed               ] neo4j Filter(region=west, minimum=600) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000), Score(customer=C39, score=600)]) gaps=[] RELEASED
+05 [existing               ] Remote worker                127f9076b38f linux/x64 Node v26.11.1, linked SHA-256 db8de224a238a9943e41953e5b5905c6c3ead499d0a7184ecd98032fabf4905b
+06 [existing               ] Spring proxy calls           orderGraph.cypher
+07 [proposed               ] neo4j Filter(region=west, minimum=601) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)]) gaps=[] RELEASED
+08 [existing               ] Remote worker                8d96b13faa71 linux/x64 Node v26.11.1, linked SHA-256 db8de224a238a9943e41953e5b5905c6c3ead499d0a7184ecd98032fabf4905b
+09 [existing               ] Spring proxy calls           orderGraph.cypher
+10 [proposed               ] neo4j Filter(region=east, minimum=900) ACCEPTED value=Report(rows=[Score(customer=C41, score=1500)]) gaps=[] RELEASED
+11 [existing               ] Remote worker                dbf66f06dda7 linux/x64 Node v26.11.1, linked SHA-256 db8de224a238a9943e41953e5b5905c6c3ead499d0a7184ecd98032fabf4905b
+12 [existing               ] Spring proxy calls           orderGraph.cypher
+13 [proposed               ] neo4j Filter(region=west, minimum=1001) ACCEPTED value=Report(rows=[]) gaps=[] RELEASED
+14 [existing               ] Remote worker                80848a44ad5c linux/x64 Node v26.11.1, linked SHA-256 db8de224a238a9943e41953e5b5905c6c3ead499d0a7184ecd98032fabf4905b
+15 [existing               ] Spring proxy calls           orderGraph.cypher
+16 [proposed               ] virtual Filter(region=west, minimum=600) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000), Score(customer=C39, score=600)]) gaps=[] RELEASED
+17 [existing               ] Remote worker                cd5219cfaef8 linux/x64 Node v26.11.1, linked SHA-256 db8de224a238a9943e41953e5b5905c6c3ead499d0a7184ecd98032fabf4905b
+18 [existing               ] Spring proxy calls           orderGraph.cypher
+19 [proposed               ] virtual Filter(region=west, minimum=601) ACCEPTED value=Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)]) gaps=[] RELEASED
+20 [existing               ] Remote worker                6d8c5de254a9 linux/x64 Node v26.11.1, linked SHA-256 db8de224a238a9943e41953e5b5905c6c3ead499d0a7184ecd98032fabf4905b
+21 [existing               ] Spring proxy calls           orderGraph.cypher
+22 [proposed               ] virtual Filter(region=east, minimum=900) ACCEPTED value=Report(rows=[Score(customer=C41, score=1500)]) gaps=[] RELEASED
+23 [existing               ] Remote worker                3d3ad6a6daec linux/x64 Node v26.11.1, linked SHA-256 db8de224a238a9943e41953e5b5905c6c3ead499d0a7184ecd98032fabf4905b
+24 [existing               ] Spring proxy calls           orderGraph.cypher
+25 [proposed               ] virtual Filter(region=west, minimum=1001) ACCEPTED value=Report(rows=[]) gaps=[] RELEASED
+26 [existing               ] Author                       1 model request(s) for 8 fresh containers
+
+== virtual producer, fresh graph draft, in case order ==
+ordersBeforeFetch=0 producerCalls=1 requestedKeys=3 fetchedOrders=5 resultRows=3
+nodesAfterRollback=0
+ordersBeforeFetch=0 producerCalls=1 requestedKeys=3 fetchedOrders=5 resultRows=2
+nodesAfterRollback=0
+ordersBeforeFetch=0 producerCalls=1 requestedKeys=2 fetchedOrders=2 resultRows=1
+nodesAfterRollback=0
+ordersBeforeFetch=0 producerCalls=1 requestedKeys=3 fetchedOrders=5 resultRows=0
+nodesAfterRollback=0

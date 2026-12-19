@@ -1,83 +1,120 @@
-# Embabel code mode prototype
+# Code mode and the standalone sandbox
 
-**Release review** · [Native API findings and follow-up](docs/native-review.md) · [Delivery plan and decision gates](docs/delivery-and-release.md) · [Test evidence and reproduction](docs/qualification.md)
+Which customers qualify for a renewal discount? We already have services that can answer that.
+Now ask a slightly different question. Which renewing customers placed fewer orders than the median?
 
-**Team review** · [Start here — decisions, security and demos](docs/team-review.md) · [Kotlin and Java API](docs/api-review.md) · [Runtime and SPIs](docs/architecture.md) · [Remote renewal results](docs/renewal-results.md)
+We didn't write a method for the second question. We gave the model the same three services and
+asked it to write a program. Here’s the [same Action with the native API](services/examples/languages/RenewalComparison.kt).
 
-**Hardening review** · [Policy boundaries, write evidence and local/remote tests](docs/hardening.md) · [Spring method, argument and result authorization](docs/method-security.md)
+```kotlin
+@Action
+@AchievesGoal(description = "Produce a renewal report")
+fun review(request: UserInput, context: OperationContext): RenewalReport =
+    context.codeMode().withServices(customers, orders, pricing).createObject<RenewalReport>(request.content)
+```
 
-**Query example** · [Model-written SQL and Cypher through Spring beans](docs/query-beans.md)
+In the [earlier recorded run](services/flows/renewals/js/median/trace.txt), the model wrote
+[JavaScript](services/flows/renewals/js/median/program.js) that ran on another machine.
+It called `customerService.renewing()` once and `orderService.completed(id)` three times.
+The Spring proxies ran in our application. The program calculated the median, skipped the pricing
+service entirely and returned C25. You can [read the prompt](services/flows/renewals/js/median/prompt.txt)
+to see what we gave the model. The recording predates native Action registration.
 
-**Local calculation** · [Run JavaScript in an isolated guest VM or use bounded integer formulas](docs/local-execution.md)
+**What changed was the program.** We replayed all three drafts through one registered
+Action. Every call returned a `RenewalReport`. We then gave the same reads and tasks
+to Embabel's ordinary and parallel tool loops. Both got the same answers in the
+scripted comparison. For the top customer, the loops even made one fewer call.
+[See who decided to skip a call](docs/what-changes.md) and what the developer
+had to implement in each case.
 
-An Action can ask a model to write a small program against selected application services.
-The program runs in a worker. The host checks each call against the current catalog, invokes
-the managed receiver, and checks the result before handing a typed value back to the Action.
-The [framework API](../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode) now builds in the reactor. The example adapters and workers in this directory still build separately with deployment disabled.
+We tried it with [SQL and Cypher](docs/query-beans.md) too. A user asked about
+refunds. The model wrote a three-table query. For a different report it wrote four
+CTEs and a window function to keep ties. Both went through the same Spring method.
+The database did the arithmetic and we got back typed rows.
+[Compare the samples](docs/sample-comparison.md). We also asked two independent
+model sessions to find customers who beat their regional average. One wrote SQL,
+the other wrote JavaScript containing SQL. [Both drafts worked](docs/sample-comparison.md#can-the-model-write-the-query-either-way).
+For one query Embabel's existing direct-return tool is a strong choice.
 
-Start with [the Action API](alternative-g-service-catalog/README.md) or the
-[standalone execution contract](alternative-f-typed-sandbox/README.md).
-The [renewal comparison](alternative-g-service-catalog/examples/languages/RenewalComparison.kt)
-uses a single Action, three read methods and three different requests. The language adapter
-supplies author instructions, validates the calling convention and links the worker source.
-A [provider](alternative-f-typed-sandbox/main/spi/SandboxProvider.kt) advertises one versioned
-language ID. Selecting a different language requires a matching provider.
+## What does the application have to do?
 
-## What to review
+Register a [programming environment](docs/api-review.md#start-with-a-registered-environment)
+and choose which methods a program may call. If the same selection applies every time,
+declare [`@CodeModeScope` on the agent or Action](docs/api-review.md#declare-a-scope-once).
+That leaves the [investigation Action](services/examples/environment/InvestigationTest.kt) with one line.
 
-1. **Application API**. [Declare the scope](docs/api-review.md#declare-a-scope-once) on the agent or Action, or select it per invocation. Writes require an explicit grant and a business check.
-2. **Provider API** — Can `ServiceLanguage` and `SandboxProvider` evolve independently? Try the same Action with a different worker. The sandbox also supports supplied and retained programs without a model.
-3. **Evidence** — Compare the [failed SpEL median](alternative-g-service-catalog/flows/renewals/spel/median/) with [SCI](alternative-g-service-catalog/flows/renewals/clj/median/) and [SpEL with local bindings](alternative-g-service-catalog/flows/renewals/spel-locals/median/). All reached the same host services.
+```kotlin
+context.codeMode().createObject<Investigation>(request.text)
+```
 
-This branch combines the three experiments. Review the [shared runtime and JavaScript](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-runtime/code-mode-prototypes) first.
-The [SpEL change](https://github.com/embabel/embabel-agent/compare/james/feat/code-mode-runtime...james/feat/code-mode-spel)
-and [SCI change](https://github.com/embabel/embabel-agent/compare/james/feat/code-mode-runtime...james/feat/code-mode-sci)
-each build on that earlier base. For native integration use this branch and its matching Agent API.
+The host resolves the current caller's services for each invocation. A declaration limits what
+the model can see. The host still has to authorize each call, decide what data can leave the
+application and check what comes back. `createObject` exposes reads only. For writes, the
+application grants specific operations and [assesses the result](docs/api-review.md#example-of-an-assessed-write).
+
+## What if I already have the program?
+
+Skip the model. Supply source or retain a compatible program and run it with new input.
+The [standalone sandbox](sandbox/README.md) works without an agent process, Spring or a model.
+A saved program carries no permissions. The host checks it against the current contract on each run.
+
+| I want to… | Start here |
+| --- | --- |
+| Write an Action in Kotlin or Java | [Code mode API](docs/api-review.md) and [calling services](services/README.md) |
+| Run a calculation with no callbacks | [Local execution options](docs/local-execution.md) |
+| See a model write SQL, Cypher or virtual Cypher | [Query services and their limits](docs/query-beans.md) |
+| Check what happens on a denied call, a lost reply or a retry | [Method security](docs/method-security.md), [transactions](services/transactions.md) and [test results](docs/qualification.md) |
+| Implement a language or a worker | [Architecture and SPIs](docs/architecture.md), [sample provider](providers/integer/README.md) and [language comparison](docs/renewal-results.md) |
+| Review the design | [Alternatives we considered](docs/alternatives.md), [team review](docs/team-review.md) and [open issues](docs/native-review.md) |
 
 ## Build and run
 
-Use the repository's Maven setup and JDK 21 or 25. The optional JavaScript isolate needs JDK 25. First build the framework dependencies from
-the repository root on this branch, even if you have an earlier snapshot with the same version. The prototype POM
-also uses the published 1.5.5 skills interfaces. It inherits the build parent from the root POM.
+The [framework API](../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode)
+is experimental. It builds with Embabel Agent. The adapters, workers and examples here have
+their own Maven build with deployment disabled. See the [release plan](docs/delivery-and-release.md)
+for what we would ship separately.
+
+Use Maven 3.9 and JDK 21. The optional [JavaScript isolate](providers/javascript-isolate/README.md)
+uses JDK 25. From the repository root, install the matching framework snapshot first.
 
 ```sh
 mvn -pl embabel-agent-api -am -DskipTests install
 mvn -pl embabel-agent-api -Dtest=CodeModeScopeRegistrationTest,SpringCodeModeProviderTest,OperationContextCodeModeTest,OperationContextCodeModeJavaTest test
 cd code-mode-prototypes
-mvn test
+mvn clean test
+python3 tools/check-qualification.py local
 ```
 
-If Maven reports missing `CodeModeRequest` or `Receipt`, check the installed `embabel-agent-api` JAR for `com/embabel/agent/spi/codemode/CodeModeRequest.class` and `com/embabel/agent/api/codemode/Receipt.class`. Rebuild the framework and examples in the same local Maven repository. A snapshot version alone cannot identify the revision.
+The default tests need no model credentials or remote machine. Some run JavaScript in a child JVM
+with your OS permissions. Use synthetic data and trusted fixtures. See the
+[security review](docs/hardening.md) before choosing a worker.
 
-The default suite needs no model, remote machine or credentials. Some tests run JavaScript
-in a local child JVM with the host account's permissions. Use synthetic fixtures. Remote
-and live tests skip unless explicitly enabled. See [remote Docker setup](alternative-g-service-catalog/README.md#reproduce-on-another-machine).
+If Maven can't find `CodeModeRequest` or `Receipt`, rebuild the API and the examples from the
+same checkout in the same Maven repository. An earlier build can have the same snapshot version.
+The examples also depend on the published 1.5.5 skills interfaces.
 
 ## Reproduce the JavaScript comparison
 
-From this directory, configure the remote host and a preinstalled compatible Node image.
-Set `G_RENEWAL_AUTHOR` to the absolute path of a trusted executable. The test starts it in
-an empty directory, writes one synthetic prompt to stdin, and reads only source from stdout.
-A nonzero exit, malformed reply or incorrect report fails the case. The three tests use fresh
-model calls, so a new run can produce different code or fail. A model provider may charge for usage.
+Configure the [remote Docker worker](services/remote.md#reproduce-on-another-machine).
+To test the saved median program against seven datasets without making a model call, run
+this from `code-mode-prototypes/`.
+
+```sh
+CODE_MODE_RENEWAL_REPLAY=true mvn -Dtest=JavaScriptMedianReplayTest test
+```
+
+To generate fresh programs, set `CODE_MODE_RENEWAL_AUTHOR` to the absolute path of a trusted
+executable. It receives one synthetic prompt on stdin in an empty directory and writes only
+JavaScript to stdout. Each of the three requests can incur a model charge.
 
 ```sh
 mvn -Dtest=JavaScriptRenewalTest test
 ```
 
-Inspect `target/renewals/js/` for the new prompts, source and host observations.
-Compare with [the recorded drafts](alternative-g-service-catalog/flows/renewals/js/).
-Use `G_RENEWAL_REPLAY=true mvn -Dtest=JavaScriptMedianReplayTest test` to run the saved
-median program against seven synthetic datasets on the remote worker without a model request.
-A test runner retry would regenerate a draft, so the module turns off inherited Surefire reruns.
+Check the executed and skipped counts. Compare `target/renewals/js/` with the
+[recorded drafts](services/flows/renewals/js/). A fresh draft can fail. The tests disable
+automatic reruns so a second generation can't hide the first failure.
+The [SCI](services/workers/sci/README.md) and [SpEL](services/workers/spel/README.md)
+workers have their own setup instructions. Both currently cover the renewal example only.
 
-The [SpEL worker](alternative-g-service-catalog/workers/spel/README.md) and
-[SCI worker](alternative-g-service-catalog/workers/sci/README.md) have separate staging
-instructions and test selectors. Their current adapters support the renewal contract only.
-
-## Review boundaries
-
-The runtime and adapters are experiments. No production support, artifact publication,
-planner changes or default access to Spring beans are implied. The host authorizes only
-the current operations. Testing a result against a fixed dataset does not establish that a
-new generated program will be correct. The remote Docker host and images are trusted.
+If you ran an earlier checkout, see the [changes to example names and settings](docs/alternatives.md#running-an-older-example).

@@ -1,24 +1,61 @@
-# Team review of Embabel code mode and the sandbox
+# Code mode and the sandbox for team review
 
-**Experimental framework API.** A Kotlin or Java Action can call [`context.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt) directly. [`@CodeModeScope`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeScope.kt) is resolved during agent registration. An application provides a [`CodeModeProvider`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) on its platform. No agent constructor parameter, delegation clause or default worker is required.
+We asked which renewing customers had fewer orders than the median. We gave the
+model the [service descriptions and result type](../services/flows/renewals/js/median/prompt.txt).
+We didn't give it a single customer ID or order count.
 
-Read the [red-team findings and product review](native-review.md) for the fixes and remaining release questions. The [five generated programs](native-review.md#what-ran-remotely) and [supervisor checks](qualification.md#supervisor-and-test-context-verification) have separate evidence. Start with the [working agent](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt), [Java example](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) and [API decisions](api-review.md#decisions-for-maintainers). The [delivery plan](delivery-and-release.md) and [native verification results](qualification.md#native-action-api-verification) explain why writes still have a separate release gate. The retry experiment committed two labels for one Action history entry.
+The model wrote [this program](../services/flows/renewals/js/median/program.js).
+A worker on another machine asked our Spring proxies for the customers and their
+counts. It worked out the median and returned [C25](../services/flows/renewals/js/median/trace.txt).
+The authoring model never needed to see the replies.
 
-**Decision requested.** Keep the application API, provider contracts, host enforcement and
-framework integrations in Embabel. Release execution providers independently. Offer a
-bounded evaluator for local arithmetic and an opt-in JavaScript isolate for pure
-calculations. Require an explicitly selected worker for programs that call services.
+**Now change the question.** Who has the most orders among the customers who
+qualify for a discount? Same Action. Same `RenewalReport`. A [different program](../services/flows/renewals/js/top/program.js)
+kept track of the winner. We didn't implement either report.
 
-A renewal analyst asks for the eligible customers today and the customers below the median
-order count tomorrow. One Action can support both questions. The model chooses a computation
-over three approved reads. The host decides which calls may run and which answers it will use.
-For a fixed rule, ordinary application code is easier to test.
+An ordinary tool loop can answer new questions too. [We ran both Embabel loops](what-changes.md#what-happened-when-we-ran-the-tool-loops)
+with a scripted model that did the math in Java. The loops used the replies in
+their next decision and made one fewer call for the ranking. The generated program
+made those decisions inside the worker. A typed criteria Action can keep that
+work in process if its operators already cover what the user wants.
 
-The [worker baseline at `cc8a7883`][baseline] predates the native API. On this branch, the Agent API and method registration build in the framework reactor. The execution adapter and provider examples still build separately. The independent repositories and starters below are proposals.
+**Now give it a reporting service.** We asked about refunds, tied leaders and
+everyone over a minimum. The model wrote a different query for each question.
+One call to the same method could mean three joined tables or a ranking window
+over four CTEs. In [nine local pairs](sample-comparison.md#could-we-just-make-the-query-method-a-tool)
+an ordinary tool returned the same typed rows when we supplied the exact SQL.
+For [a fourth question](sample-comparison.md#can-the-model-write-the-query-either-way)
+two model sessions wrote independent drafts without a suggested strategy. A
+worker, an ordinary tool loop and `returnDirect` agreed on all five inputs.
 
-**Five-minute demo.** Run the [local JavaScript example](local-execution.md#reproduce) on JDK 25.
-No model or Docker is required for its nine tests. The [live median run](local-execution.md)
-shows the exact code a model wrote and the four answers the host accepted.
+[Compare the other examples](sample-comparison.md). The graph, renewal watchlist,
+venue search and payout cases each put a different part of the work in the
+program. The payout still required us to implement the split a second time to
+check it.
+
+## What I'd like us to decide
+
+1. **What belongs in Embabel Agent?** My preference is to keep the [Action API](api-review.md),
+   [provider contracts and host checks](architecture.md) in the framework and release the
+   execution providers separately. The [alternatives](alternatives.md) explain how we got here.
+2. **What should work out of the box?** I'd start with bounded local calculations.
+   For a program that calls application services, I'd want the application to choose
+   its worker and explicitly approve the methods it can call.
+3. **When are we comfortable with writes?** In one [retry test](qualification.md#one-action-history-entry-two-commits)
+   the Action history showed one entry. The database had two shipping labels.
+   I'd ship a read-only preview first and keep [write recovery](delivery-and-release.md)
+   as a separate decision.
+
+Start with the [Kotlin Action](../services/examples/environment/InvestigationTest.kt)
+or [Java example](../services/examples/java/JavaInvocationTest.java).
+The [native review](native-review.md) separates the five generated programs from the
+[supervisor tests](qualification.md#supervisor-and-test-context-verification).
+The framework builds the API on this branch. The workers still build separately.
+The starter modules and independent repositories are proposals.
+
+For a local demo, [run the JavaScript isolate](local-execution.md#reproduce) on JDK 25.
+Its nine tests need no model or Docker. Compare the [live median run](local-execution.md)
+with the four answers the host accepted.
 
 ## What could work out of the box?
 
@@ -26,8 +63,8 @@ shows the exact code a model wrote and the four answers the host accepted.
 | --- | --- | --- |
 | [**Bounded arithmetic**](../providers/integer/README.md) | A closed set of integer operations over one supplied value, with bounded source, steps and stack. No loops, host calls, service objects, reflection or I/O in the language. | It shares the application's process, memory and failure modes. Bound request size and concurrency before evaluation. Independently check any consequential result. |
 | [**Isolated JavaScript in process**](../providers/javascript-isolate/README.md) | The tested GraalVM `UNTRUSTED` configuration uses a fresh guest VM inside a stock JDK 25 process. JSON enters and a checked integer leaves. No callbacks. | Deployment needs a matching native image. CPU and heap budgets have limits. Validate each supported platform. |
-| **Local JavaScript fixture** | [Rhino](../alternative-f-typed-sandbox/examples/worker/RhinoProvider.kt) runs in a child JVM with a watchdog. | The child has the user's OS authority. Use trusted fixtures and synthetic data. It cannot satisfy `NO_NETWORK`. |
-| **Remote example** | A [disposable container](../alternative-g-service-catalog/examples/remote/RemoteProvider.kt) runs a worker with restricted networking and resources. | The operator, worker and image remain trusted. Approved data leaves the application. A source digest checks consistency only. |
+| **Local JavaScript fixture** | [Rhino](../sandbox/examples/worker/RhinoProvider.kt) runs in a child JVM with a watchdog. | The child has the user's OS authority. Use trusted fixtures and synthetic data. It cannot satisfy `NO_NETWORK`. |
+| **Remote example** | A [disposable container](../services/examples/remote/RemoteProvider.kt) runs a worker with restricted networking and resources. | The operator, worker and image remain trusted. Approved data leaves the application. A source digest checks consistency only. |
 
 In the local evaluator, a caller can multiply a number by three, add ten and clamp the
 score to 0–100. In postfix notation, each operator follows its operands.
@@ -41,7 +78,7 @@ val score = IntegerExpressions.evaluate("input 3 * 10 + 0 max 100 min", 12L)
 language. [The sandbox contract][contract] always requires a separate process, host-mediated
 calls and a worker timeout. The `LocalIntegerProvider` runs the same arithmetic
 in a fresh JVM. Refuse a missing language or control. Never fall back to an in-process
-engine or silently switch providers. The [value API](../alternative-f-typed-sandbox/main/api/ValueSandbox.kt) has a
+engine or silently switch providers. The [value API](../sandbox/main/api/ValueSandbox.kt) has a
 separate program binding. It cannot accept a worker program, invoke service methods or use an
 ambient SpEL, SCI or JVM interpreter.
 
@@ -49,7 +86,7 @@ ambient SpEL, SCI or JVM interpreter.
 
 ### Ask for a program inside an Action
 
-The [investigation agent](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt)
+The [investigation agent](../services/examples/environment/InvestigationTest.kt)
 uses an agent default for the investigation and a smaller Action scope for triage.
 `ESCALATE` names the support Action. The application registers the [provider bean](api-review.md#start-with-a-registered-environment) once.
 
@@ -73,16 +110,16 @@ class Investigator {
 }
 ```
 
-Compare [triage with per-call selectors](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt).
+Compare [triage with per-call selectors](../services/examples/environment/ScopedInvestigationTest.kt).
 Both paths give the author and worker five functions. Only the full investigation
 gets `knowledge.search` and `ai.classify`. A declaration selects from the current
 caller's catalog. It never grants a write. Without a declaration, use explicit
-selectors or `withAllApproved()` inside the Action. The [renewal example](../alternative-g-service-catalog/examples/languages/RenewalComparison.kt)
+selectors or `withAllApproved()` inside the Action. The [renewal example](../services/examples/languages/RenewalComparison.kt)
 uses `withServices(customers, orders, pricing)` for all three requests.
 
-Follow the median request from [prompt](../alternative-g-service-catalog/flows/renewals/js/median/prompt.txt)
-to [generated JavaScript](../alternative-g-service-catalog/flows/renewals/js/median/program.js)
-to [recorded trace](../alternative-g-service-catalog/flows/renewals/js/median/trace.txt).
+Follow the median request from [prompt](../services/flows/renewals/js/median/prompt.txt)
+to [generated JavaScript](../services/flows/renewals/js/median/program.js)
+to [recorded trace](../services/flows/renewals/js/median/trace.txt).
 One list call and three count calls yielded C25. The test checks that answer separately.
 `createObject` checks the report shape. Use [`run` with an assessment](api-review.md#choose-how-to-accept-the-result)
 to require supporting evidence or handle partial results.
@@ -98,7 +135,7 @@ var program = Program.supplied(contract, Scripts.ACCESS);
 var outcome = sandbox.run(contract, program, List.of("rec-1", "rec-2"));
 ```
 
-The [contract author](../alternative-f-typed-sandbox/examples/Contracts.kt) declares operations,
+The [contract author](../sandbox/examples/Contracts.kt) declares operations,
 limits and a fresh scope that projects input, handles calls and judges the candidate.
 Keep the original `Program` to run it again. The sandbox checks compatibility and binds
 fresh authority each time. [Revoking access][reuse] to the second record changes the same
@@ -125,28 +162,27 @@ a compatible provider. Providers can patch workers on their own schedule. Mainta
 compatible versions and run the shared suite against every supported combination.
 
 1. **Embabel framework**. The native entry point, registration, provider lookup and evidence types are in the Agent API. Extract the remaining standalone API, host policy and both
-   worker SPIs. The [`ValueEvaluator`](../alternative-f-typed-sandbox/main/spi/ValueEvaluator.kt)
+   worker SPIs. The [`ValueEvaluator`](../sandbox/main/spi/ValueEvaluator.kt)
    SPI takes source and projected JSON with no host port. [`ServiceLanguage`][language] validates the contract, describes the calling convention
    and links source. [`SandboxProvider`][provider] advertises a versioned language and controls,
    starts an attempt, uses a synchronous host port one call at a time, and returns a handle
    for completion, cancellation and cleanup.
-2. **Embabel integrations** — Layer Action authoring and service catalogs over the standalone
+2. Build **Embabel integrations** for Action authoring and service catalogs over the standalone
    runtime. Keep Spring proxy, identity and transaction handling in an optional integration.
    Preserve use without a model or Spring container. Start with reads. Require separate
    review of each write path.
-3. **Embabel conformance kit** — Publish shared tests for language mismatch, missing controls,
+3. Publish an **Embabel conformance kit** with tests for language mismatch, missing controls,
    stale authority, malformed replies, call limits, late callbacks, loss and write evidence.
    Passing them establishes protocol behavior. Verify isolation and resource limits separately
    for each deployment.
-4. **Provider repositories** — Ship the bounded evaluator and isolated workers in separate
-   implementation repositories. Each owns its runtime dependencies, packaging, transport,
+4. Ship the bounded evaluator and isolated workers in separate **provider repositories**. Each owns its runtime dependencies, packaging, transport,
    limits and compatibility declarations. Bundle only the bounded evaluator in the proposed
    starter. Keep general execution opt-in.
 
 ## Run the review demos
 
-Use JDK 25 and Maven. Follow the [dependency setup](../README.md#build-and-run) first.
-Run from the repository root with `G_SANDBOX_SSH` unset for local fixtures. The
+Use JDK 21 and Maven for these tests. Follow the [dependency setup](../README.md#build-and-run) first.
+Run from the repository root with `CODE_MODE_SANDBOX_SSH` unset for local fixtures. The
 examples use scripted drafts or supplied programs.
 
 ```sh
@@ -154,38 +190,38 @@ cd code-mode-prototypes
 mvn -Dtest=InvestigationTest,ScopedInvestigationTest,DeclaredScopeTest,JavaInvocationTest,CodeModeUseCasesTest,JavaCodeModeTest,ServicePolicyParityTest,TransactionPolicyTest,LanguageAdmissionTest test
 ```
 
-- **Action** — Compare `G.triage/local` and `G.declared-triage/local`. Both expose five signatures and only the support handoff.
-- **Standalone** — Compare Ghent's three supported places out of five with Antwerp's two
+- For the **Action**, compare `target/flows/triage_local.txt` and `target/flows/declared-triage_local.txt`. Both expose five signatures and only the support handoff.
+- In the **standalone sandbox**, compare Ghent's three supported places out of five with Antwerp's two
   accepted places from the same source. Removing a required operation refuses reuse.
-- **Safety** — Inspect the denied writes and commit tests above. A language mismatch also
+- For **write safety**, inspect the denied writes and commit tests above. A language mismatch also
   refuses the request before generation. See [qualification](qualification.md) for the scope of each test run.
 
-For an optional remote demo, follow the [Docker setup](../alternative-g-service-catalog/README.md#reproduce-on-another-machine).
-Run `G_RENEWAL_REPLAY=true mvn -Dtest=JavaScriptMedianReplayTest test` from the module.
+For an optional remote demo, follow the [Docker setup](../services/remote.md#reproduce-on-another-machine).
+Run `CODE_MODE_RENEWAL_REPLAY=true mvn -Dtest=JavaScriptMedianReplayTest test` from the module.
 It runs the saved draft on seven fresh datasets. Compare [recorded results](renewal-results.md)
 or [generate new drafts](../README.md#reproduce-the-javascript-comparison) with a trusted
 author executable. Fresh calls can incur charges and produce different results.
 
 ## Branches and review notes
 
-Review the current [native integration](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-query-beans/code-mode-prototypes) or its [method security branch](https://github.com/embabel/embabel-agent/tree/james/test/code-mode-method-security/code-mode-prototypes). See the [qualification report](qualification.md#native-action-api-verification) for current counts and commands. The other branches below preserve earlier experiments. The [worker baseline][baseline] passed 139 prototype tests with 37 opt-in skips. The JavaScript isolate and live local median proof ran separately. The [remote service bridge](../alternative-g-service-catalog/examples/live/LiveCaller.kt)
+Review the current [native integration](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-query-beans/code-mode-prototypes) or its [method security branch](https://github.com/embabel/embabel-agent/tree/james/test/code-mode-method-security/code-mode-prototypes). See the [qualification report](qualification.md#native-action-api-verification) for current counts and commands. The other branches below preserve earlier experiments. The earlier [worker baseline][baseline] passed 139 prototype tests with 37 opt-in skips. The JavaScript isolate and live local median proof ran separately. The [remote service bridge](../services/examples/live/LiveCaller.kt)
 is an opt-in demo for an embedding host. It requires a controller on stdin. A reported callback failure
 can follow a committed effect. Keep reconciliation in the application.
 
 | Branches | Review focus |
 | --- | --- |
 | [Team review](https://github.com/embabel/embabel-agent/tree/james/docs/code-mode-team-guide/code-mode-prototypes) · [JVM arithmetic](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-jvm-evaluator/code-mode-prototypes/providers/integer) · [JS isolate](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-jvm-script/code-mode-prototypes/providers/javascript-isolate) | Review the [in-process boundaries and measurements](local-execution.md). Which optional starter should ship first? |
-| [Live caller](https://github.com/embabel/embabel-agent/tree/james/test/code-mode-live-caller/code-mode-prototypes/alternative-g-service-catalog/examples/live) | Follow the two annotated calls and the proxy advice. What counts as sufficient evidence to retry? |
+| [Live caller example](../services/examples/live/LiveCaller.kt) | Follow the two annotated calls and the proxy advice. What counts as sufficient evidence to retry? |
 | [Hardening](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-hardening/code-mode-prototypes) · [Contract change](https://github.com/embabel/embabel-agent/commit/488cb1f681787c42afda3f3f76e03d36ffe512f6) · [Transport change](https://github.com/embabel/embabel-agent/commit/e1f6c2f42751eb08ec1612cfc1dfa1790b2b69ad) | Start with the [policy and failure cases](hardening.md). Which controls should every deployment require? |
 | [Combined API review](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-query-beans/code-mode-prototypes/docs) · [Shared runtime](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-runtime/code-mode-prototypes) | Review the [Kotlin and Java API](api-review.md) and [execution sequence](architecture.md). Which Actions should opt into the full catalog with `withAllApproved()`? |
 | [SpEL](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-spel/code-mode-prototypes) · [SCI](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-sci/code-mode-prototypes) | Compare the [failed median and successful variants](renewal-results.md#where-the-median-broke). These adapters cover the renewal contract only. |
 
 [baseline]: https://github.com/embabel/embabel-agent/tree/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes
-[contract]: https://github.com/embabel/embabel-agent/blob/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes/alternative-f-typed-sandbox/main/api/ProgramContract.kt#L25-L38
-[action]: https://github.com/embabel/embabel-agent/blob/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes/alternative-g-service-catalog/examples/languages/RenewalComparison.kt#L49-L61
-[standalone]: https://github.com/embabel/embabel-agent/blob/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes/alternative-f-typed-sandbox/examples/java/JavaCodeModeTest.java#L63-L73
-[reuse]: https://github.com/embabel/embabel-agent/blob/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes/alternative-f-typed-sandbox/examples/CodeModeUseCasesTest.kt#L83-L95
-[denied]: https://github.com/embabel/embabel-agent/blob/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes/alternative-g-service-catalog/examples/remote/ServicePolicyParityTest.kt#L58-L88
-[commit]: https://github.com/embabel/embabel-agent/blob/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes/alternative-g-service-catalog/examples/aop/TransactionPolicyTest.kt#L135-L158
-[language]: https://github.com/embabel/embabel-agent/blob/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes/alternative-g-service-catalog/main/spi/ServiceLanguage.kt#L6-L12
-[provider]: https://github.com/embabel/embabel-agent/blob/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes/alternative-f-typed-sandbox/main/spi/SandboxProvider.kt#L7-L53
+[contract]: ../sandbox/main/api/ProgramContract.kt
+[action]: ../services/examples/languages/RenewalComparison.kt
+[standalone]: ../sandbox/examples/java/JavaCodeModeTest.java
+[reuse]: ../sandbox/examples/CodeModeUseCasesTest.kt
+[denied]: ../services/examples/remote/ServicePolicyParityTest.kt
+[commit]: ../services/examples/aop/TransactionPolicyTest.kt
+[language]: ../services/main/spi/ServiceLanguage.kt
+[provider]: ../sandbox/main/spi/SandboxProvider.kt

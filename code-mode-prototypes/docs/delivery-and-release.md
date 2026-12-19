@@ -1,6 +1,6 @@
 # Getting code mode into Embabel Agent
 
-**Current status.** This branch adds an experimental `OperationContext.codeMode()` API and `CodeModeProvider` SPI to [embabel-agent-api](../../embabel-agent-api/). The [service integration](../alternative-g-service-catalog/) and [standalone sandbox](../alternative-f-typed-sandbox/) still build outside the reactor, with installation and deployment disabled by default. Neither the native API nor those implementations have been released.
+**Current status.** This branch adds an experimental `OperationContext.codeMode()` API and `CodeModeProvider` SPI to [embabel-agent-api](../../embabel-agent-api/). The [service integration](../services/) and [standalone sandbox](../sandbox/) still build outside the reactor, with installation and deployment disabled by default. Neither the native API nor those implementations have been released.
 
 **Recommendation.** Target an opt-in preview of bounded calculations and read-only service programs. Keep the existing Agent starter unchanged. Decide separately whether to support writes.
 
@@ -23,7 +23,7 @@ Java and Kotlin Actions call `context.codeMode()` directly. At registration, the
 
 1. Approve separate data-only and callback-capable execution contracts. Decide whether the bounded formula provider should be an explicit dependency or bundled in a dedicated formula starter. Recommend an explicit dependency until its compatibility tests are published.
 2. Keep `createObject` for accepted reads. Require `run` and a host assessment for consequential answers and every write. Preserve the existing narrowing behavior of repeated `withServices` calls, including the grants on selected receivers.
-3. Approve the first two consumer fixtures, a plain-JVM Java application and a Kotlin Spring Action. Use the [Tripper scenario](../alternative-g-service-catalog/examples/scenarios/TripperTest.kt) as a candidate for a downstream integration test. The fixture alone cannot establish compatibility with the Tripper application.
+3. Approve the first two consumer fixtures, a plain-JVM Java application and a Kotlin Spring Action. Use the [Tripper scenario](../services/examples/scenarios/TripperTest.kt) as a candidate for a downstream integration test. The fixture alone cannot establish compatibility with the Tripper application.
 
 ## Packaging and dependency direction
 
@@ -41,8 +41,8 @@ The branch places the entry point, scope metadata, assessment and receipt types,
 
 ### Extraction blockers
 
-- The current [service catalog](../alternative-g-service-catalog/main/api/ServiceCatalog.kt) uses Spring even for explicit instances. Split method description from Spring proxy resolution and context discovery. A plain-JVM consumer must start without Spring on its classpath.
-- Kotlin `internal` currently connects admission, linking, authoring, guarded dispatch and [Spring completion](../alternative-g-service-catalog/main/spring/TransactionalServiceSandbox.kt). Replace those cross-module calls with narrowly scoped composition or keep inseparable host logic in one module. Preserve the last dispatch check and receipts. Do not make arbitrary successful outcomes constructible just to compile.
+- The current [service catalog](../services/main/api/ServiceCatalog.kt) uses Spring even for explicit instances. Split method description from Spring proxy resolution and context discovery. A plain-JVM consumer must start without Spring on its classpath.
+- Kotlin `internal` currently connects admission, linking, authoring, guarded dispatch and [Spring completion](../services/main/spring/TransactionalServiceSandbox.kt). Replace those cross-module calls with narrowly scoped composition or keep inseparable host logic in one module. Preserve the last dispatch check and receipts. Do not make arbitrary successful outcomes constructible just to compile.
 - Keep `FlowLog`, example worker classes and the pinned Skills 1.5.5 bridge out of the published core. Verify the [architecture rules](../../embabel-agent-api/src/test/kotlin/architecture/ArchitectureRules.kt) deliberately. The [API build](../../embabel-agent-api/pom.xml) excludes architecture checks by default.
 - The standalone sandbox currently uses shared assessment and receipt types from Agent API. Before promising a standalone artifact without Agent dependencies, move those shared contracts to an independently consumable module and verify a clean consumer build. Keep the framework entry point distinct from the prototypes' lower-level authoring helpers when naming public classes.
 
@@ -59,9 +59,21 @@ These are proposed review windows beginning after scope approval. Each row can s
 | Week 4 or later | Agent, runtime and provider owners review the read-only candidate with the security reviewer. | Publish the supported matrix, migration notes and operational runbook. Require successful mandatory lanes on the exact candidate, a clean upgrade and rollback rehearsal, and an owner for incident response. Defer any provider that fails its own checks. |
 | Separate track | Spring and application owners propose write support after a review of the effects model. | Pass the additional write gates below, including a real target database and a crash/restart rehearsal. Do not delay the read-only delivery to include writes. |
 
+### How to judge the preview
+
+Use the [matched renewal exercise](what-changes.md#what-happened-when-we-ran-the-tool-loops)
+as a control. Give each approach the same new requests, reads and result contract.
+Count changes to application code, grants and validators separately from initial
+setup. A team may reasonably prefer code mode if it supports more new requests
+without a deployment at comparable quality and acceptable cost. Give typed
+criteria, parallel calls and existing tools full credit where they already do
+that. Record which intermediate data reached the model and the worker. First
+test at the approved limits. Require an explicit policy change for larger inputs.
+Gate any release on authorization, isolation and recovery evidence.
+
 ### Provider conformance
 
-Before qualifying a second `CodeModeProvider`, publish a reusable test suite for authoring and dispatch. Use the [service catalog scope tests](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt) as a starting point. Check that a narrower Action hides excluded operations from the model and the worker, that the host refuses calls to them, that `withAllApproved()` cannot restore them and that a declared write still needs current approval. Run a deliberately nonconforming provider as a negative control. The recording provider in the framework tests verifies dispatch only.
+Before qualifying a second `CodeModeProvider`, publish a reusable test suite for authoring and dispatch. Use the [service catalog scope tests](../services/examples/environment/DeclaredScopeTest.kt) as a starting point. Check that a narrower Action hides excluded operations from the model and the worker, that the host refuses calls to them, that `withAllApproved()` cannot restore them and that a declared write still needs current approval. Run a deliberately nonconforming provider as a negative control. The recording provider in the framework tests verifies dispatch only.
 
 ## How to cut a release
 
