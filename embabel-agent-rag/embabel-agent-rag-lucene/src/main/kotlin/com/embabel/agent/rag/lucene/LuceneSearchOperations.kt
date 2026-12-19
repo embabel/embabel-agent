@@ -285,6 +285,7 @@ class LuceneSearchOperations @JvmOverloads constructor(
             val luceneDoc = Document().apply {
                 add(StringField(LuceneFields.ID_FIELD, chunk.id, Field.Store.YES))
                 add(TextField(LuceneFields.CONTENT_FIELD, chunk.embeddableValue(), Field.Store.YES))
+                add(StoredField(LuceneFields.PARENT_ID_FIELD, chunk.parentId))
 
                 // Add new keywords
                 newKeywords.forEach { keyword ->
@@ -299,7 +300,7 @@ class LuceneSearchOperations @JvmOverloads constructor(
                 }
 
                 chunk.metadata.forEach { (key, value) ->
-                    if (key != KEYWORDS_FIELD) {
+                    if (key != KEYWORDS_FIELD && key != LuceneFields.PARENT_ID_FIELD) {
                         add(StringField(key, value.toString(), Field.Store.YES))
                     }
                 }
