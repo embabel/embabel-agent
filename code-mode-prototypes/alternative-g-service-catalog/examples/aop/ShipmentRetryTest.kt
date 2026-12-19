@@ -54,9 +54,9 @@ internal class ShippingAgent(private val printer: LabelPrinter, private val sand
     @Action
     @AchievesGoal(description = "Return the issued label")
     fun ship(request: Shipment, context: OperationContext): Label {
-        val result = CodeMode.using(context, sandbox).withServices(printer)
+        val result = ServicePrograms.using(context, sandbox).withServices(printer)
             .allowWrite("labelPrinter.issue") { it.path("shipment").asString() == request.id }
-            .transactional().run<Int>("Issue one label for shipment ${request.id}") { _, value, calls ->
+            .transactional().run<Int>("Issue one label for shipment ${request.id}") { value, calls ->
                 val receipt = calls.singleOrNull()
                 if (receipt?.isWrite == true && receipt.value.asInt() == value) Assessment.Supported(value)
                 else Assessment.Rejected("Missing label receipt")

@@ -6,12 +6,13 @@ import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.*
 import com.embabel.agent.codemode.prototype.g.spi.JavaScript
 import com.embabel.agent.codemode.prototype.g.spi.ServiceLanguage
-import com.embabel.agent.test.unit.FakeOperationContext
+import com.embabel.agent.codemode.prototype.g.environment.TestContexts
+import com.embabel.agent.spi.codemode.CodeModeRequest
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class LanguageAdmissionTest {
-    private val context = FakeOperationContext.create()
+    private val context = TestContexts.registered()
     private val sandbox = ServiceSandbox(RhinoProvider())
     private val different = object : ServiceLanguage by JavaScript {
         override val id = "another-abi/1"
@@ -23,9 +24,9 @@ class LanguageAdmissionTest {
     }
 
     @Test fun `neither selection nor a write grant can silently change the requested language`() {
-        val run = CodeMode.using(context, sandbox).withLanguage(different)
+        val run = ServicePrograms.using(context, sandbox).withLanguage(different)
             .withServices(Stock()).allowWrite("stock.reset") { true }
-        val result = run.run<Int>("Count") { _, count, _ -> Assessment.Supported(count) }
+        val result = run.run<Int>("Count") { count, _ -> Assessment.Supported(count) }
         assertEquals(Status.REFUSED, result.status)
         assertTrue(context.llmInvocations.isEmpty())
     }
@@ -34,7 +35,7 @@ class LanguageAdmissionTest {
         val stock = Stock()
         val env = ProgrammingEnvironment(sandbox, different) { ServiceCatalog.of(stock) }
         val rejected = assertThrows(CodeModeException::class.java) {
-            env.codeMode(context).withServices(stock).createObject<Int>("Count")
+            env.invocation(CodeModeRequest(context)).withServices(stock).createObject<Int>("Count")
         }
         assertEquals(Status.REFUSED, rejected.outcome.status)
         assertTrue(context.llmInvocations.isEmpty())

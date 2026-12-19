@@ -35,7 +35,7 @@ The default predicate allows all phases. The default limits are 256 KiB per UTF-
 
 | Check | When it runs | Failure behavior |
 | --- | --- | --- |
-| `AUTHOR` | Before the fluent generation path or F's `generateAndRun` asks for a draft | Refuse before a model call. Direct G `CodeMode.write` has no sandbox and needs separate authoring policy. |
+| `AUTHOR` | Before the fluent generation path or F's `generateAndRun` asks for a draft | Refuse before a model call. Direct G `ServicePrograms.write` has no sandbox and needs separate authoring policy. |
 | `START` | Before binding input and again after projection and linking, including retained source | Refuse before launching a worker. |
 | `CALL` | Before invoking a registered host operation within its budget | Reject the request and close callback access. |
 | `RELEASE` | After a host operation produces a value, before returning the serialized reply | Suppress the reply and reject a normal guest result. Effects can remain. |
@@ -45,7 +45,7 @@ Checks must tolerate repetition. A throwing predicate fails closed. Use the serv
 
 ## What can be retried?
 
-A denied guest request does not establish whether a write occurred. Consult the [receipt](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/) and reconcile with the business service. Both service calls below return a denied guest reply.
+A denied guest request does not establish whether a write occurred. Consult the [receipt](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt) and reconcile with the business service. Both service calls below return a denied guest reply.
 
 | Observation | `isWrite` | `writeMayHaveRun` |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ A custom scope can return `Reply.NotDispatched` only when it knows the receiver 
 
 Both Spring wrappers refuse a write-capable environment in a read-only caller. The fluent path
 checks before generating a draft. The execution path checks again for supplied or retained programs.
-Read-only invocations still work. Standalone `CodeMode.write` only authors a program. It has no
+Read-only invocations still work. Standalone `ServicePrograms.write` only authors a program. It has no
 configured transaction manager or provider to consult.
 
 A Spring transaction includes synchronous participating operations and assessment. A pre-launch refusal does not mark an existing transaction for rollback. Revocation during assessment or a thrown assessment rolls back enlisted writes. The exception case returns a failed outcome with receipts. A runtime exception during transaction completion after an observed attempt produces `INDETERMINATE` and retains its receipts. The tests inject an exception before commit and another after commit. Zero rows survive the first case and one survives the second. The caller remains responsible for any outer transaction it owns. Control the time spent holding connections and locks.

@@ -4,7 +4,7 @@
 
 ## Native Action API verification
 
-These runs used JDK 21 with the framework snapshot built from this branch. The suites overlap. Counts are per run and exclude skipped cases.
+The [initial native revision](https://github.com/embabel/embabel-agent/commit/5905e2a66d7379383bf1bb228bb3672c94ba471f) ran on JDK 21 with its matching framework snapshot. The suites overlap. Counts are per run and exclude skipped cases.
 
 | Run | Passed | Skipped | What ran |
 | --- | ---: | ---: | --- |
@@ -18,7 +18,31 @@ A model wrote JavaScript separately for the [agent default](../alternative-g-ser
 
 The [transactional Action](../alternative-g-service-catalog/examples/environment/FluentTransactionTest.kt) used native `context.codeMode()`, a live author outside the transaction and the host's Spring proxies. The outer rollback left zero discount, ledger and marker rows. The [worker-loss controls](../alternative-g-service-catalog/examples/aop/TransactionalRenewalTest.kt) exercise the execution adapter separately. These fixtures do not establish isolation or rollback for arbitrary providers.
 
-For a repeat, use the [current build instructions](../README.md#build-and-run) and [remote worker setup](../alternative-g-service-catalog/README.md#reproduce-on-another-machine). Set `G_ENV_AUTHOR` for the environment examples and `G_SCENARIO_AUTHOR` for the SQL example. Compare the two live triage prompts under `target/live-g-triage/` and `target/live-g-declared-triage/`. Future drafts can differ.
+### Reproduce the native runs
+
+The commands below target the revised API. They include the new framework entry-point tests and enable the live refund case alongside the other remote examples.
+
+Use JDK 21 and Maven 3.9. Run the [framework build](../README.md#build-and-run) from the same checkout first. The examples below omit the local cache settings. The recorded runs used an isolated Maven repository backed by a prefilled dependency cache. Set `-Dmaven.gitcommitid.skip=true` if a linked worktree prevents reading Git metadata.
+
+From the repository root, run the selected framework tests and the local prototype. Leave the optional author and worker variables unset. Each module writes its own `target/surefire-reports/TEST-*.xml`. Keep the local reports before rerunning a subset.
+
+```sh
+mvn -f embabel-agent-api/pom.xml \
+  '-Dtest=CodeModeScopeRegistrationTest,SpringCodeModeProviderTest,AgentMetadataReader*Test,OperationContextTest,DefaultActionMethodManagerTest,SpringContextPlatformServicesTest,MultiTransformationActionTest,StateActionMethodManagerTest,ActionMethodArgumentResolverTest,AgentMetadataReader*Tests,*AgentMetadata*Test,FromClassAndMethodMethodDefinedOperationNameGeneratorTest,RoutingVia*Test,TriggerAnnotationTest,IsStateTypeTest,OperationContextCodeModeTest,OperationContextCodeModeJavaTest' \
+  -Dspotbugs.skip=true -Djacoco.skip=true install
+cd code-mode-prototypes
+mvn clean test
+python3 tools/check-qualification.py local
+```
+
+For the remote selection, use the [Docker worker instructions](../alternative-g-service-catalog/README.md#reproduce-on-another-machine). Set `G_SANDBOX_SSH` and the worker image. Set `G_ENV_AUTHOR` and `G_SCENARIO_AUTHOR` to trusted executables that read the prompt from stdin and return JavaScript on stdout. Keep model credentials on the author host. With the local build above still in place, run from `code-mode-prototypes/`.
+
+```sh
+mvn '-Dtest=CallerActionTest,ScopedInvestigationTest,InvestigationTest,FluentTransactionTest,ProgrammingEnvironmentPolicyTest,JavaInvocationTest,ServiceCatalogTest,ServiceOptInTest,InvocationTest,WriteGrantTest,LanguageAdmissionTest,ArgumentSecurityTest,ResultSecurityTest,WriteAuthorizationTest,ServicePolicyParityTest,QueryBeanTest,CallerDispatchTest,CallerDispatchLifecycleTest,TransactionalRenewalTest,MethodSecurityIntegrationTest,DeclaredScopeTest,RefundInvestigationTest' surefire:test
+cmp target/live-g-triage/prompt.txt target/live-g-declared-triage/prompt.txt
+```
+
+Compare the adjacent `program.js` files and the host assertions in [ScopedInvestigationTest](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt). A new model run can produce different programs or fail an assertion. These fixtures use synthetic data. They do not measure general model accuracy. The [independent provider build](../providers/integer/README.md#build-the-provider-independently) writes results to `providers/integer/target/surefire-reports/`. The provider compiles against the prototype JAR with transitive dependencies excluded. Its test host also needs the matching Agent API.
 
 ## Earlier sandbox evidence
 

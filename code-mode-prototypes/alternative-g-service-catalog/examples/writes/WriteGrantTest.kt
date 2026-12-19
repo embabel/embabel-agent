@@ -95,7 +95,7 @@ class WriteGrantTest {
                 return account.balance();
             }
         """.trimIndent()))
-        val balance = com.embabel.agent.codemode.prototype.g.api.CodeMode.using(context, sandbox)
+        val balance = com.embabel.agent.codemode.prototype.g.api.ServicePrograms.using(context, sandbox)
             .withServices(catalog).createObject<Int>("Read my account")
         assertEquals(0, balance)
         assertFalse("account.credit" in context.llmInvocations.single().prompt)

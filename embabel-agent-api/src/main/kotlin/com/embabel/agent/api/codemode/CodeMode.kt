@@ -61,8 +61,8 @@ fun interface ResultAssessment<O : Any> {
     fun assess(result: O, calls: List<ServiceCall>): Assessment<O>
 }
 
+/** Host-only evidence for a released result. Each JSON getter returns a defensive copy. */
 @ApiStatus.Experimental
-/** Host-only evidence for a released result. Callers can inspect or edit their own copies. */
 class ServiceCall(val operation: String, arguments: JsonNode, value: JsonNode, val isWrite: Boolean = false) {
     private val originalArguments = arguments.deepCopy()
     private val originalValue = value.deepCopy()

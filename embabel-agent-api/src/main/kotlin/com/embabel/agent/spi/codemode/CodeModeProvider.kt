@@ -18,14 +18,32 @@ package com.embabel.agent.spi.codemode
 import com.embabel.agent.api.codemode.CodeMode
 import com.embabel.agent.api.codemode.CodeModeSelection
 import com.embabel.agent.api.common.OperationContext
+import com.embabel.agent.core.Action
 import org.jetbrains.annotations.ApiStatus
 
 /**
  * Platform-local binding for code mode. Resolve fresh authority for this caller on each
- * invocation and enforce [scope] in the host, the worker bindings and the author prompt.
+ * invocation and enforce [CodeModeRequest.scope] in the host, the worker bindings and the author prompt.
  * A null scope requires explicit selection. Never infer a write grant from a declaration.
  */
 @ApiStatus.Experimental
 fun interface CodeModeProvider {
-    fun invocation(context: OperationContext, scope: CodeModeSelection?): CodeMode
+    fun invocation(request: CodeModeRequest): CodeMode
+}
+
+/**
+ * Captures the effective scope from the current Action. There is no independent scope
+ * argument which a caller or adapter could omit when opening a registered invocation.
+ */
+@ApiStatus.Experimental
+class CodeModeRequest(val context: OperationContext) {
+    val scope: CodeModeSelection?
+
+    init {
+        val action = context.operation
+        require(action is Action && context.agentProcess.agent.actions.singleOrNull { it.name == action.name } === action) {
+            "Code mode requires the current agent's registered Action"
+        }
+        scope = action.codeModeScope
+    }
 }

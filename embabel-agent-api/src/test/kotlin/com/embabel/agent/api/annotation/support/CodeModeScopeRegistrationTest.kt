@@ -97,6 +97,72 @@ class CodeModeScopeRegistrationTest {
         assertEquals(setOf("catalog.read"), actions["complete"])
     }
 
+    @State
+    data class SharedReview(val text: String) {
+        @Action fun revise() = SharedReview(text.trim())
+
+        @Action
+        @AchievesGoal(description = "Finish the shared review")
+        fun finish() = Report(text)
+    }
+
+    @State
+    @CodeModeScope("catalog.read", agents = ["support"])
+    data class Initial(val text: String) {
+        @Action fun submit() = SharedReview(text)
+    }
+
+    @State
+    @CodeModeScope("catalog.read", agents = ["support"])
+    data class Escalated(val text: String) {
+        @Action fun forward() = SharedReview(text)
+    }
+
+    @Agent(description = "Review via either route", scan = false)
+    @CodeModeScope("catalog.search", "catalog.read", agents = ["support", "billing"])
+    class TwoRoutes {
+        @Action fun direct(input: UserInput) = Initial(input.content)
+        @Action fun escalate(input: UserInput) = Escalated(input.content)
+    }
+
+    @Test
+    fun `nested states inherit the narrower ceiling and equal paths and cycles converge`() {
+        val agent = requireNotNull(AgentMetadataReader().createAgentMetadata(TwoRoutes()))
+        for (name in listOf("finish", "revise")) {
+            val scope = requireNotNull(agent.actions.single { it.shortName() == name }.codeModeScope)
+            assertEquals(setOf("catalog.read"), scope.operations)
+            assertEquals(setOf("support"), scope.agents)
+        }
+    }
+
+    @State
+    @CodeModeScope("catalog.read", agents = ["billing"])
+    data class Billing(val text: String) {
+        @Action fun submit() = SharedReview(text)
+    }
+
+    @Agent(description = "Conflicting metadata routes", scan = false)
+    class MixedRoutes {
+        @Action fun direct(input: UserInput) = Initial(input.content)
+        @Action fun bill(input: UserInput) = Billing(input.content)
+    }
+
+    @Agent(description = "Scoped and unscoped routes", scan = false)
+    class UnscopedRoute {
+        @Action fun direct(input: UserInput) = Initial(input.content)
+        @Action fun skip(input: UserInput) = SharedReview(input.content)
+    }
+
+    @Test
+    fun `a shared state rejects conflicting paths including an unscoped path`() {
+        for (bean in listOf(MixedRoutes(), UnscopedRoute())) {
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                AgentMetadataReader().createAgentMetadata(bean)
+            }
+            assertTrue(error.message.orEmpty().contains("Conflicting code mode scopes for shared state"))
+        }
+    }
+
     @Agent(description = "Review with an invalid state", scan = false)
     @CodeModeScope("catalog.search")
     class WiderState {

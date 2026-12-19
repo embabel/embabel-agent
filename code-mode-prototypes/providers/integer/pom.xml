@@ -11,6 +11,7 @@
         <maven.deploy.skip>true</maven.deploy.skip>
         <maven.install.skip>true</maven.install.skip>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <embabel.version>1.5.6-SNAPSHOT</embabel.version>
         <kotlin.version>2.2.21</kotlin.version>
         <kotlin.compiler.jvmTarget>21</kotlin.compiler.jvmTarget>
     </properties>
@@ -20,7 +21,7 @@
         <dependency>
             <groupId>com.embabel.agent</groupId>
             <artifactId>embabel-agent-code-mode-prototypes</artifactId>
-            <version>1.5.6-SNAPSHOT</version>
+            <version>${embabel.version}</version>
             <scope>provided</scope>
             <exclusions>
                 <exclusion>
@@ -33,7 +34,7 @@
         <dependency>
             <groupId>com.embabel.agent</groupId>
             <artifactId>embabel-agent-api</artifactId>
-            <version>1.5.6-SNAPSHOT</version>
+            <version>${embabel.version}</version>
             <scope>test</scope>
             <exclusions>
                 <exclusion>

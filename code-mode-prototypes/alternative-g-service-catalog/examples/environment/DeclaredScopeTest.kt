@@ -12,6 +12,7 @@ import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.*
 import com.embabel.agent.core.Agent as RegisteredAgent
 import com.embabel.agent.core.Operation
+import com.embabel.agent.spi.codemode.CodeModeRequest
 import com.embabel.agent.test.integration.IntegrationTestUtils.dummyPlatformServices
 import com.embabel.agent.test.integration.IntegrationTestUtils.dummyProcessContext
 import com.embabel.agent.test.unit.FakeOperationContext
@@ -82,7 +83,10 @@ class DeclaredScopeTest {
         assertEquals(2, checks)
         assertFalse("stock.cost" in caller.llmInvocations.single().prompt)
         granted = false
-        assertThrows(IllegalArgumentException::class.java) { caller.codeMode() }
+        val denied = assertThrows(IllegalArgumentException::class.java) { caller.codeMode() }
+        assertTrue(denied.message.orEmpty().contains("stock.reserve"))
+        assertEquals(6, stock.remaining)
+        assertEquals(2, checks)
         assertEquals(1, caller.llmInvocations.size)
     }
 
@@ -139,6 +143,7 @@ class DeclaredScopeTest {
             caller(owner.agent.copy(actions = owner.agent.actions + sameName.agent.actions), owner.operation),
         )) {
             assertThrows(IllegalArgumentException::class.java) { caller.codeMode() }
+            assertThrows(IllegalArgumentException::class.java) { environment.invocation(CodeModeRequest(caller)) }
             assertTrue(caller.llmInvocations.isEmpty())
         }
     }
@@ -168,11 +173,13 @@ class DeclaredScopeTest {
     }
 
     @Test fun `empty unknown and wider declarations fail before authoring`() {
-        for (bean in listOf(Empty(), Wider(), WiderMetadata())) {
-            assertThrows(IllegalArgumentException::class.java) { metadata(bean) }
+        for ((bean, reason) in listOf(Empty() to "at least one", Wider() to "exceeds", WiderMetadata() to "exceeds")) {
+            val error = assertThrows(IllegalArgumentException::class.java) { metadata(bean) }
+            assertTrue(error.message.orEmpty().contains(reason), error.message)
         }
         val caller = context(Unknown(), "issue")
-        assertThrows(IllegalArgumentException::class.java) { caller.codeMode() }
+        val unknown = assertThrows(IllegalArgumentException::class.java) { caller.codeMode() }
+        assertTrue(unknown.message.orEmpty().contains("stock.missing"), unknown.message)
         assertTrue(caller.llmInvocations.isEmpty())
     }
 }

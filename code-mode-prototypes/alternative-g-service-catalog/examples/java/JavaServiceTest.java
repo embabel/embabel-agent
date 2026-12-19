@@ -31,7 +31,7 @@ public class JavaServiceTest {
         var context = FakeOperationContext.create();
         var body = "function main(input) { return {places: places.search(input.term)}; }";
         context.expectResponse(new Draft(body));
-        var generated = new CodeMode(context).write(env, "Find the nearest places.");
+        var generated = new ServicePrograms(context).write(env, "Find the nearest places.");
         var sandbox = new ServiceSandbox(new RhinoProvider());
         var outcome = sandbox.run(env, generated, new Request("tea"));
         assertEquals(Status.ACCEPTED, outcome.getStatus(), outcome.getGaps().toString());

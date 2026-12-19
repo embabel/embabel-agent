@@ -32,6 +32,7 @@ import com.embabel.agent.core.ProcessContext
 import com.embabel.agent.core.ToolGroupConsumer
 import com.embabel.agent.core.ToolGroupRequirement
 import com.embabel.agent.spi.LlmService
+import com.embabel.agent.spi.codemode.CodeModeRequest
 import com.embabel.agent.spi.support.decision.OperationBoundServices
 import com.embabel.common.ai.classification.ClassificationService
 import com.embabel.common.ai.decision.DecisionService
@@ -75,11 +76,7 @@ interface OperationContext : Blackboard, ToolGroupConsumer {
         val provider = checkNotNull(processContext.platformServices.codeModeProvider()) {
             "No CodeModeProvider configured on this agent platform"
         }
-        val action = operation
-        require(action is Action && agentProcess.agent.actions.singleOrNull { it.name == action.name } === action) {
-            "Code mode requires the current agent's registered Action"
-        }
-        return provider.invocation(this, action.codeModeScope)
+        return provider.invocation(CodeModeRequest(this))
     }
 
     /**

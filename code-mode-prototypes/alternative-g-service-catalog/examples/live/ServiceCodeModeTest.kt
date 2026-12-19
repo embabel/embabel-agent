@@ -110,7 +110,7 @@ class ServiceCodeModeTest {
                 return@use saved.source
             }
             log.existing("PromptRunner.createObject", "one draft, no service invocations during authoring")
-            log.proposed("CodeMode.write", saved.digest)
+            log.proposed("ServicePrograms.write", saved.digest)
             if (remote != null) {
                 log.existing("Host JVM", "${System.getProperty("os.name")}/${System.getProperty("os.arch")}, Java ${Runtime.version().feature()}")
                 log.existing("Draft SHA-256", RemoteProvider.sha256(saved.source))
@@ -166,7 +166,7 @@ internal class ReviewAgent(
     fun review(policy: Policy, context: OperationContext): Review {
         val task = "Flag upcoming renewals whose usage fell by at least the policy's minimumDropPercent " +
             "and which have at least one unresolved incident. Return their references in due order."
-        val program = CodeMode(context).write(environment, task)
+        val program = ServicePrograms(context).write(environment, task)
         check(reads.isEmpty()) { "Authoring invoked a business service" }
         return Review(sandbox.run(environment, program, policy))
     }

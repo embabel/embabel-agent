@@ -31,7 +31,7 @@ import java.util.function.Supplier
 
 class SpringCodeModeProviderTest {
 
-    private fun provider(name: String) = CodeModeProvider { _, _ -> error("Lookup must not invoke $name") }
+    private fun provider(name: String) = CodeModeProvider { error("Lookup must not invoke $name") }
 
     private fun GenericApplicationContext.services() =
         IntegrationTestUtils.dummyAgentPlatform(ScriptedLlmOperations(), this).platformServices

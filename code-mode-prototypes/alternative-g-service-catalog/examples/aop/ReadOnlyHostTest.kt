@@ -45,9 +45,9 @@ class ReadOnlyHostTest {
     @Test fun `a write-capable fluent request is refused before authoring in a read-only caller`() = stock { manager, service ->
         val context = FakeOperationContext.create()
         context.expectResponse(Draft(draft))
-        val result = CodeMode.using(context, SpringServiceSandbox(RhinoProvider(), manager))
+        val result = ServicePrograms.using(context, SpringServiceSandbox(RhinoProvider(), manager))
             .withServices(service).allowWrite("reservations.reserve") { true }
-            .transactional().run<Int>("Reserve a unit") { _, n, _ -> Assessment.Supported(n) }
+            .transactional().run<Int>("Reserve a unit") { n, _ -> Assessment.Supported(n) }
         assertEquals(Status.REFUSED, result.status, "remaining stock ${service.available()}")
         assertFalse(result.writeMayHaveRun)
         assertTrue(context.llmInvocations.isEmpty())
@@ -69,7 +69,7 @@ class ReadOnlyHostTest {
     @Test fun `observations still run when the host transaction is read-only`() = stock { manager, service ->
         val context = FakeOperationContext.create()
         context.expectResponse(Draft("function main(input) { return reservations.available(); }"))
-        val count = CodeMode.using(context, SpringServiceSandbox(RhinoProvider(), manager))
+        val count = ServicePrograms.using(context, SpringServiceSandbox(RhinoProvider(), manager))
             .withServices(service).transactional().createObject<Int>("Check stock")
         assertEquals(10, count)
     }

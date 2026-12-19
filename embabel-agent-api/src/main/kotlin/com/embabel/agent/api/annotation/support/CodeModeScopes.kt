@@ -28,9 +28,9 @@ import java.lang.reflect.Method
 internal class CodeModeScopes(
     type: Class<*>,
     methods: List<Method>,
-    agentScope: CodeModeSelection? = null,
+    enclosingScope: CodeModeSelection? = null,
 ) {
-    val ceiling = resolve(type, agentScope)
+    val ceiling = resolve(type, enclosingScope)
 
     init {
         ReflectionUtils.doWithMethods(type, { method ->

@@ -7,7 +7,7 @@ import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.codemode.prototype.f.api.Program
-import com.embabel.agent.codemode.prototype.g.api.CodeMode
+import com.embabel.agent.codemode.prototype.g.api.ServicePrograms
 import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
 import com.embabel.agent.core.ActionRetryPolicy
@@ -25,7 +25,7 @@ internal class QueryAuthor(private val environment: ServiceEnvironment<Filter, R
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Create a reusable query program")
     fun draft(request: UserInput, context: OperationContext): Program =
-        CodeMode(context).write(environment, request.content)
+        ServicePrograms(context).write(environment, request.content)
 }
 
 private enum class Question(val flow: String, val task: String) {

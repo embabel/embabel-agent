@@ -8,7 +8,7 @@ import com.embabel.agent.codemode.prototype.f.api.Reply
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.*
 import com.embabel.agent.codemode.prototype.g.spring.SpringServiceSandbox
-import com.embabel.agent.test.unit.FakeOperationContext
+import com.embabel.agent.spi.codemode.CodeModeRequest
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder
@@ -19,7 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class ProgrammingEnvironmentPolicyTest {
-    private val context = FakeOperationContext.create()
+    private val context = TestContexts.registered()
     private val sandbox = ServiceSandbox(RhinoProvider())
     private val stock = Stock(7)
 
@@ -40,10 +40,10 @@ class ProgrammingEnvironmentPolicyTest {
 
     @Test fun `both terminal methods require a scope before authoring in a registered environment`() {
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock) }
-        val root = environment.codeMode(context)
+        val root = environment.invocation(CodeModeRequest(context))
         assertThrows(IllegalStateException::class.java) { root.createObject<Int>("Count stock") }
         assertThrows(IllegalStateException::class.java) {
-            root.run<Int>("Count stock") { _, value, _ -> Assessment.Supported(value) }
+            root.run<Int>("Count stock") { value, _ -> Assessment.Supported(value) }
         }
         assertTrue(context.llmInvocations.isEmpty())
     }
@@ -53,7 +53,7 @@ class ProgrammingEnvironmentPolicyTest {
         val environment = ProgrammingEnvironment(sandbox) {
             ServiceCatalog.of(stock, tools, Rates()).allowWrite("stock.reset") { true }
         }
-        val all = environment.codeMode(context).withAllApproved()
+        val all = environment.invocation(CodeModeRequest(context)).withAllApproved()
         val limited = all.withOperations("tools.other", "tools.expected").withServices(stock).withOperations("tools.expected")
         val reverse = all.withServices(stock).withOperations("tools.expected")
         repeat(2) {
@@ -77,7 +77,7 @@ class ProgrammingEnvironmentPolicyTest {
     @Test fun `selecting a receiver cannot restore an omitted method in either order`() {
         val tools = InventoryTools()
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(tools) }
-        val root = environment.codeMode(context)
+        val root = environment.invocation(CodeModeRequest(context))
         for (scope in listOf(
             root.withOperations("tools.expected").withServices(tools),
             root.withServices(tools).withOperations("tools.expected"),
@@ -100,8 +100,8 @@ class ProgrammingEnvironmentPolicyTest {
         val environment = ProgrammingEnvironment(sandbox) {
             ServiceCatalog.of(stock, tools).allowWrite("stock.reset") { true }
         }
-        val registered = environment.codeMode(context).withServices(stock, tools)
-        val explicit = CodeMode.using(context, sandbox).withServices(stock, tools).allowWrite("stock.reset") { true }
+        val registered = environment.invocation(CodeModeRequest(context)).withServices(stock, tools)
+        val explicit = ServicePrograms.using(context, sandbox).withServices(stock, tools).allowWrite("stock.reset") { true }
         for (invocation in listOf(registered, explicit)) {
             val toolsOnly = invocation.withServices(tools)
             assertThrows(IllegalArgumentException::class.java) { toolsOnly.withOperations("stock.reset") }
@@ -112,7 +112,7 @@ class ProgrammingEnvironmentPolicyTest {
                   return stock.count() + tools.expected();
                 }
             """.trimIndent()))
-            val outcome = invocation.withOperations("tools.expected").run<Int>("Total") { _, value, calls ->
+            val outcome = invocation.withOperations("tools.expected").run<Int>("Total") { value, calls ->
                 assertEquals(listOf("stock.count", "tools.expected"), calls.map { it.operation })
                 Assessment.Supported(value)
             }
@@ -137,7 +137,7 @@ class ProgrammingEnvironmentPolicyTest {
               return stock.count();
             }
         """.trimIndent()))
-        val result = environment.codeMode(context).withOperations("stock.count").run<Int>(task) { _, value, calls ->
+        val result = environment.invocation(CodeModeRequest(context)).withOperations("stock.count").run<Int>(task) { value, calls ->
             if (calls.singleOrNull()?.operation == "stock.count") Assessment.Supported(value)
             else Assessment.Rejected("Expected exactly one stock read")
         }
@@ -155,7 +155,7 @@ class ProgrammingEnvironmentPolicyTest {
             ServiceCatalog.of(stock, tools, Blackboard(context), Knowledge(), Ai(context),
                 ActionCatalog(context, setOf("open")), AgentCatalog(context, setOf("desk")))
         }
-        val root = environment.codeMode(context)
+        val root = environment.invocation(CodeModeRequest(context))
         for (invalid in listOf("caseFile", "blackboard.unshared", "tools.missing", "knowledge.missing",
             "ai.missing", "stock.reset", "actions.list", "agents.list")) {
             assertThrows(IllegalArgumentException::class.java) { root.withOperations("tools.expected", invalid) }
@@ -166,13 +166,13 @@ class ProgrammingEnvironmentPolicyTest {
         assertThrows(IllegalArgumentException::class.java) { root.withServices(stock).withAllApproved() }
         assertThrows(IllegalArgumentException::class.java) { root.withActions("missing") }
         assertThrows(IllegalArgumentException::class.java) { root.withAgents("missing") }
-        assertThrows(IllegalArgumentException::class.java) { CodeMode.using(context, sandbox).withOperations("tools.expected") }
+        assertThrows(IllegalArgumentException::class.java) { ServicePrograms.using(context, sandbox).withOperations("tools.expected") }
         assertTrue(context.llmInvocations.isEmpty())
     }
 
     @Test fun `explicit empty lists give no permissions and never restore the defaults`() {
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock, InventoryTools()) }
-        val empty = environment.codeMode(context).withServices(emptyList<Any>()).withOperations()
+        val empty = environment.invocation(CodeModeRequest(context)).withServices(emptyList<Any>()).withOperations()
         assertThrows(IllegalArgumentException::class.java) { empty.withOperations("tools.expected") }
         assertThrows(IllegalArgumentException::class.java) { empty.withAllApproved() }
         context.expectResponse(Draft("""
@@ -186,7 +186,7 @@ class ProgrammingEnvironmentPolicyTest {
     @Test fun `removed operations cannot reappear through a different selector or a language change`() {
         val tools = InventoryTools()
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock, tools) }
-        val root = environment.codeMode(context)
+        val root = environment.invocation(CodeModeRequest(context))
         val smaller = root.withServices(stock, tools).withServices(stock)
         assertThrows(IllegalArgumentException::class.java) { smaller.withOperations("tools.expected") }
         val scoped = root.withServices(tools).withOperations("tools.expected").withOperations()
@@ -218,23 +218,24 @@ class ProgrammingEnvironmentPolicyTest {
               return knowledge.search('relay');
             }
         """.trimIndent()))
-        val value = environment.codeMode(context).withOperations("ai.classify", "knowledge.search").createObject<String>("Route")
+        val value = environment.invocation(CodeModeRequest(context)).withOperations("ai.classify", "knowledge.search").createObject<String>("Route")
         assertEquals("Route to support", value)
         val prompt = context.llmInvocations.single().prompt
         assertTrue("ai.classify" in prompt && "knowledge.search" in prompt && "stock." !in prompt)
     }
 
     @Test fun `all approved bindings are resolved for each call and its own Action context`() {
-        val other = FakeOperationContext.create()
+        val other = TestContexts.registered()
         var bindings = 0
         val environment = ProgrammingEnvironment(sandbox) { current ->
             val offset = if (current === context) 0 else 100
             bindings++
             ServiceCatalog.of(Stock(offset + bindings))
         }
-            for ((caller, expected) in listOf(context to 1, context to 2, other to 103)) {
-                caller.expectResponse(Draft("function main(input) { return stock.count(); }"))
-                assertEquals(expected, environment.codeMode(caller).withAllApproved().createObject<Int>("Count available units"))
+        for ((caller, expected) in listOf(context to 1, context to 2, other to 103)) {
+            caller.expectResponse(Draft("function main(input) { return stock.count(); }"))
+            val invocation = environment.invocation(CodeModeRequest(caller))
+            assertEquals(expected, invocation.withAllApproved().createObject<Int>("Count available units"))
         }
         assertEquals(3, bindings)
     }
@@ -242,7 +243,7 @@ class ProgrammingEnvironmentPolicyTest {
     @Test fun `selection narrows the prompt and bindings by receiver identity`() {
         val rates = Rates()
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock, rates) }
-        val invocation = environment.codeMode(context)
+        val invocation = environment.invocation(CodeModeRequest(context))
         assertThrows(IllegalArgumentException::class.java) { invocation.withServices(stock.copy()) }
         assertThrows(IllegalArgumentException::class.java) { invocation.withServices(stock).withServices(rates) }
         assertTrue(context.llmInvocations.isEmpty())
@@ -259,7 +260,7 @@ class ProgrammingEnvironmentPolicyTest {
 
     @Test fun `a replacement catalog or ad hoc grant cannot expand a registered environment`() {
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock) }
-        val invocation = environment.codeMode(context).withServices(stock)
+        val invocation = environment.invocation(CodeModeRequest(context)).withServices(stock)
         val expanded = ServiceCatalog.of(stock).allowWrite("stock.reset") { true }
         assertThrows(IllegalArgumentException::class.java) { invocation.withServices(expanded) }
         assertThrows(IllegalArgumentException::class.java) { invocation.allowWrite("stock.reset") { true } }
@@ -269,7 +270,7 @@ class ProgrammingEnvironmentPolicyTest {
     @Test fun `a missing transaction manager fails before authoring`() {
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock) }
         assertThrows(IllegalStateException::class.java) {
-            environment.codeMode(context).withServices(stock).transactional().createObject<Int>("Count available units")
+            environment.invocation(CodeModeRequest(context)).withServices(stock).transactional().createObject<Int>("Count available units")
         }
         assertTrue(context.llmInvocations.isEmpty())
     }
@@ -282,7 +283,7 @@ class ProgrammingEnvironmentPolicyTest {
               return stock.count();
             }
         """.trimIndent()))
-        assertEquals(7, environment.codeMode(context).withAllApproved().createObject<Int>("Count available units"))
+        assertEquals(7, environment.invocation(CodeModeRequest(context)).withAllApproved().createObject<Int>("Count available units"))
         assertFalse("stock.reset" in context.llmInvocations.single().prompt)
     }
 
@@ -302,7 +303,7 @@ class ProgrammingEnvironmentPolicyTest {
             TransactionTemplate(manager).executeWithoutResult { tx ->
                 val caller = requireNotNull(Transactions.getResource(db))
                 val thrown = assertThrows(IllegalStateException::class.java) {
-                    environment.codeMode(failing).withServices(stock).transactional().createObject<Int>("Count available units")
+                    environment.invocation(CodeModeRequest(failing)).withServices(stock).transactional().createObject<Int>("Count available units")
                 }
                 assertSame(failure, thrown)
                 assertSame(caller, Transactions.getResource(db))
@@ -325,7 +326,7 @@ class ProgrammingEnvironmentPolicyTest {
                   return stock.count();
                 }
             """.trimIndent()))
-            val result = environment.codeMode(context).withServices(stock).transactional().createObject<Int>("Count available units")
+            val result = environment.invocation(CodeModeRequest(context)).withServices(stock).transactional().createObject<Int>("Count available units")
             assertEquals(7, result)
             val prompt = context.llmInvocations.single().prompt
             assertTrue("stock.count()" in prompt && "stock.reset" !in prompt)

@@ -166,7 +166,7 @@ The [local control](flows/G.fluent_local-new.txt) started without a transaction 
 committed both writes. The [policy tests](examples/environment/ProgrammingEnvironmentPolicyTest.kt)
 also check restoration when author setup throws. Suspending a caller transaction
 can still leave its connection and locks held. Prefer an Action without an outer
-transaction when generation latency matters. The standalone `CodeMode.write` method
+transaction when generation latency matters. The standalone `ServicePrograms.write` method
 has no manager. Delegated calls during execution, separate transaction managers,
 independent commits and external effects fall outside this authoring guarantee.
 
@@ -219,17 +219,17 @@ The transaction test uses Spring AOP and a recording transaction manager. It obs
 the start, read-only flag and commit on the host callback thread for both providers.
 It uses no database and does not propagate an outer transaction.
 
-The [Java caller](examples/java/JavaInvocationTest.java) uses the same invocation.
+The [Java examples](examples/java/JavaInvocationTest.java) exercise both paths. The registered agent uses `context.codeMode()`. The following standalone setup uses [ServicePrograms](main/api/ServicePrograms.kt) when the application owns the catalog. It does not read the Action's scope. Use the native entry point whenever that declaration must apply.
 
 ```java
-var report = CodeMode.using(context, sandbox)
+var report = ServicePrograms.using(context, sandbox)
         .withServices(inventoryService)
         .createObject("Check stock", StockReport.class);
 ```
 
 ### Selection and limits
 
-- Without a registered environment, start with zero services. `withServices` accepts instances, an iterable or a
+- With explicit `ServicePrograms.using`, start with zero services. `withServices` accepts instances, an iterable or a
   `ServiceCatalog`. The first call binds a catalog. Configure any explicit write grants
   before narrowing. Subsequent selections keep the selected receivers and their
   existing grants. Replacing the catalog requires a new invocation.
@@ -240,7 +240,7 @@ var report = CodeMode.using(context, sandbox)
   `@ScriptRead` still work. Only named views participate in explicit context discovery.
   No annotation exports an entire implementation by default.
 - The invocation uses the same catalog for the prompt, JavaScript functions and host
-  dispatch. A named interface can narrow the available operations explicitly with
+  dispatch. In explicit setup a named interface can narrow the available operations with
   `withServices(ServiceCatalog.from(spring, Usage::class.java))`.
 - `createObject` projects reads on both setup paths. It sends the task to the author and passes an empty object to the program.
   It returns the decoded value only for an accepted run. `CodeModeException.outcome`
@@ -267,10 +267,10 @@ The [explicit adapter example](examples/writes/RenewalWriteTest.kt) chooses when
 It runs once with `ActionRetryPolicy.FIRE_ONCE` and retains the whole outcome.
 
 ```kotlin
-val outcome = CodeMode.using(context, sandbox)
+val outcome = ServicePrograms.using(context, sandbox)
     .withServices(customers, orders, pricing)
     .allowWrite("pricingService.applyDiscount", approval::allows)
-    .run<AppliedDiscounts>(request.content, approval::confirm)
+    .run(request.content, AppliedDiscounts::class.java, approval::confirm)
 ```
 
 The [model prompt](flows/apply-discounts.prompt.txt) labels the write and lists its argument,
@@ -321,13 +321,13 @@ protocol and the provider SPI stay unchanged.
 
 ```kotlin
 val sandbox = TransactionalServiceSandbox(provider, transactionManager)
-val program = CodeMode(context).write(environment, task)
+val program = ServicePrograms(context).write(environment, task)
 val outcome = sandbox.run(environment, program, Renewal("C41"))
 ```
 
 ```java
 var sandbox = new TransactionalServiceSandbox(provider, transactionManager);
-var program = new CodeMode(context).write(environment, task);
+var program = new ServicePrograms(context).write(environment, task);
 var outcome = sandbox.run(environment, program, new Renewal("C41"));
 ```
 
@@ -488,7 +488,7 @@ The [Spring adapter](#one-transaction-for-a-generated-program) implements this p
 For comparison, a manual transaction around a plain caller-thread sandbox looks like this.
 
 ```kotlin
-val program = CodeMode(context).write(environment, task)
+val program = ServicePrograms(context).write(environment, task)
 val outcome = transactions.execute { tx ->
     val result = sandbox.run(environment, program, input)
     if (result.status != Status.ACCEPTED) tx.setRollbackOnly()
@@ -652,7 +652,7 @@ Inside the Action, `context` is its `OperationContext`. Authoring and execution 
 The author receives the task and the signatures. The execution receives the current policy.
 
 ```kotlin
-val program = CodeMode(context).write(environment, task)
+val program = ServicePrograms(context).write(environment, task)
 val source = program.source
 val first = sandbox.run(environment, program, Policy(20))
 val later = sandbox.run(environment, program, Policy(30))
@@ -678,7 +678,7 @@ public interface Directory {
 
 ```java
 var env = new ServiceEnvironment<>(ServiceCatalog.of(proxy), Request.class, Selection.class);
-var generated = new CodeMode(context).write(env, "Find the nearest places.");
+var generated = new ServicePrograms(context).write(env, "Find the nearest places.");
 var sandbox = new ServiceSandbox(provider);
 var outcome = sandbox.run(env, generated, new Request("tea"));
 ```
@@ -752,7 +752,7 @@ local JavaScript as an application-supplied program.
 
 ## Remote sandbox
 
-The [Action](examples/live/ServiceCodeModeTest.kt) still calls `CodeMode(context).write(environment, task)`
+The [Action](examples/live/ServiceCodeModeTest.kt) still calls `ServicePrograms(context).write(environment, task)`
 and `sandbox.run(environment, program, policy)`. Only the provider injected into
 `ServiceSandbox(provider)` changes. The same provider also runs saved programs outside the Action.
 

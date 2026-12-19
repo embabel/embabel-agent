@@ -44,7 +44,7 @@ open class TicketService(private val confirm: (String) -> Boolean) {
 internal class TicketAuthor(private val environment: ServiceEnvironment<Unit, Boolean>) {
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Produce the ticket program")
-    fun draft(task: UserInput, context: OperationContext) = CodeMode(context).write(environment, task.content)
+    fun draft(task: UserInput, context: OperationContext) = ServicePrograms(context).write(environment, task.content)
 }
 
 private fun send(line: String) {

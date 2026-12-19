@@ -13,7 +13,7 @@ import com.embabel.agent.codemode.prototype.f.api.*
 import com.embabel.agent.codemode.prototype.f.live.LiveAuthor
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
-import com.embabel.agent.codemode.prototype.g.api.CodeMode
+import com.embabel.agent.codemode.prototype.g.api.ServicePrograms
 import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
@@ -52,7 +52,7 @@ private val request = Renewal("C41")
 internal class RenewalAuthor(private val environment: ServiceEnvironment<Renewal, Int>) {
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Produce the program for the selected services")
-    fun draft(task: UserInput, context: OperationContext) = CodeMode(context).write(environment, task.content)
+    fun draft(task: UserInput, context: OperationContext) = ServicePrograms(context).write(environment, task.content)
 }
 
 class ProxyParityTest {

@@ -1,6 +1,6 @@
 package com.embabel.agent.codemode.prototype.g.api
 
-import com.embabel.agent.api.codemode.CodeMode as NativeCodeMode
+import com.embabel.agent.api.codemode.CodeMode
 import com.embabel.agent.api.codemode.ResultAssessment
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.Outcome
@@ -11,14 +11,14 @@ import java.util.function.Predicate
 
 /** A configured environment sets the maximum visibility. Each selection returns a new invocation. */
 class CodeModeInvocation internal constructor(
-    private val author: CodeMode,
+    private val author: ServicePrograms,
     private val sandbox: ServiceSandbox,
     private val catalog: ServiceCatalog? = null,
     private val language: ServiceLanguage = JavaScript,
     private val registered: Boolean = false,
     private val selections: Map<String, ServiceCatalog> = emptyMap(),
     private val allApproved: Boolean = false,
-) : NativeCodeMode() {
+) : CodeMode() {
     private fun next(
         sandbox: ServiceSandbox = this.sandbox,
         catalog: ServiceCatalog? = this.catalog,
@@ -84,15 +84,13 @@ class CodeModeInvocation internal constructor(
         return next(catalog = requireNotNull(catalog) { "Select services before granting writes" }.allowWrite(operation, authorize))
     }
 
-    inline fun <reified O : Any> run(task: String, assessment: ServiceAssessment<Unit, O>): Outcome<O> =
-        run(task, O::class.java, assessment)
-
-    override fun <O : Any> run(task: String, output: Class<O>, assessment: ResultAssessment<O>): Outcome<O> =
-        run(task, output) { _, candidate, calls -> assessment.assess(candidate, calls) }
-
-    /** One attempt. The caller keeps the program, status and host receipts even after worker loss. */
-    fun <O : Any> run(task: String, output: Class<O>, assessment: ServiceAssessment<Unit, O>): Outcome<O> =
-        execute(task, ServiceEnvironment(selectedCatalog(), Unit::class.java, output).withLanguage(language).withAssessment(assessment))
+    /** One attempt. Retain the program, status and host receipts even after worker loss. */
+    override fun <O : Any> run(task: String, output: Class<O>, assessment: ResultAssessment<O>): Outcome<O> {
+        val environment = ServiceEnvironment(selectedCatalog(), Unit::class.java, output)
+            .withLanguage(language)
+            .withAssessment { _, candidate, calls -> assessment.assess(candidate, calls) }
+        return execute(task, environment)
+    }
 
     /** Both entry points expose reads only here. Assessed run is the fluent write boundary. */
     override fun <O : Any> createObject(task: String, output: Class<O>): O {

@@ -52,7 +52,7 @@ internal data class DiscountAttempt(val outcome: Outcome<AppliedDiscounts>)
 internal class Approval(private val store: DiscountStore, private val approved: List<String>) {
     fun allows(args: JsonNode) = args.path("customerId").asString() in approved
 
-    fun confirm(input: Unit, report: AppliedDiscounts, calls: List<ServiceCall>): Assessment<AppliedDiscounts> {
+    fun confirm(report: AppliedDiscounts, calls: List<ServiceCall>): Assessment<AppliedDiscounts> {
         val durable = approved.map { store.find(it) ?: return Assessment.Rejected("Missing discount for $it") }
         val writes = calls.filter { it.isWrite }
         if (writes.map { it.arguments.path("customerId").asString() } != approved ||
@@ -73,10 +73,10 @@ internal class ApplyDiscountAgent(
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Record the outcome of one attempt")
     fun apply(request: UserInput, context: OperationContext): DiscountAttempt {
-        val outcome = CodeMode.using(context, sandbox)
+        val outcome = ServicePrograms.using(context, sandbox)
             .withServices(customers, orders, pricing)
             .allowWrite(APPLY, approval::allows)
-            .run<AppliedDiscounts>(request.content, approval::confirm)
+            .run(request.content, AppliedDiscounts::class.java, approval::confirm)
         return DiscountAttempt(outcome)
     }
 }
@@ -233,7 +233,7 @@ class RenewalWriteTest {
             val approval = Approval(store, ids)
             val catalog = ServiceCatalog.of(customers, orders, pricing).allowWrite(APPLY, approval::allows)
             return ServiceEnvironment(catalog, Unit::class.java, AppliedDiscounts::class.java)
-                .withAssessment(approval::confirm)
+                .withAssessment { _, report, calls -> approval.confirm(report, calls) }
         }
 
         fun attempt(author: LlmOperations, sandbox: ServiceSandbox): Outcome<AppliedDiscounts> {

@@ -86,7 +86,9 @@ public static class StockAgent {
 
 The host rebuilds the catalog for the current caller on each call. A declaration cannot grant a write, recover a revoked binding or make `createObject` writable. A missing requested operation fails before the model runs. A selector on the invocation can narrow the declared scope further. Even `withAllApproved()` stays inside it. See the [scope tests](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt).
 
-**Registration and execution.** [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) attaches an immutable [selection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeSelection.kt) to the Action it creates. Registration checks the hierarchy, including state Actions. It does not derive the class from an operation name. The current process must contain exactly one Action with that name and it must be the executing instance. Unregistered contexts and ambiguous matches are refused. See the [registration tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) for custom names and proxy behavior.
+**Registration and execution.** [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) attaches an immutable [selection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeSelection.kt) to the Action it creates. Nested states inherit the enclosing class's effective scope. Two paths to a shared state must agree on its effective scope, or registration fails. A method restriction applies to that Action only. It does not derive the class from an operation name. The current process must contain exactly one Action with that name and it must be the executing instance. Unregistered contexts and ambiguous matches are refused. See the [registration tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) for custom names and proxy behavior.
+
+**Provider contract.** The framework creates a [CodeModeRequest](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) from the registered Action. The provider receives one request containing the context and its effective selection. The service provider applies the selection to the caller's current catalog before authoring, linking and host dispatch. A custom provider runs as trusted application code and must enforce the same rules. An annotation cannot constrain an arbitrary provider.
 
 **Migrating an earlier example.** Remove `CodeModeSupport`, `environment.forAgent(...)` and the environment constructor parameter. Import `com.embabel.agent.api.annotation.CodeModeScope`. Register the provider once on the platform. Recompile consumers against this branch. The assessment, call and receipt types now live in `com.embabel.agent.api.codemode`. The [native API](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) takes a two-argument assessment in Kotlin and Java.
 
@@ -139,10 +141,10 @@ Pass all exact names in **one** `withOperations` call. Different selectors compo
 
 ### Explicit setup and grants
 
-The service adapter also has a lower-level API for application-owned setup. With `com.embabel.agent.codemode.prototype.g.api.CodeMode.using(context, sandbox)`, the first `withServices` installs a catalog from receivers or accepts a prepared `ServiceCatalog`. Grant eligible writes on that initial catalog, then narrow. The registered path gets its catalog and any write grants from the application factory. Neither path allows replacing an installed catalog.
+Use [ServicePrograms](../alternative-g-service-catalog/main/api/ServicePrograms.kt) only when the application builds its own catalog outside the registered path. This lower-level helper does not look up a platform provider or apply an Action declaration. Keep it out of code that relies on the declared scope. Both fluent paths use the same two-argument assessment. The input-aware assessment belongs to the standalone sandbox. With `ServicePrograms.using(context, sandbox)`, the first `withServices` installs a catalog from receivers or accepts a prepared `ServiceCatalog`. Grant eligible writes on that initial catalog, then narrow. On the native path, authorize writes in the factory and use [an assessed run](../alternative-g-service-catalog/examples/environment/FluentTransactionTest.kt). The Action cannot add grants. Neither path allows replacing an installed catalog.
 
 ```kotlin
-val scoped = CodeMode.using(context, sandbox)
+val scoped = ServicePrograms.using(context, sandbox)
     .withServices(pricingService, renewalLedger)
     .allowWrite("securedPricing.applyDiscount", approval::allowsDiscount)
     .allowWrite("renewalLedger.post", approval::allowsPosting)
@@ -161,7 +163,7 @@ The pricing grant survives because the exact receiver remains selected. The ledg
 
 [`ServiceSandbox(provider)`](../alternative-g-service-catalog/main/api/ServiceSandbox.kt) runs callbacks on the waiting caller thread for plain objects and Spring proxies. This includes the language example below. `SpringServiceSandbox` also uses the caller and supplies Spring transaction support. Explicit `CallbackThread.PROVIDER` opts out on the plain service sandbox. The lower-level standalone `Sandbox` keeps its provider-thread default.
 
-The [author](../alternative-g-service-catalog/main/api/CodeMode.kt) includes the task text in the prompt. Treat it as untrusted. A request can influence which granted operations the model tries and with what arguments. Keep the factory scoped to the caller, choose the smallest useful selection, and enforce permissions and argument checks in the host. The [selection tests](../alternative-g-service-catalog/examples/environment/ProgrammingEnvironmentPolicyTest.kt) show that text asking for additional services or writes cannot add them to the prompt's declarations or the worker bindings. They do not establish that every use of a granted method is safe.
+The [author](../alternative-g-service-catalog/main/api/ServicePrograms.kt) includes the task text in the prompt. Treat it as untrusted. A request can influence which granted operations the model tries and with what arguments. Keep the factory scoped to the caller, choose the smallest useful selection, and enforce permissions and argument checks in the host. The [selection tests](../alternative-g-service-catalog/examples/environment/ProgrammingEnvironmentPolicyTest.kt) show that text asking for additional services or writes cannot add them to the prompt's declarations or the worker bindings. They do not establish that every use of a granted method is safe.
 
 ## Choose a language the worker supports
 
@@ -270,7 +272,7 @@ Use the lower-level API to inspect source, supply application-owned code, retain
 
 ```java
 var env = new ServiceEnvironment<>(ServiceCatalog.of(proxy), Request.class, Selection.class);
-var generated = new CodeMode(context).write(env, "Find the nearest places.");
+var generated = new ServicePrograms(context).write(env, "Find the nearest places.");
 var supplied = env.program("function main(input) { return {places: places.search(input.term)}; }");
 var first = sandbox.run(env, generated, new Request("tea"));
 var second = sandbox.run(env, supplied, new Request("coffee"));
@@ -280,7 +282,7 @@ The same sandbox entry point is available from Kotlin.
 
 ```kotlin
 val env = ServiceEnvironment(ServiceCatalog.of(proxy), Request::class.java, Selection::class.java)
-val program = CodeMode(context).write(env, "Find the nearest places.")
+val program = ServicePrograms(context).write(env, "Find the nearest places.")
 val outcome = sandbox.run(env, program, Request("tea"))
 ```
 

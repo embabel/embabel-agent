@@ -49,7 +49,7 @@ internal class PayoutAuthor(private val environment: ServiceEnvironment<Payout, 
     @AchievesGoal(description = "Produce the payout program")
     fun draft(task: UserInput, context: OperationContext): Program {
         check(!TransactionSynchronizationManager.isActualTransactionActive())
-        return CodeMode(context).write(environment, task.content)
+        return ServicePrograms(context).write(environment, task.content)
     }
 }
 

@@ -193,7 +193,7 @@ class AgentMetadataReader(
         // Collect all actions and goals, including those from @State classes
         val allActions = mutableListOf<CoreAction>()
         val allGoals = mutableListOf<AgentCoreGoal>()
-        val processedStateTypes = mutableSetOf<Class<*>>()
+        val stateCeilings = mutableMapOf<Class<*>, CodeModeSelection?>()
 
         // Process top-level action methods
         for (actionMethod in actionMethods) {
@@ -206,10 +206,10 @@ class AgentMetadataReader(
             val returnType = actionMethod.returnType
             unrollStateType(
                 stateType = returnType,
-                agentScope = scopes.ceiling,
+                enclosingScope = scopes.ceiling,
                 allActions = allActions,
                 allGoals = allGoals,
-                processedStateTypes = processedStateTypes,
+                stateCeilings = stateCeilings,
             )
         }
 
@@ -341,21 +341,24 @@ class AgentMetadataReader(
      */
     private fun unrollStateType(
         stateType: Class<*>,
-        agentScope: CodeModeSelection?,
+        enclosingScope: CodeModeSelection?,
         allActions: MutableList<CoreAction>,
         allGoals: MutableList<AgentCoreGoal>,
-        processedStateTypes: MutableSet<Class<*>>,
+        stateCeilings: MutableMap<Class<*>, CodeModeSelection?>,
     ) {
         // Find all @State classes to process
         val stateClasses = findStateClasses(stateType)
         for (stateClass in stateClasses) {
-            if (processedStateTypes.contains(stateClass)) {
+            val stateActionMethods = findActionMethods(stateClass)
+            val scopes = CodeModeScopes(stateClass, stateActionMethods, enclosingScope)
+            // A shared state has one set of registered Actions, regardless of which path reaches it.
+            if (stateClass in stateCeilings) {
+                require(stateCeilings[stateClass] == scopes.ceiling) {
+                    "Conflicting code mode scopes for shared state ${stateClass.name}"
+                }
                 continue
             }
-            processedStateTypes.add(stateClass)
-            // Find action methods in the state class
-            val stateActionMethods = findActionMethods(stateClass)
-            val scopes = CodeModeScopes(stateClass, stateActionMethods, agentScope)
+            stateCeilings[stateClass] = scopes.ceiling
             for (actionMethod in stateActionMethods) {
                 val action = createActionFromStateMethod(
                     actionMethod,
@@ -369,10 +372,10 @@ class AgentMetadataReader(
                 // Recursively unroll if this action also returns a @State type
                 unrollStateType(
                     stateType = actionMethod.returnType,
-                    agentScope = agentScope,
+                    enclosingScope = scopes.ceiling,
                     allActions = allActions,
                     allGoals = allGoals,
-                    processedStateTypes = processedStateTypes,
+                    stateCeilings = stateCeilings,
                 )
             }
         }

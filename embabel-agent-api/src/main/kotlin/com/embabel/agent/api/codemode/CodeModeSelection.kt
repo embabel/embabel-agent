@@ -35,6 +35,11 @@ class CodeModeSelection @JvmOverloads constructor(
         }
     }
 
+    override fun equals(other: Any?): Boolean =
+        other is CodeModeSelection && operations == other.operations && actions == other.actions && agents == other.agents
+
+    override fun hashCode(): Int = java.util.Objects.hash(operations, actions, agents)
+
     internal fun includes(other: CodeModeSelection): Boolean =
         operations.containsAll(other.operations) && actions.containsAll(other.actions) && agents.containsAll(other.agents)
 }

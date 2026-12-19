@@ -42,7 +42,7 @@ class ServiceEnvironmentTest {
     fun `author sees typed signatures without running anything and the exact draft can run elsewhere`() {
         val context = FakeOperationContext.create()
         context.expectResponse(Draft(source))
-        val program = CodeMode(context).write(env, "Quote two units.")
+        val program = ServicePrograms(context).write(env, "Quote two units.")
         assertEquals(source, program.source)
         assertEquals(0, prices.calls)
         val description = env.describe()

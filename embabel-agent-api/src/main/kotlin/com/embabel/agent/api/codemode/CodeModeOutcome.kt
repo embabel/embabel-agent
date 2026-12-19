@@ -37,13 +37,17 @@ interface CodeModeOutcome<out O : Any> {
 
 @ApiStatus.Experimental
 enum class Disposition { RELEASED, WITHHELD, DENIED, FAILED, IN_FLIGHT }
+
 /** Timing relative to the bound method, independent of transaction completion. */
 @ApiStatus.Experimental
 enum class DenialPhase { BEFORE_INVOCATION, AFTER_INVOCATION, UNKNOWN }
+
 /** A host decision about a reply. Delivery and the business transaction are separate facts. */
 @ApiStatus.Experimental
 data class Receipt @JvmOverloads constructor(
-    val operation: String, val disposition: Disposition, val isWrite: Boolean = false,
+    val operation: String,
+    val disposition: Disposition,
+    val isWrite: Boolean = false,
     val writeMayHaveRun: Boolean = isWrite,
     /** Null for non-authorization outcomes, including a malformed call or exhausted budget. */
     val denialPhase: DenialPhase? = null,
@@ -56,5 +60,6 @@ data class Receipt @JvmOverloads constructor(
         }
     }
 }
+
 @ApiStatus.Experimental
 enum class Status { ACCEPTED, PARTIAL, REJECTED, REFUSED, FAILED, TIMED_OUT, CANCELLED, INDETERMINATE, AUTHORIZATION_DENIED }

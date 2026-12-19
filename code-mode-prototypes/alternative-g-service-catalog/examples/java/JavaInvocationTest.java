@@ -10,7 +10,7 @@ import com.embabel.agent.api.codemode.Status;
 import com.embabel.agent.api.common.OperationContext;
 import com.embabel.agent.codemode.prototype.f.api.Draft;
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider;
-import com.embabel.agent.codemode.prototype.g.api.CodeMode;
+import com.embabel.agent.codemode.prototype.g.api.ServicePrograms;
 import com.embabel.agent.codemode.prototype.g.api.CodeModeRead;
 import com.embabel.agent.codemode.prototype.g.api.CodeModeWrite;
 import com.embabel.agent.codemode.prototype.g.api.ProgrammingEnvironment;
@@ -21,7 +21,8 @@ import com.embabel.agent.core.ActionRetryPolicy;
 import com.embabel.agent.core.ProcessOptions;
 import com.embabel.agent.test.integration.IntegrationTestUtils;
 import com.embabel.agent.test.integration.ScriptedLlmOperations;
-import com.embabel.agent.test.unit.FakeOperationContext;
+import com.embabel.agent.codemode.prototype.g.environment.TestContexts;
+import com.embabel.agent.spi.codemode.CodeModeRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -100,7 +101,7 @@ public class JavaInvocationTest {
 
     @Test
     void createsARecordUsingOnlyTheSelectedReadMethod() {
-        var context = FakeOperationContext.create();
+        var context = TestContexts.registered();
         var sandbox = new ServiceSandbox(new RhinoProvider());
         var inventoryService = new InventoryService();
         context.expectResponse(new Draft("""
@@ -110,7 +111,7 @@ public class JavaInvocationTest {
                 }
                 """));
 
-        var report = CodeMode.using(context, sandbox)
+        var report = ServicePrograms.using(context, sandbox)
                 .withServices(inventoryService)
                 .createObject("Check stock", StockReport.class);
 
@@ -125,7 +126,7 @@ public class JavaInvocationTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void bothSetupPathsRetainTheGrantAndAssessTheSelectedWrite(boolean registered) {
-        var context = FakeOperationContext.create();
+        var context = TestContexts.registered();
         var sandbox = new ServiceSandbox(new RhinoProvider());
         var inventory = new InventoryService();
         var pricing = new Pricing();
@@ -137,8 +138,8 @@ public class JavaInvocationTest {
         };
         var invocation = registered
                 ? new ProgrammingEnvironment(sandbox, ignored -> ServiceCatalog.of(inventory, pricing)
-                        .allowWrite("inventoryService.reserve", grant)).codeMode(context)
-                : CodeMode.using(context, sandbox).withServices(inventory, pricing)
+                        .allowWrite("inventoryService.reserve", grant)).invocation(new CodeModeRequest(context))
+                : ServicePrograms.using(context, sandbox).withServices(inventory, pricing)
                         .allowWrite("inventoryService.reserve", grant);
         context.expectResponse(new Draft("""
                 function main(input) {
@@ -169,7 +170,7 @@ public class JavaInvocationTest {
 
     @Test
     void exactOperationSelectionExcludesAnOtherwiseGrantedSiblingFromAnAssessedRun() {
-        var context = FakeOperationContext.create();
+        var context = TestContexts.registered();
         var inventory = new InventoryService();
         var environment = new ProgrammingEnvironment(new ServiceSandbox(new RhinoProvider()),
                 ignored -> ServiceCatalog.of(inventory).allowWrite("inventoryService.reserve", args -> true));
@@ -180,7 +181,7 @@ public class JavaInvocationTest {
                 }
                 """));
 
-        var outcome = environment.codeMode(context)
+        var outcome = environment.invocation(new CodeModeRequest(context))
                 .withOperations("inventoryService.available")
                 .run("Count tea", Integer.class, (amount, calls) -> {
                     assertEquals(1, calls.size());

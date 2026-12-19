@@ -4,7 +4,7 @@
 
 Start with the [working agent](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt), [Java example](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) and [API decisions](api-review.md#decisions-for-maintainers). The [delivery plan](delivery-and-release.md) and [native verification results](qualification.md#native-action-api-verification) explain why writes still have a separate release gate. The retry experiment committed two labels for one Action history entry.
 
-**Decision requested** — Keep the application API, provider contracts, host enforcement and
+**Decision requested.** Keep the application API, provider contracts, host enforcement and
 framework integrations in Embabel. Release execution providers independently. Offer a
 bounded evaluator for local arithmetic and an opt-in JavaScript isolate for pure
 calculations. Require an explicitly selected worker for programs that call services.
@@ -16,7 +16,7 @@ For a fixed rule, ordinary application code is easier to test.
 
 The [worker baseline at `cc8a7883`][baseline] predates the native API. On this branch, the Agent API and method registration build in the framework reactor. The execution adapter and provider examples still build separately. The independent repositories and starters below are proposals.
 
-**Five-minute demo** — Run the [local JavaScript example](local-execution.md#reproduce) on JDK 25.
+**Five-minute demo.** Run the [local JavaScript example](local-execution.md#reproduce) on JDK 25.
 No model or Docker is required for its nine tests. The [live median run](local-execution.md)
 shows the exact code a model wrote and the four answers the host accepted.
 
@@ -112,7 +112,7 @@ check the operation, arguments and data each caller may receive.
 
 | Decision | Responsibility |
 | --- | --- |
-| Author and start | Treat tasks and signatures as disclosures to the author. Fluent generation checks admission first. Direct `CodeMode.write` needs its own authoring policy. Validate supplied and retained programs at execution too. |
+| Author and start | Treat tasks and signatures as disclosures to the author. Fluent generation checks admission first. Direct `ServicePrograms.write` needs its own authoring policy. Validate supplied and retained programs at execution too. |
 | Call and release | Check method, arguments, budget and current authority before dispatch. Recheck before releasing the reply. A release receipt cannot establish delivery. [Two denied replies][denied] differ because one write already ran. |
 | Accept and publish | Decode and assess the candidate against host evidence. Check final access. The Action decides which facts to publish. Rejecting the answer cannot retract earlier disclosures or effects. |
 | Commit | Require an explicit grant and assessment for writes. The [Spring adapter](architecture.md#transactions-and-worker-loss) invokes managed proxies on the waiting caller. Opt-in `transactional()` covers participating synchronous work. An outer transaction retains final say. Independent effects may survive. |
@@ -168,9 +168,7 @@ author executable. Fresh calls can incur charges and produce different results.
 
 ## Branches and review notes
 
-The combined branch passed 139 tests in the default Agent prototype run. It skipped 37 opt-in
-cases. The independent arithmetic build passed 10 tests and the JavaScript isolate passed nine.
-The live local median proof ran separately. The [remote service bridge](../alternative-g-service-catalog/examples/live/LiveCaller.kt)
+Review the current [native integration](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-query-beans/code-mode-prototypes) or its [method security branch](https://github.com/embabel/embabel-agent/tree/james/test/code-mode-method-security/code-mode-prototypes). See the [qualification report](qualification.md#native-action-api-verification) for current counts and commands. The other branches below preserve earlier experiments. The [worker baseline][baseline] passed 139 prototype tests with 37 opt-in skips. The JavaScript isolate and live local median proof ran separately. The [remote service bridge](../alternative-g-service-catalog/examples/live/LiveCaller.kt)
 is an opt-in demo for an embedding host. It requires a controller on stdin. A reported callback failure
 can follow a committed effect. Keep reconciliation in the application.
 

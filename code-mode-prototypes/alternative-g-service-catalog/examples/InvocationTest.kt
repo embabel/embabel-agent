@@ -28,11 +28,11 @@ class InvocationTest {
 
     @Test
     fun `a selection is immutable and scoped to one invocation`() {
-        val stock = CodeMode.using(context, sandbox).withServices(Stock())
+        val stock = ServicePrograms.using(context, sandbox).withServices(Stock())
         val rateService = Rates()
         assertThrows(IllegalArgumentException::class.java) { stock.withServices(rateService) }
         assertThrows(IllegalArgumentException::class.java) { stock.withServices(ServiceCatalog.of(rateService)) }
-        val rates = CodeMode.using(context, sandbox).withServices(listOf(rateService))
+        val rates = ServicePrograms.using(context, sandbox).withServices(listOf(rateService))
         context.expectResponse(Draft("""
             function main(input) {
               if (typeof stock !== 'undefined') throw new Error('Prior scope');
@@ -57,7 +57,7 @@ class InvocationTest {
 
     @Test
     fun `a service without opted in methods fails before authoring`() {
-        assertThrows(IllegalArgumentException::class.java) { CodeMode.using(context, sandbox).withServices(Any()) }
+        assertThrows(IllegalArgumentException::class.java) { ServicePrograms.using(context, sandbox).withServices(Any()) }
         assertTrue(context.llmInvocations.isEmpty())
     }
 
@@ -66,7 +66,7 @@ class InvocationTest {
         val js = "function main(input) { stock.count(); return 'wrong'; }"
         context.expectResponse(Draft(js))
         val failure = assertThrows(CodeModeException::class.java) {
-            CodeMode.using(context, sandbox).withServices(ServiceCatalog.of(Stock())).createObject<Int>("Read the count")
+            ServicePrograms.using(context, sandbox).withServices(ServiceCatalog.of(Stock())).createObject<Int>("Read the count")
         }
         assertEquals(Status.REJECTED, failure.outcome.status)
         assertEquals(js, failure.outcome.program?.source)
@@ -78,7 +78,7 @@ class InvocationTest {
     fun `a missing provider control refuses before authoring`() {
         val required = ServiceSandbox(RhinoProvider(), Control.NO_NETWORK)
         val failure = assertThrows(CodeModeException::class.java) {
-            CodeMode.using(context, required).withServices(Stock()).createObject<Int>("Read the count")
+            ServicePrograms.using(context, required).withServices(Stock()).createObject<Int>("Read the count")
         }
         assertEquals(Status.REFUSED, failure.outcome.status)
         assertTrue(context.llmInvocations.isEmpty())

@@ -63,7 +63,7 @@ class InventoryTransactionTest {
                 }
             """.trimIndent()))
 
-            val report = CodeMode.using(context, sandbox)
+            val report = ServicePrograms.using(context, sandbox)
                 .withServices(inventoryService)
                 .createObject<StockReport>("Check stock")
 

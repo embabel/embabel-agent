@@ -9,7 +9,7 @@ import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.codemode.prototype.f.api.Outcome
 import com.embabel.agent.codemode.prototype.f.api.Program
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
-import com.embabel.agent.codemode.prototype.g.api.CodeMode
+import com.embabel.agent.codemode.prototype.g.api.ServicePrograms
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
 import com.embabel.agent.core.ActionRetryPolicy
@@ -29,7 +29,7 @@ internal class ShipmentAgent(
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Record the outcome of one fulfillment attempt")
     fun fulfill(request: ShipmentRequest, context: OperationContext): ShipmentAttempt {
-        val program = CodeMode(context).write(environment,
+        val program = ServicePrograms(context).write(environment,
             "Reserve stock for this order, then book its shipment using the reservation. " +
                 "Return the carrier's exact decision, including a decline. Never retry a call.")
         return ShipmentAttempt(sandbox.run(environment, program, request))

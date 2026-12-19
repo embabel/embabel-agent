@@ -65,7 +65,7 @@ The allowed case returned `ACCEPTED` and 1,000 cents. Every other case returned 
 
 ## Host contract
 
-The [host callback contract](../alternative-f-typed-sandbox/main/api/ProgramContract.kt) defines `Reply.AuthorizationDenied(phase)` for trusted host bindings. The framework's [receipt and status types](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/) are shared with the sandbox. A receipt retains `Disposition.DENIED` and a nullable `denialPhase`. A null phase means no authorization decision was reported. Invalid arguments and exhausted call budgets remain distinct. An explicit refusal from `.withAccess` or `.allowWrite` has known timing before invocation or after return.
+The [host callback contract](../alternative-f-typed-sandbox/main/api/ProgramContract.kt) defines `Reply.AuthorizationDenied(phase)` for trusted host bindings. The framework's [receipt and status types](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt) are shared with the sandbox. A receipt retains `Disposition.DENIED` and a nullable `denialPhase`. A null phase means no authorization decision was reported. Invalid arguments and exhausted call budgets remain distinct. An explicit refusal from `.withAccess` or `.allowWrite` has known timing before invocation or after return.
 
 ```kotlin
 if (outcome.status == Status.AUTHORIZATION_DENIED) {

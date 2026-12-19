@@ -5,12 +5,12 @@ import com.embabel.agent.codemode.prototype.f.api.Draft
 import com.embabel.agent.codemode.prototype.f.api.Program
 
 /** Return source for inspection. The author receives signatures and a task, without executable services. */
-class CodeMode(private val context: OperationContext) {
+class ServicePrograms(private val context: OperationContext) {
     companion object {
         /** Bind the Action's author to the application's chosen sandbox. Start with no services. */
         @JvmStatic
         fun using(context: OperationContext, sandbox: ServiceSandbox) =
-            CodeModeInvocation(CodeMode(context), sandbox)
+            CodeModeInvocation(ServicePrograms(context), sandbox)
     }
 
     fun write(environment: ServiceEnvironment<*, *>, task: String): Program {

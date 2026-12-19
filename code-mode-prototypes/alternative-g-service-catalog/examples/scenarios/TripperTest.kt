@@ -8,7 +8,7 @@ import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.codemode.prototype.f.api.Outcome
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
-import com.embabel.agent.codemode.prototype.g.api.CodeMode
+import com.embabel.agent.codemode.prototype.g.api.ServicePrograms
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
 import com.embabel.agent.core.ActionRetryPolicy
@@ -28,7 +28,7 @@ internal class TripperAgent(
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Record the evidence for a step-free visit")
     fun plan(request: WalkLimit, context: OperationContext): VisitCheck {
-        val program = CodeMode(context).write(environment,
+        val program = ServicePrograms(context).write(environment,
             "Check the step-free entrance once for each venue within maxMinutes inclusive, and only those venues. " +
                 "List confirmed venue IDs in stepFree and unknown IDs in unverified, both nearest first. Omit inaccessible venues.")
         return VisitCheck(sandbox.run(environment, program, request))

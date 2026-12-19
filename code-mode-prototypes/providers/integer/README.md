@@ -77,7 +77,7 @@ sandbox integration tests also depend on the matching `embabel-agent-api` for sh
 assessment and status types, plus Jackson and Kotlin reflection. The evaluator itself needs
 the Kotlin standard library.
 
-Use JDK 25 and Maven 3.9.11. [Install the matching framework snapshot](../../README.md#build-and-run)
+The native verification used JDK 21 and Maven 3.9.9. The earlier provider run used JDK 25 and Maven 3.9.11. [Install the matching framework snapshot](../../README.md#build-and-run)
 from this checkout before using the offline commands. Run from `code-mode-prototypes/`.
 The first Maven command overrides installation only for the prototype in a
 temporary repository. The second invocation builds the provider as a separate project and runs

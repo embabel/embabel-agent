@@ -42,10 +42,12 @@ also uses the published 1.5.5 skills interfaces. It inherits the build parent fr
 
 ```sh
 mvn -pl embabel-agent-api -am -DskipTests install
-mvn -pl embabel-agent-api -Dtest=CodeModeScopeRegistrationTest,SpringCodeModeProviderTest test
+mvn -pl embabel-agent-api -Dtest=CodeModeScopeRegistrationTest,SpringCodeModeProviderTest,OperationContextCodeModeTest,OperationContextCodeModeJavaTest test
 cd code-mode-prototypes
 mvn test
 ```
+
+If Maven reports missing `CodeModeRequest` or `Receipt`, check the installed `embabel-agent-api` JAR for `com/embabel/agent/spi/codemode/CodeModeRequest.class` and `com/embabel/agent/api/codemode/Receipt.class`. Rebuild the framework and examples in the same local Maven repository. A snapshot version alone cannot identify the revision.
 
 The default suite needs no model, remote machine or credentials. Some tests run JavaScript
 in a local child JVM with the host account's permissions. Use synthetic fixtures. Remote
