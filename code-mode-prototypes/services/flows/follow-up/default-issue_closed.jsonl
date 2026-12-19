@@ -1,0 +1,4 @@
+{"calls":[{"name":"sql","arguments":{"statement":"WITH o AS (SELECT o.id, o.customer_id, COALESCE((SELECT SUM(cents) FROM lines l WHERE l.order_id=o.id),0) - COALESCE((SELECT SUM(cents) FROM refunds r WHERE r.order_id=o.id),0) AS net FROM orders o WHERE o.state='PAID') SELECT c.id AS customer, CAST(SUM(o.net) AS INTEGER) AS score FROM customers c JOIN o ON o.customer_id=c.id WHERE c.region=:region GROUP BY c.id HAVING SUM(o.net)>=:minimum ORDER BY score DESC, c.id ASC LIMIT 10","region":"west","minimum":600}}]}
+{"calls":[{"name":"active","arguments":{"customer":"C17"}},{"name":"active","arguments":{"customer":"C24"}},{"name":"quote","arguments":{"customer":"C39"}}]}
+{"calls":[{"name":"quote","arguments":{"customer":"C17"}},{"name":"quote","arguments":{"customer":"C24"}}]}
+{"rows":[{"customer":"C17","score":1000,"route":"review-41"},{"customer":"C24","score":1000,"route":"review-27"},{"customer":"C39","score":600,"route":"review-12"}]}

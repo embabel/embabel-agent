@@ -7,6 +7,15 @@ Older logs and the CSV retain the original package and trace names. When reprodu
 an exact revision, use its [original settings](alternatives.md#running-an-older-example)
 and build its matching framework snapshot.
 
+## Query and service comparison
+
+[Follow the registered Action and both tool loops](query-and-services.md).
+The default suite replays the saved program and model responses. Use
+`python3 tools/check-qualification.py follow-up` after a clean run of both
+follow-up suites with all the demo options enabled. It requires all five tests,
+including live model calls and remote workers. The broader live lane doesn't
+turn on the extra loop requests.
+
 ## Native Action API verification
 
 The [live-model run](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7) used JDK 21 and Maven 3.9.9. It preceded the [supervisor follow-up](#supervisor-and-test-context-verification). The first table covers only the live-model revision. The [per-suite results](native-test-results.csv) summarize the Surefire XML files, omitting empty suite containers. Counts exclude skips. These runs overlap and should not be added.

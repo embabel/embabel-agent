@@ -1,0 +1,3 @@
+C24 has no open incident, so it needs its offer route; I still need to quote it.
+
+{"calls":[{"name":"quote","arguments":{"customer":"C24"}}]}

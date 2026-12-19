@@ -13,6 +13,10 @@ context.codeMode()
     .createObject<RenewalReport>(request.content)
 ```
 
+The [query and service example](query-and-services.md) uses the shorter
+`context.codeMode().createObject<FollowUpReport>(request.content)` form.
+Its scope comes from the registered Action.
+
 If the same services should be available every time, [declare the scope once](#declare-a-scope-once).
 For an existing program, [skip authoring](#separate-authoring-from-execution).
 

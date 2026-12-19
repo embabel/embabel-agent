@@ -1,0 +1,13 @@
+action ORIGINAL calls=6 salesReports.sql(west/600)=[Score(customer=C17, score=1000), Score(customer=C24, score=1000), Score(customer=C39, score=600)], incidentDesk.active(C17)=true, supportTeam.owner(C17)=team-violet, incidentDesk.active(C24)=false, offerDesk.quote(C24)=review-27, offerDesk.quote(C39)=review-12
+action ORIGINAL report=FollowUpReport(rows=[FollowUp(customer=C17, score=1000, route=team-violet), FollowUp(customer=C24, score=1000, route=review-27), FollowUp(customer=C39, score=600, route=review-12)])
+ORIGINAL worker=ba4b50c69e0b linux/x64 Node v26.15.0 linked=5ec645aa9ef3e140bf275cd0f320de232ec5bfefacf2fe39f6edef7ff85da83a callerThread=true
+action ORDER_PENDING calls=5 salesReports.sql(west/600)=[Score(customer=C24, score=1000), Score(customer=C17, score=750), Score(customer=C39, score=600)], incidentDesk.active(C24)=false, offerDesk.quote(C24)=review-27, offerDesk.quote(C17)=review-41, offerDesk.quote(C39)=review-12
+action ORDER_PENDING report=FollowUpReport(rows=[FollowUp(customer=C24, score=1000, route=review-27), FollowUp(customer=C17, score=750, route=review-41), FollowUp(customer=C39, score=600, route=review-12)])
+ORDER_PENDING worker=50a68563e944 linux/x64 Node v26.15.0 linked=5ec645aa9ef3e140bf275cd0f320de232ec5bfefacf2fe39f6edef7ff85da83a callerThread=true
+action ISSUE_CLOSED calls=6 salesReports.sql(west/600)=[Score(customer=C17, score=1000), Score(customer=C24, score=1000), Score(customer=C39, score=600)], incidentDesk.active(C17)=false, offerDesk.quote(C17)=review-41, incidentDesk.active(C24)=false, offerDesk.quote(C24)=review-27, offerDesk.quote(C39)=review-12
+action ISSUE_CLOSED report=FollowUpReport(rows=[FollowUp(customer=C17, score=1000, route=review-41), FollowUp(customer=C24, score=1000, route=review-27), FollowUp(customer=C39, score=600, route=review-12)])
+ISSUE_CLOSED worker=f2b0c69074d8 linux/x64 Node v26.15.0 linked=5ec645aa9ef3e140bf275cd0f320de232ec5bfefacf2fe39f6edef7ff85da83a callerThread=true
+action EMPTY calls=1 salesReports.sql(west/600)=[]
+action EMPTY report=FollowUpReport(rows=[])
+EMPTY worker=c2261b56955e linux/x64 Node v26.15.0 linked=5ec645aa9ef3e140bf275cd0f320de232ec5bfefacf2fe39f6edef7ff85da83a callerThread=true
+action modelRequests=1 source=e1849dafbf62266f487aab84d2bccb840b6802cf4db05afccfb325c051a4a05a

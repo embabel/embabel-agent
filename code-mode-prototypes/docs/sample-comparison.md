@@ -73,11 +73,11 @@ The probe checks the arguments, number of calls and result after execution.
 It doesn't install the reusable Action's access policy or assessment. These
 nine pairs cover SQLite execution only. Neither graph has a matched control.
 
-If the application only needs one statement, compare with generating a
-parameterized query directly and returning its typed rows. If a later step
-needs an incident service or an eligibility check, compare with a tool loop
-that has both operations. We demonstrated the query and the cross-service
-patterns separately. We haven't demonstrated that combined report.
+For a single statement, compare with generating a parameterized query
+directly and returning its typed rows. [We also tried a harder version](query-and-services.md).
+A remote program used those rows to decide whether to ask about an incident
+and which service should supply the follow-up route. We gave both native
+tool loops those same operations and the same business question.
 
 The [remote run excerpts](../services/flows/query-runs.txt) cover 25 successful
 query executions, including eight replays of a saved graph draft. They come
@@ -149,15 +149,16 @@ needs another service.
 
 | Example | What the program did | What to compare it with |
 | --- | --- | --- |
+| [Net spend and incident follow-up](query-and-services.md) | The Action generated a query and a loop. Making one order pending lowered a total and eliminated a service call. Closing an incident changed the route without changing the total. | We ran the default and parallel loops with live model responses. A fixed routing Action is also a good choice when the rule is known. |
 | [Renewal reports](what-changes.md) | One Action, three earlier model drafts. Eligibility, a running winner and a median all produced the same result type. [Restricted SpEL failed the median](renewal-results.md). | A typed criteria Action with existing operators, and [both native tool loops](what-changes.md#what-happened-when-we-ran-the-tool-loops). The scripted loops used one fewer call for ranking. |
 | [Accounts at risk](../services/flows/renewals.remote.js) | Read renewals, checked usage and looked up incidents only after a sufficient drop. [One draft in three remote workers](../services/flows/service-catalog_remote-live.txt) gave R1 and R2 at 20%, R1 at 30%, then R2 at 20% after the host resolved R1's incident. | An Action with a threshold and batched lookups. A changed threshold alone needs no generation. The program supplied the rule for combining services and reused it against fresh state. |
 | [Investigation](../services/flows/investigation_remote-live.txt) and [triage](../services/flows/triage_remote-live.txt) | The investigation used a case fact, account tier, incident tool, scripted classification, runbook and two metadata lists. Triage saw five functions and no classifier or knowledge search. [Native tests](native-review.md#what-ran-remotely) also cover the declared scopes. | A typed Action or tools with those same projections. Compare what each path exposes. Listing support metadata did not run an Action, invoke another agent or create a ticket. |
 | [Tripper](../services/flows/qualification/tripper.js) | A model draft sorted nearby venues, skipped duplicates, stopped at the walking limit and checked access. [Four remote cases](../services/flows/qualification/tripper.txt) covered unknown, verified, out of range and failed lookups. An unknown entrance stayed visible as V31. | A parallel Action with the same walking limit and [completeness check](../services/examples/scenarios/TripperTest.kt). The application wrote that check. Give both paths credit for it. |
 | [Quiet places](../sandbox/flows/sandbox_action-live.txt) | A live draft used three searches and a deterministic classifier in Ghent. The host supported three of five places and withheld the shortlist. The same source found both requested places in Antwerp with two fresh searches. | A supplied script or a search Action with the same assessment. Compare retaining a rule with writing one up front. Transcript replay used old replies. Running again read current data. |
 
-The renewal comparison exercised both real loop implementations with scripted
-model responses. The remaining rows identify the strongest control to run.
-They are examples of behavior, not head-to-head performance measurements.
+The combined report used fresh model responses in both tool loops. The renewal
+comparison used scripted responses in those same implementations. The other rows
+identify controls to run. We haven't compared end-to-end performance.
 
 ## When the program can change business state
 

@@ -35,7 +35,7 @@ internal object Storefront {
 }
 
 @Service
-class SalesReports {
+class SalesReports internal constructor(private val purchases: List<Storefront.Purchase> = Storefront.orders) {
     @CodeModeRead(
         "SQLite. customers(id, region), orders(id, customer_id, state), lines(order_id, cents), refunds(order_id, cents). " +
             "Use one SELECT or WITH, no semicolon or comments. Bind :region and :minimum. Return exactly customer (text), " +
@@ -57,7 +57,7 @@ class SalesReports {
             db.execute("CREATE TABLE lines(order_id TEXT, cents INTEGER)")
             db.execute("CREATE TABLE refunds(order_id TEXT, cents INTEGER)")
             Storefront.customers.forEach { (id, area) -> db.update("INSERT INTO customers VALUES (?, ?)", id, area) }
-            Storefront.orders.forEach { order ->
+            purchases.forEach { order ->
                 db.update("INSERT INTO orders VALUES (?, ?, ?)", order.id, order.customer, order.state)
                 order.lines.forEach { db.update("INSERT INTO lines VALUES (?, ?)", order.id, it) }
                 order.refunds.forEach { db.update("INSERT INTO refunds VALUES (?, ?)", order.id, it) }

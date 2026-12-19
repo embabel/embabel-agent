@@ -47,25 +47,30 @@ internal class LiveAuthor @JvmOverloads constructor(
         val input = Files.writeString(artifacts.resolve("prompt.txt"), prompt)
         require(extension.matches(Regex("[a-z]{1,12}")))
         val output = artifacts.resolve("program.$extension")
-        Files.deleteIfExists(output)
-        val command = ProcessBuilder(executable.toString())
-            .directory(directory.toFile())
-            .redirectInput(input.toAbsolutePath().toFile())
-            .redirectOutput(output.toAbsolutePath().toFile())
-            .redirectError(ProcessBuilder.Redirect.DISCARD)
-            .start()
-        try {
-            check(command.waitFor(5, TimeUnit.MINUTES)) { "The author exceeded its five-minute deadline" }
-            check(command.exitValue() == 0) { "The author exited with status ${command.exitValue()}" }
-        } finally {
-            if (command.isAlive) {
-                command.descendants().forEach { it.destroyForcibly() }
-                command.destroyForcibly()
-            }
-        }
-        check(Files.size(output) in 1L..65536L) { "Expected 1 to 65536 bytes of source" }
-        source = Files.readString(output)
-        check(source.isNotBlank()) { "The author returned no code" }
+        source = requestText(executable, directory, input, output)
         return outputClass.cast(Draft(source))
     }
+}
+
+/** The Action and tool-loop comparisons use the same bounded, one-request model adapter. */
+internal fun requestText(executable: Path, directory: Path, input: Path, output: Path): String {
+    require(executable.isAbsolute && Files.isExecutable(executable))
+    Files.deleteIfExists(output)
+    val command = ProcessBuilder(executable.toString())
+        .directory(directory.toFile())
+        .redirectInput(input.toAbsolutePath().toFile())
+        .redirectOutput(output.toAbsolutePath().toFile())
+        .redirectError(ProcessBuilder.Redirect.DISCARD)
+        .start()
+    try {
+        check(command.waitFor(5, TimeUnit.MINUTES)) { "The author exceeded its five-minute deadline" }
+        check(command.exitValue() == 0) { "The author exited with status ${command.exitValue()}" }
+    } finally {
+        if (command.isAlive) {
+            command.descendants().forEach { it.destroyForcibly() }
+            command.destroyForcibly()
+        }
+    }
+    check(Files.size(output) in 1L..65536L) { "Expected 1 to 65536 bytes of source" }
+    return Files.readString(output).also { check(it.isNotBlank()) { "The author returned no text" } }
 }

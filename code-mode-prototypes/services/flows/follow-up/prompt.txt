@@ -1,0 +1,15 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Task: For customers in the west region with paid orders, find everyone with at least 600 cents in net spend on those orders (line amounts less refunds). Use a single query to calculate each customer's total as score, highest first, then customer ID ascending. For each customer at 900 cents or more, check for an open incident. If one is open, use the assigned support route. For everyone else who qualifies, including those below 900, use their current offer route. Only look up what you need. Return the customer ID, score in cents and exact route for each qualifying customer in query order.
+Input: {}
+Return: {rows: {customer: string, score: integer, route: string}[]}
+incidentDesk.active(customer: string) -> boolean   [up to 8 calls]
+  IncidentDesk. Whether this customer currently has an open incident
+offerDesk.quote(customer: string) -> string   [up to 8 calls]
+  OfferDesk. Look up the current offer route for this customer without applying the offer
+salesReports.sql(statement: string, region: string, minimum: integer) -> {customer: string, score: integer}[]   [up to 1 calls]
+  SalesReports. SQLite. customers(id, region), orders(id, customer_id, state), lines(order_id, cents), refunds(order_id, cents). Use one SELECT or WITH, no semicolon or comments. Bind :region and :minimum. Return exactly customer (text), score (integer), at most 10 rows. Multiple lines and refunds are possible per order. Paid state is 'PAID'.
+supportTeam.owner(customer: string) -> string   [up to 8 calls]
+  SupportTeam. Return the assigned support route for a customer with an open incident

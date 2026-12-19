@@ -1,5 +1,9 @@
 # What changes when the model writes the program?
 
+For the [live comparison](query-and-services.md), we gave a registered Action
+and both tool loops the same question about net spend and incident routing.
+The renewal experiment below uses scripted loop responses to isolate decisions.
+
 We already have a customer service, an order service and a pricing service. I can
 ask pricing whether a customer qualifies for a renewal discount. Now I want the
 qualifying customer with the most orders. Tomorrow I might want everyone below

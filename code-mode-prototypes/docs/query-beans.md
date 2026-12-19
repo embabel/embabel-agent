@@ -15,6 +15,13 @@ In the live case, the model writes JavaScript during the Action. A fresh Linux c
 
 The [actual generated refund program](../services/flows/sql-refunds.js) joined customers, orders and refunds, grouped by customer and used `HAVING SUM(r.cents) >= :minimum`. The worker called `salesReports.sql(statement, 'west', 100)`. The report contained **C17 with 150 cents** and **C39 with 100 cents**. The test checks one Action, one draft, one proxy invocation and the expected report. No query template or list of customer IDs was in the prompt.
 
+## What if a row determines the next service call?
+
+[The combined example](query-and-services.md) uses the same SQL method. The
+worker checks incidents for customers above a spending threshold and chooses
+a support or offer route. Both ordinary and parallel tool loops get the same
+operations. The database still has no knowledge of incidents or offers.
+
 ## Does the computation change?
 
 The [query beans](../services/examples/scenarios/QueryBeans.kt) accept query text plus two bound values. The model can change the structure of a query or reuse one structure with different inputs. The [reusable program tests](../services/examples/scenarios/QueryProgramTest.kt) distinguish the two.

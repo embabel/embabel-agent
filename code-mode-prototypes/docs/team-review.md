@@ -1,5 +1,10 @@
 # Code mode and the sandbox for team review
 
+[Start with the combined report](query-and-services.md). It shows the Action, the
+model's own code and each call through the Spring proxies. We gave the same job
+to the default and parallel tool loops. The model can write the SQL either way.
+The difference shows up after the database returns the totals.
+
 We asked which renewing customers had fewer orders than the median. We gave the
 model the [service descriptions and result type](../services/flows/renewals/js/median/prompt.txt).
 We didn't give it a single customer ID or order count.

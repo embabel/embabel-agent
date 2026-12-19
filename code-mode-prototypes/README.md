@@ -1,5 +1,11 @@
 # Code mode and the standalone sandbox
 
+**Start with the [query and service demo](docs/query-and-services.md).**
+A model wrote SQL and JavaScript inside a registered Action. The JavaScript
+ran on another machine, asked the application for aggregated sales and used
+the totals to choose its next Spring calls. We changed an order, closed an
+incident and tried an empty result. We also ran both native tool loops.
+
 Which customers qualify for a renewal discount? We already have services that can answer that.
 Now ask a slightly different question. Which renewing customers placed fewer orders than the median?
 
