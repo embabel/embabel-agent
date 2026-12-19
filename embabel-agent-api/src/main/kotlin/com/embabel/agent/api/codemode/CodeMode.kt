@@ -20,7 +20,10 @@ import tools.jackson.databind.JsonNode
 
 /**
  * One invocation against the platform's programming environment. Selectors return new
- * invocations and cannot expand the Action's scope. The provider owns execution.
+ * invocations and cannot expand the Action's scope. A missing declaration requires explicit
+ * selection. Repeating a selector narrows it, exact operations limit whole receivers, and
+ * selectors for different groups compose. The provider enforces these rules before authoring
+ * and again at execution. A declaration or selector cannot confer write authority.
  */
 @ApiStatus.Experimental
 abstract class CodeMode {
@@ -35,6 +38,7 @@ abstract class CodeMode {
 
     abstract fun withAgents(vararg agents: String): CodeMode
 
+    /** Opt into the current approved view inside the declaration, before selecting a subset. */
     abstract fun withAllApproved(): CodeMode
 
     /** Require transactional execution. A provider without transaction support must refuse. */

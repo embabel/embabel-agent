@@ -86,11 +86,38 @@ public static class StockAgent {
 
 The host rebuilds the catalog for the current caller on each call. A declaration cannot grant a write, recover a revoked binding or make `createObject` writable. A missing requested operation fails before the model runs. A selector on the invocation can narrow the declared scope further. Even `withAllApproved()` stays inside it. See the [scope tests](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt).
 
-**Registration and execution.** [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) attaches an immutable [selection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeSelection.kt) to the Action it creates. Nested states inherit the enclosing class's effective scope. Two paths to a shared state must agree on its effective scope, or registration fails. A method restriction applies to that Action only. It does not derive the class from an operation name. The current process must contain exactly one Action with that name and it must be the executing instance. Unregistered contexts and ambiguous matches are refused. See the [registration tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) for custom names and proxy behavior.
+**Registration and execution.** [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) attaches an immutable [selection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeSelection.kt) to the Action it creates. Nested states inherit the enclosing class's effective scope. Two paths to a shared state must agree on its effective scope, or registration fails. A method restriction applies to that Action only. If a narrowed triage method returns a state, put the restriction on the state class as well to constrain its own Actions. It does not derive the class from an operation name. The current process must contain exactly one Action with that name and it must be the executing instance. Unregistered contexts and ambiguous matches are refused. See the [registration tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) for custom names and proxy behavior.
 
 **Provider contract.** The framework creates a [CodeModeRequest](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) from the registered Action. The provider receives one request containing the context and its effective selection. The service provider applies the selection to the caller's current catalog before authoring, linking and host dispatch. A custom provider runs as trusted application code and must enforce the same rules. An annotation cannot constrain an arbitrary provider.
 
 **Migrating an earlier example.** Remove `CodeModeSupport`, `environment.forAgent(...)` and the environment constructor parameter. Import `com.embabel.agent.api.annotation.CodeModeScope`. Register the provider once on the platform. Recompile consumers against this branch. The assessment, call and receipt types now live in `com.embabel.agent.api.codemode`. The [native API](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) takes a two-argument assessment in Kotlin and Java.
+
+## Test a registered Action
+
+Use a [recording provider](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) when testing the framework call alone. For authoring and callbacks, register a real provider and script the model draft as in the [Java inventory test](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java). Neither fixture needs a live model.
+
+1. Register the provider in a Spring `GenericApplicationContext` and refresh it. Build the agent from the annotated instance with `AgentMetadataReader().createAgentMetadata(instance)`.
+2. In Kotlin, use `IntegrationTestUtils.dummyAgentPlatform(model, spring)`. In Java, use `IntegrationTestUtils.dummyAgentPlatformWithContext(model, spring)`. Start the process with the registered agent, process options and typed input. Run it and assert the typed result.
+3. Check what reached the provider as well as the returned value. The [Kotlin test](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) compares the executing Action by identity. The [Java test](../../embabel-agent-api/src/test/java/com/embabel/agent/api/codemode/OperationContextCodeModeJavaTest.java) checks the inherited class scope and two-argument assessment.
+
+For a unit test without Spring, pass the registered agent, one of its actual Actions and a recording provider to [FakeOperationContext.withCodeMode](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/test/unit/FakeOperationContext.kt). Java and Kotlin use the same factory. A bare `FakeOperationContext.create()` supplies neither a registered Action nor a provider. A second Action with the same name is also refused.
+
+```kotlin
+val action = agent.actions.single { it.shortName() == "investigate" }
+val context = FakeOperationContext.withCodeMode(agent, action, provider)
+val report = investigator.investigate(request, context)
+```
+
+### Where errors surface
+
+| When | What fails |
+| --- | --- |
+| Registration, including Spring metadata scanning | Empty or widened declarations, misplaced annotations, incompatible method managers and conflicting shared states raise `IllegalArgumentException`. |
+| Opening the native invocation | No configured provider raises `IllegalStateException`. An unregistered or ambiguous Action raises `IllegalArgumentException`. Spring can also reject an ambiguous provider lookup. |
+| Building the live catalog | The service provider rejects a missing named binding before authoring. Revocation can cause this even after successful registration. |
+| Executing a program | A typed read requires an accepted result. An assessed run returns an outcome and any receipts. See the [failure guide](hardening.md). |
+
+The built-in [supervisor](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/SupervisorAgentFactory.kt) registers a synthetic Action that owns the original tools and goal. The identity check includes those exact children. Each keeps its own scope. Other wrappers and custom method managers need separate qualification.
 
 ## Select at the call site
 

@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.spi.codemode
 
+import com.embabel.agent.api.annotation.support.SupervisorAction
 import com.embabel.agent.api.codemode.CodeMode
 import com.embabel.agent.api.codemode.CodeModeSelection
 import com.embabel.agent.api.common.OperationContext
@@ -41,7 +42,17 @@ class CodeModeRequest(val context: OperationContext) {
 
     init {
         val action = context.operation
-        require(action is Action && context.agentProcess.agent.actions.singleOrNull { it.name == action.name } === action) {
+        require(action is Action) { "Code mode requires an Action" }
+        val matches = context.agentProcess.agent.actions.asSequence()
+            .flatMap { registered ->
+                if (registered is SupervisorAction) sequenceOf(registered) + registered.registeredChildren
+                else sequenceOf(registered)
+            }
+            .filter { it.name == action.name }
+            .take(2)
+            .toList()
+        require(matches.size < 2) { "Ambiguous code mode Action ${action.name}" }
+        require(matches.singleOrNull() === action) {
             "Code mode requires the current agent's registered Action"
         }
         scope = action.codeModeScope

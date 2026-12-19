@@ -214,8 +214,8 @@ class AgentMetadataReader(
         }
 
         for ((name, matches) in allActions.groupBy { it.name }) {
-            require(matches.size == 1 || matches.none { it.codeModeScope != null }) {
-                "Ambiguous code mode Action $name"
+            if (matches.any { it.codeModeScope != null }) {
+                require(matches.size == 1) { "Ambiguous code mode Action $name" }
             }
         }
 

@@ -1,6 +1,6 @@
 # Embabel code mode prototype
 
-**Release review** · [Delivery plan and decision gates](docs/delivery-and-release.md) · [Test evidence and reproduction](docs/qualification.md)
+**Release review** · [Native API findings and follow-up](docs/native-review.md) · [Delivery plan and decision gates](docs/delivery-and-release.md) · [Test evidence and reproduction](docs/qualification.md)
 
 **Team review** · [Start here — decisions, security and demos](docs/team-review.md) · [Kotlin and Java API](docs/api-review.md) · [Runtime and SPIs](docs/architecture.md) · [Remote renewal results](docs/renewal-results.md)
 

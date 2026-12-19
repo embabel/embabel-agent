@@ -4,19 +4,21 @@
 
 ## Native Action API verification
 
-The [initial native revision](https://github.com/embabel/embabel-agent/commit/5905e2a66d7379383bf1bb228bb3672c94ba471f) ran on JDK 21 with its matching framework snapshot. The suites overlap. Counts are per run and exclude skipped cases.
+[Reviewed implementation](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7) built with JDK 21 and Maven 3.9.9. The [per-suite results](native-test-results.csv) summarize the Surefire XML files, omitting empty suite containers. Counts exclude skips. These runs overlap and should not be added.
 
 | Run | Passed | Skipped | What ran |
 | --- | ---: | ---: | --- |
-| Framework integration | 134 | 6 | Selected metadata, context, Spring platform and routing tests, including [registration](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) and [provider lookup](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/spi/support/SpringCodeModeProviderTest.kt) |
-| Local prototype | 226 | 50 | Clean build, 66 suites, local qualification gate |
-| Remote-enabled selection | 94 | 1 | 22 suites, including 11 off-machine tests. The remaining tests ran on the host. |
-| [Refund SQL](../alternative-g-service-catalog/examples/scenarios/RefundInvestigationTest.kt) | 2 | 0 | Reran the skipped scenario with a live author, alongside the local control. Both returned C17 and C39 in order. |
-| Independent integer provider | 10 | 0 | Provider packaged separately against the updated contract |
+| Framework integration | 140 | 6 | Selected [metadata](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt), [Kotlin](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt), [Java](../../embabel-agent-api/src/test/java/com/embabel/agent/api/codemode/OperationContextCodeModeJavaTest.java), [provider](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/spi/support/SpringCodeModeProviderTest.kt), context and routing tests |
+| Local prototype | 226 | 50 | Clean build, 66 suites, local qualification gate. Optional workers and model-backed cases were disabled. |
+| Remote-enabled selection | 95 | 0 | 22 suites. Twelve cases use the remote worker. The other cases run on the host or use local workers. |
+| Independent integer provider | 10 | 0 | Packaged separately against the updated contract |
 
-A model wrote JavaScript separately for the [agent default](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt) and both [triage paths](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt). The investigation used seven functions. The triage prompts were byte-identical. Two different drafts executed on separate Linux workers and made the same five host calls in order. Both returned gold tier, degraded status and the support handoff only. The delegated classification inside the full investigation used a scripted response.
+Five fresh model drafts ran on off-machine Linux workers. See the [captured JavaScript](native-review.md#what-ran-remotely).
 
-The [transactional Action](../alternative-g-service-catalog/examples/environment/FluentTransactionTest.kt) used native `context.codeMode()`, a live author outside the transaction and the host's Spring proxies. The outer rollback left zero discount, ledger and marker rows. The [worker-loss controls](../alternative-g-service-catalog/examples/aop/TransactionalRenewalTest.kt) exercise the execution adapter separately. These fixtures do not establish isolation or rollback for arbitrary providers.
+- The [agent default](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt) used seven functions. The delegated classifier used a scripted response.
+- [Triage](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt) ran twice. The annotation and per-call selection produced byte-identical prompts. The drafts differed only in semicolons. Separate workers made the same five host calls in order and returned the same tier, status and support handoff.
+- The [transactional Action](../alternative-g-service-catalog/examples/environment/FluentTransactionTest.kt) generated JavaScript outside the transaction. Both calls went through host Spring proxies. Rolling back the outer transaction left zero discount, ledger and marker rows. [Worker-loss controls](../alternative-g-service-catalog/examples/aop/TransactionalRenewalTest.kt) test the adapter separately.
+- [Refund SQL](../alternative-g-service-catalog/examples/scenarios/RefundInvestigationTest.kt) returned C17 with 150 cents and C39 with 100 cents in that order. The local recorded control returned the same result.
 
 ### Reproduce the native runs
 

@@ -31,6 +31,31 @@ class CodeModeScopeRegistrationTest {
     data class Draft(val text: String)
     data class Report(val text: String)
 
+    @Agent(description = "Invalid method scope", scan = false)
+    @CodeModeScope("catalog.find", agents = ["support"])
+    class WiderMethod {
+        @Action @CodeModeScope("catalog.find", agents = ["billing"])
+        @AchievesGoal(description = "Return a review")
+        fun prepare(input: UserInput) = Draft(input.content)
+    }
+
+    @Test
+    fun `a method cannot add an agent to its enclosing declaration`() {
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            AgentMetadataReader().createAgentMetadata(WiderMethod())
+        }
+        assertTrue(error.message.orEmpty().contains("exceeds"), error.message)
+    }
+
+    @Test
+    fun `a method manager cannot silently discard the declared scope`() {
+        val method = Reviewer::class.java.getDeclaredMethod("prepare", UserInput::class.java)
+        val scopes = CodeModeScopes(Reviewer::class.java, listOf(method))
+        val unsupported = com.embabel.agent.test.unit.FakeAction("unsupported")
+        val error = assertThrows(IllegalArgumentException::class.java) { scopes.bind(method, unsupported) }
+        assertTrue(error.message.orEmpty().contains("cannot bind"), error.message)
+    }
+
     open class Reviewer {
         @Action
         @CodeModeScope("catalog.search", agents = ["support"])
@@ -95,6 +120,26 @@ class CodeModeScopeRegistrationTest {
         val actions = agent.actions.associate { it.shortName() to it.codeModeScope?.operations }
         assertEquals(setOf("catalog.search", "catalog.read"), actions["start"])
         assertEquals(setOf("catalog.read"), actions["complete"])
+    }
+
+    @Agent(description = "Review a narrow request then return to the agent scope", scan = false)
+    @CodeModeScope("catalog.search", "catalog.read")
+    class ScopedEntry {
+        @Action @CodeModeScope("catalog.search")
+        fun start(input: UserInput) = SharedReview(input.content)
+    }
+
+    @Test
+    fun `a method restriction applies only to that Action and cannot be rebound`() {
+        val agent = requireNotNull(AgentMetadataReader().createAgentMetadata(ScopedEntry()))
+        val start = agent.actions.single { it.shortName() == "start" }
+        val finish = agent.actions.single { it.shortName() == "finish" }
+        assertEquals(setOf("catalog.search"), start.codeModeScope?.operations)
+        assertEquals(setOf("catalog.search", "catalog.read"), finish.codeModeScope?.operations)
+        val method = ScopedEntry::class.java.getDeclaredMethod("start", UserInput::class.java)
+        val scopes = CodeModeScopes(ScopedEntry::class.java, listOf(method))
+        val duplicate = assertThrows(IllegalStateException::class.java) { scopes.bind(method, start) }
+        assertTrue(duplicate.message.orEmpty().contains("already registered"), duplicate.message)
     }
 
     @State
@@ -191,8 +236,10 @@ class CodeModeScopeRegistrationTest {
     @Test
     fun `invalid scopes fail before registration returns a runnable agent`() {
         val reader = AgentMetadataReader()
-        assertThrows(IllegalArgumentException::class.java) { reader.createAgentMetadata(WiderState()) }
-        assertThrows(IllegalArgumentException::class.java) { reader.createAgentMetadata(Misplaced()) }
+        val wider = assertThrows(IllegalArgumentException::class.java) { reader.createAgentMetadata(WiderState()) }
+        assertTrue(wider.message.orEmpty().contains("exceeds"), wider.message)
+        val misplaced = assertThrows(IllegalArgumentException::class.java) { reader.createAgentMetadata(Misplaced()) }
+        assertTrue(misplaced.message.orEmpty().contains("requires a registered @Action"), misplaced.message)
     }
 
     @Test

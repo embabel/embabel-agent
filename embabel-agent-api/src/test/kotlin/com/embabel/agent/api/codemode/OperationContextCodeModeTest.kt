@@ -20,8 +20,9 @@ import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
 import com.embabel.agent.api.annotation.CodeModeScope
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
+import com.embabel.agent.api.annotation.support.SupervisorAction
 import com.embabel.agent.api.common.OperationContext
-import com.embabel.agent.api.common.PlatformServices
+import com.embabel.agent.api.common.PlannerType
 import com.embabel.agent.core.ProcessOptions
 import com.embabel.agent.domain.io.UserInput
 import com.embabel.agent.spi.codemode.CodeModeProvider
@@ -51,6 +52,52 @@ class OperationContextCodeModeTest {
             received = context
             return context.codeMode().createObject<Report>(request.content)
         }
+    }
+
+    data class Note(val text: String)
+
+    @Agent(description = "Supervise a review", planner = PlannerType.SUPERVISOR, scan = false)
+    @CodeModeScope("catalog.find", "catalog.check")
+    class SupervisedReview {
+        @Action
+        @CodeModeScope("catalog.find")
+        fun collect(input: UserInput, context: OperationContext) =
+            Note(context.codeMode().createObject<Report>(input.content).text)
+
+        @Action
+        @CodeModeScope("catalog.check")
+        @AchievesGoal(description = "Complete the review")
+        fun finish(note: Note, context: OperationContext): Report =
+            context.codeMode().createObject<Report>(note.text)
+    }
+
+    @Test
+    fun `supervisor tool and goal keep their distinct registered scopes`() {
+        val agent = AgentMetadataReader().createAgentMetadata(SupervisedReview()) as RegisteredAgent
+        val supervisor = agent.actions.single() as SupervisorAction
+        val provider = RecordingCodeModeProvider(Report("approved"))
+        val model = ScriptedLlmOperations().callTool("collect").respond("Collected")
+        GenericApplicationContext().use { spring ->
+            spring.beanFactory.registerSingleton("environment", provider)
+            spring.refresh()
+            val platform = IntegrationTestUtils.dummyAgentPlatform(model, spring)
+            platform.runAgentFrom(agent, ProcessOptions(plannerType = PlannerType.SUPERVISOR),
+                mapOf("it" to UserInput("Review this")))
+        }
+        assertEquals("collect", model.toolCallsMade.single().toolName)
+        assertEquals(listOf(setOf("catalog.find"), setOf("catalog.check")),
+            provider.invocations.map { requireNotNull(it.second).operations })
+        supervisor.registeredChildren.zip(provider.invocations).forEach { (action, call) ->
+            assertSame(action, call.first.operation)
+            assertSame(action.codeModeScope, call.second)
+        }
+        val other = AgentMetadataReader().createAgentMetadata(SupervisedReview()) as RegisteredAgent
+        val sameName = (other.actions.single() as SupervisorAction).toolActions.single()
+        val tool = supervisor.toolActions.single()
+        val duplicate = agent.copy(actions = listOf(supervisor, tool))
+        assertThrows<IllegalArgumentException> { FakeOperationContext.withCodeMode(agent, sameName, provider).codeMode() }
+        assertThrows<IllegalArgumentException> { FakeOperationContext.withCodeMode(duplicate, tool, provider).codeMode() }
+        assertEquals(2, provider.invocations.size)
     }
 
     private fun registered(bean: Reviewer = Reviewer()) =
@@ -96,11 +143,7 @@ class OperationContextCodeModeTest {
         assertNotSame(action, other)
         val provider = RecordingCodeModeProvider(Report("must not run"))
         for (owner in listOf(agent.copy(actions = listOf(other)), agent.copy(actions = listOf(action, other)))) {
-            val base = IntegrationTestUtils.dummyProcessContext(owner)
-            val services = object : PlatformServices by base.platformServices {
-                override fun codeModeProvider() = provider
-            }
-            val context = FakeOperationContext(owner, base.copy(platformServices = services), action)
+            val context = FakeOperationContext.withCodeMode(owner, action, provider)
             assertThrows<IllegalArgumentException> { context.codeMode() }
         }
         assertTrue(provider.invocations.isEmpty())

@@ -24,6 +24,7 @@ import com.embabel.agent.api.common.OperationContext;
 import com.embabel.agent.core.ProcessOptions;
 import com.embabel.agent.test.integration.IntegrationTestUtils;
 import com.embabel.agent.test.integration.ScriptedLlmOperations;
+import com.embabel.agent.test.unit.FakeOperationContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.GenericApplicationContext;
 
@@ -48,6 +49,16 @@ public class OperationContextCodeModeJavaTest {
             assertEquals(Status.ACCEPTED, checked.getStatus());
             return checked.getValue();
         }
+    }
+
+    @Test
+    void fakeContextCanRunTheRegisteredActionWithoutSpring() {
+        var reviewer = new Reviewer();
+        var agent = (com.embabel.agent.core.Agent) new AgentMetadataReader().createAgentMetadata(reviewer);
+        var provider = new RecordingCodeModeProvider(new Review("approved"));
+        var context = FakeOperationContext.withCodeMode(agent, agent.getActions().getFirst(), provider);
+        assertEquals(new Review("Checked approved"), reviewer.review(new Request("Review this"), context));
+        assertEquals(2, provider.getInvocations().size());
     }
 
     @Test

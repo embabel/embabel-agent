@@ -20,11 +20,13 @@ import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.api.common.PlatformServices
 import com.embabel.agent.api.common.PromptRunner
 import com.embabel.agent.api.tool.ToolObject
+import com.embabel.agent.core.Action
 import com.embabel.agent.core.Agent
 import com.embabel.agent.core.Blackboard
 import com.embabel.agent.core.Operation
 import com.embabel.agent.core.ProcessContext
 import com.embabel.agent.core.ToolGroupRequirement
+import com.embabel.agent.spi.codemode.CodeModeProvider
 import com.embabel.agent.spi.common.Constants.EMBABEL_PROVIDER
 import com.embabel.agent.test.integration.IntegrationTestUtils.dummyProcessContext
 import com.embabel.common.ai.model.DecisionServiceRegistry
@@ -94,6 +96,16 @@ class FakeOperationContext(
     }
 
     companion object {
+
+        /** Test a registered Action with a provider and the same identity checks as a live process. */
+        @JvmStatic
+        fun withCodeMode(agent: Agent, action: Action, provider: CodeModeProvider): FakeOperationContext {
+            val base = dummyProcessContext(agent)
+            val services = object : PlatformServices by base.platformServices {
+                override fun codeModeProvider() = provider
+            }
+            return FakeOperationContext(agent, base.copy(platformServices = services), action)
+        }
 
         /**
          * Returns a test operation context whose `ai()` selects from [registry].

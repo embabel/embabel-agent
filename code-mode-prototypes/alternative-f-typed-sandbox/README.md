@@ -2,6 +2,8 @@
 
 This guide covers the explicit `com.embabel.agent.codemode.prototype.f.api.CodeMode` helper and the standalone sandbox. For a service catalog selected by an agent or Action, use the [native `context.codeMode()` entry point](../docs/api-review.md). The sandbox and framework now share [assessment, receipt and status types](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/) in `com.embabel.agent.api.codemode`. Build both from the same revision.
 
+**Which import to use.** Native Actions need no `CodeMode` import to call `context.codeMode()`. If an application needs both types, use `import com.embabel.agent.codemode.prototype.f.api.CodeMode as ContractAuthor` in Kotlin or the fully qualified prototype name in Java. Avoid wildcard imports across the two packages. The explicit helper does not apply `@CodeModeScope`.
+
 Use **CodeMode** when a model should write a program for the task. Use **Sandbox** when you already have the program. Both run the same checks and return an `Outcome<O>`. The application decides which facts it will accept. The program decides how to find them.
 
 Start with the [live Action](examples/live/LiveCodeModeTest.kt), [prompt](flows/action-live.prompt.txt), [generated JavaScript](flows/action-live.js) and [recorded flow](flows/F.typed-sandbox_action-live.txt). These files capture one example. The live test never reads them.

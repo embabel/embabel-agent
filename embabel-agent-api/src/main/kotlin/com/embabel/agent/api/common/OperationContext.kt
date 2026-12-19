@@ -70,6 +70,9 @@ interface OperationContext : Blackboard, ToolGroupConsumer {
     /**
      * Open the programming environment for this registered Action. Scope comes from
      * the Action itself, including when the platform uses a custom operation name.
+     * @throws IllegalStateException if the platform has no code mode provider
+     * @throws IllegalArgumentException if the current Action is unregistered or ambiguous
+     * Provider resolution and live catalog validation may also report configuration errors.
      */
     @org.jetbrains.annotations.ApiStatus.Experimental
     fun codeMode(): CodeMode {

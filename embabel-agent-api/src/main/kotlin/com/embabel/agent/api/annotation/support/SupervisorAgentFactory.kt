@@ -178,7 +178,7 @@ class SupervisorAction(
     description: String,
     inputs: Set<IoBinding>,
     outputs: Set<IoBinding>,
-    val toolActions: List<Action>,
+    toolActions: List<Action>,
     private val goalAction: Action,
 ) : AbstractAction(
     name = name,
@@ -193,6 +193,10 @@ class SupervisorAction(
     canRerun = false,
     qos = ActionQos(),
 ) {
+
+    // Dispatch and registration must agree on the exact children owned by this supervisor.
+    val toolActions: List<Action> = java.util.List.copyOf(toolActions)
+    internal val registeredChildren: List<Action> = java.util.List.copyOf(this.toolActions + goalAction)
 
     override fun execute(processContext: ProcessContext): ActionStatus =
         ActionRunner.execute(processContext) {
