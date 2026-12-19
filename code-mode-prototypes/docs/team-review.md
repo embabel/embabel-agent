@@ -1,5 +1,11 @@
 # Code mode and the sandbox for team review
 
+For a quick review, use the [review guide](review-guide.md), which has a fast path, hazards and a copyable
+agent prompt. See the [framework comparison](framework-comparison.md) for how this sits beside tool loops
+and typed Actions. [Compare the branch with its merge base](https://github.com/embabel/embabel-agent/compare/7c224f2a1f7650170997154a0682a064a49942ac...james/feat/code-mode-query-beans)
+(`7c224f2a1f7650170997154a0682a064a49942ac` to `james/feat/code-mode-query-beans`).
+Everything below works from this branch alone and is readable on GitHub without credentials.
+
 [Start with the combined report](query-and-services.md). It shows the Action, the
 model's own code and each call through the Spring proxies. We gave the same job
 to the default and parallel tool loops. The model can write the SQL either way.
@@ -61,8 +67,8 @@ The framework builds the API on this branch. The workers still build separately.
 The starter modules and independent repositories are proposals.
 
 For a local demo, [run the JavaScript isolate](local-execution.md#reproduce) on JDK 25.
-Its nine tests need no model or Docker. Compare the [live median run](local-execution.md)
-with the four answers the host accepted.
+Its nine tests are in `JavaScriptIsolateTest` and don't use a model or Docker. Compare the
+[live median run](local-execution.md) with the four answers the host accepted.
 
 ## What could work out of the box?
 
@@ -93,7 +99,8 @@ ambient SpEL, SCI or JVM interpreter.
 
 ### Ask for a program inside an Action
 
-The [investigation agent](../services/examples/environment/InvestigationTest.kt)
+The agent executes a registered Action. In a planned workflow the planner can choose it, but it does not select guest calls.
+The developer opts into code mode by calling `context.codeMode()` inside it. The [investigation agent](../services/examples/environment/InvestigationTest.kt)
 uses an agent default for the investigation and a smaller Action scope for triage.
 `ESCALATE` names the support Action. The application registers the [provider bean](api-review.md#start-with-a-registered-environment) once.
 
@@ -118,7 +125,7 @@ class Investigator {
 ```
 
 Compare [triage with per-call selectors](../services/examples/environment/ScopedInvestigationTest.kt).
-Both paths give the author and worker five functions. Only the full investigation
+Both paths give the authoring model and the worker five functions. Only the full investigation
 gets `knowledge.search` and `ai.classify`. A declaration selects from the current
 caller's catalog. It never grants a write. Without a declaration, use explicit
 selectors or `withAllApproved()` inside the Action. The [renewal example](../services/examples/languages/RenewalComparison.kt)
@@ -128,12 +135,14 @@ Follow the median request from [prompt](../services/flows/renewals/js/median/pro
 to [generated JavaScript](../services/flows/renewals/js/median/program.js)
 to [recorded trace](../services/flows/renewals/js/median/trace.txt).
 One list call and three count calls yielded C25. The test checks that answer separately.
-`createObject` checks the report shape. Use [`run` with an assessment](api-review.md#choose-how-to-accept-the-result)
-to require supporting evidence or handle partial results.
+`createObject` runs reads and checks only the report shape. Use [`run` with an assessment](api-review.md#choose-how-to-accept-the-result)
+to require supporting evidence, report the effect or handle partial results.
 
 ### Run a supplied program without a model, Action or planner
 
 This [Java test][standalone] uses a sample contract, a test worker and a supplied script.
+A supplied program can be human-written or generated earlier. Running it skips a new model generation
+and still needs current checks. This differs from a follow-up test that scripts the author for replay.
 
 ```java
 var sandbox = new Sandbox(new RhinoProvider());
@@ -152,7 +161,8 @@ program's result from `ACCEPTED` to `PARTIAL`. Reuse can repeat effects.
 
 [SandboxPolicy](hardening.md) defaults to allowing each phase. Bind a trusted identity and
 current grant in the host. The policy predicate receives only a phase name. The application must also
-check the operation, arguments and data each caller may receive.
+check the operation, arguments and data each caller may receive. The rows below describe what the
+application should supply. Embabel doesn't apply them on its own.
 
 | Decision | Responsibility |
 | --- | --- |
@@ -189,8 +199,8 @@ compatible versions and run the shared suite against every supported combination
 ## Run the review demos
 
 Use JDK 21 and Maven for these tests. Follow the [dependency setup](../README.md#build-and-run) first.
-Run from the repository root with `CODE_MODE_SANDBOX_SSH` unset for local fixtures. The
-examples use scripted drafts or supplied programs.
+Use a fresh shell without `CODE_MODE_*` settings so the tests run local fixtures only. The
+examples use scripted drafts or supplied programs, so this is a replay of fixtures and not a live model run.
 
 ```sh
 cd code-mode-prototypes
@@ -203,19 +213,22 @@ mvn -Dtest=InvestigationTest,ScopedInvestigationTest,DeclaredScopeTest,JavaInvoc
 - For **write safety**, inspect the denied writes and commit tests above. A language mismatch also
   refuses the request before generation. See [qualification](qualification.md) for the scope of each test run.
 
-For an optional remote demo, follow the [Docker setup](../services/remote.md#reproduce-on-another-machine).
-Run `CODE_MODE_RENEWAL_REPLAY=true mvn -Dtest=JavaScriptMedianReplayTest test` from the module.
-It runs the saved draft on seven fresh datasets. Compare [recorded results](renewal-results.md)
+For an optional remote demo, follow the [Docker setup](../services/remote.md#reproduce-on-another-machine)
+and set `CODE_MODE_SANDBOX_SSH`. Then run `CODE_MODE_RENEWAL_REPLAY=true mvn -Dtest=JavaScriptMedianReplayTest test` from the module.
+This is a replay of the saved draft on seven fresh datasets, not a live run. Compare [recorded results](renewal-results.md)
 or [generate new drafts](../README.md#reproduce-the-javascript-comparison) with a trusted
 author executable. Fresh calls can incur charges and produce different results.
 
-## Branches and review notes
+## Optional history
 
-Review the current [native integration](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-query-beans/code-mode-prototypes) or its [method security branch](https://github.com/embabel/embabel-agent/tree/james/test/code-mode-method-security/code-mode-prototypes). See the [qualification report](qualification.md#native-action-api-verification) for current counts and commands. The other branches below preserve earlier experiments. The earlier [worker baseline][baseline] passed 139 prototype tests with 37 opt-in skips. The JavaScript isolate and live local median proof ran separately. The [remote service bridge](../services/examples/live/LiveCaller.kt)
+Nothing above depends on these older branches. See the [qualification report](qualification.md#native-action-api-verification)
+for this branch's counts and commands. The branches preserve earlier experiments. The earlier [worker baseline][baseline]
+passed 139 prototype tests with 37 opt-in skips. The JavaScript isolate and live local median proof ran separately.
+The [remote service bridge](../services/examples/live/LiveCaller.kt)
 is an opt-in demo for an embedding host. It requires a controller on stdin. A reported callback failure
 can follow a committed effect. Keep reconciliation in the application.
 
-| Branches | Review focus |
+| Older branches | Review focus |
 | --- | --- |
 | [Team review](https://github.com/embabel/embabel-agent/tree/james/docs/code-mode-team-guide/code-mode-prototypes) · [JVM arithmetic](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-jvm-evaluator/code-mode-prototypes/providers/integer) · [JS isolate](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-jvm-script/code-mode-prototypes/providers/javascript-isolate) | Review the [in-process boundaries and measurements](local-execution.md). Which optional starter should ship first? |
 | [Live caller example](../services/examples/live/LiveCaller.kt) | Follow the two annotated calls and the proxy advice. What counts as sufficient evidence to retry? |

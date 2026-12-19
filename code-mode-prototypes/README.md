@@ -1,10 +1,43 @@
 # Code mode and the standalone sandbox
 
+## Review this change
+
+Code mode lets an Action ask a model for a program and run it against the application's own
+services. See the [comparison matrix](docs/framework-comparison.md) beside typed Actions, tool loops and
+direct-return tools, and the [query and service demo](docs/query-and-services.md) for the main example.
+The [review guide](docs/review-guide.md) has the rest.
+
+| Question | Short answer |
+| --- | --- |
+| What does a developer gain | A new question can run without a new method. The program decides its next call from real replies inside the worker, and replies need not reach the authoring model. |
+| Who runs the Action | The agent executes a registered Action. In a planned workflow the planner can choose it. The planner does not select guest calls. |
+| Who opts into code mode | The developer, with `context.codeMode()` inside that Action. |
+| Who chooses the callable methods | The application, through a provider and `@CodeModeScope`, selectors or `withAllApproved()`. |
+| Who writes the program and who decides calls | A model writes it, or the developer supplies one that was human-written or generated earlier. Once running, the program picks which approved calls to make and the host checks each call against the application's grants and advice. |
+| Existing capabilities | Actions, tool loops, direct-return tools and supervisors stay as they are. A single query or a stable rule is often better served by them. |
+| Additions | A scope annotation, the `codeMode()` entry point, a provider SPI and outcome types in the Agent API. Workers, providers and the sandbox are prototypes. |
+| Standalone sandbox | Runs a supplied program with no agent, Spring or model. Providers are chosen separately. |
+
+The main example is one registered Action with a combined query and services program. Both live
+tool loops answered the same question for comparison, and the demo page has every trace. Breadth cases follow below with links.
+[Compare the branch with its merge base](https://github.com/embabel/embabel-agent/compare/7c224f2a1f7650170997154a0682a064a49942ac...james/feat/code-mode-query-beans)
+(`7c224f2a1f7650170997154a0682a064a49942ac` to `james/feat/code-mode-query-beans`).
+Recorded runs and traces are readable on GitHub. Running anything yourself is optional,
+and the [review guide](docs/review-guide.md) lists build order, opt-in hazards and a copyable prompt for a coding agent.
+
 **Start with the [query and service demo](docs/query-and-services.md).**
 A model wrote SQL and JavaScript inside a registered Action. The JavaScript
 ran on another machine, asked the application for aggregated sales and used
 the totals to choose its next Spring calls. We changed an order, closed an
-incident and tried an empty result. We also ran both native tool loops.
+incident and tried an empty result. The model wrote one draft live and the
+three later cases replayed it. Both native tool loops made fresh live decisions in all four cases.
+
+- **Observed change.** Pending order O2 dropped C17 to 750, so the same draft skipped the
+  incident check and made [5 calls instead of 6](docs/query-and-services.md#what-happened-when-the-data-changed).
+  See the [recorded calls](services/flows/follow-up/remote.txt).
+- **Limit.** The tool-loop adapter calls the catalog directly and skips the worker policy path,
+  so the comparison shows [no policy parity](docs/query-and-services.md#did-we-give-the-tools-a-fair-shot).
+  It is one question on synthetic fixtures, with no cost or speed result.
 
 Which customers qualify for a renewal discount? We already have services that can answer that.
 Now ask a slightly different question. Which renewing customers placed fewer orders than the median?
@@ -53,16 +86,20 @@ That leaves the [investigation Action](services/examples/environment/Investigati
 context.codeMode().createObject<Investigation>(request.text)
 ```
 
-The host resolves the current caller's services for each invocation. A declaration limits what
-the model can see. The host still has to authorize each call, decide what data can leave the
-application and check what comes back. `createObject` exposes reads only. For writes, the
-application grants specific operations and [assesses the result](docs/api-review.md#example-of-an-assessed-write).
+The host resolves the current caller's services for each invocation. A declaration selects what
+the model can see. It grants nothing. Method security and result checks apply only where the
+application supplies grants and advice. The application also decides what data can leave it, and
+a remote worker operator receives the replies the program requests. `createObject` runs reads and
+checks only the result's shape. To run writes, the application grants specific operations and uses
+`run` with an assessment, which [checks business evidence and reports the effect](docs/api-review.md#example-of-an-assessed-write).
 
 ## What if I already have the program?
 
 Skip the model. Supply source or retain a compatible program and run it with new input.
 The [standalone sandbox](sandbox/README.md) works without an agent process, Spring or a model.
-A saved program carries no permissions. The host checks it against the current contract on each run.
+A supplied program can be human-written or generated earlier. Running it skips a new model generation.
+It carries no permissions, so the host checks it against the current contract on each run.
+A stored program differs from a test that scripts the author to replay a draft.
 
 | I want to… | Start here |
 | --- | --- |
@@ -81,7 +118,8 @@ their own Maven build with deployment disabled. See the [release plan](docs/deli
 for what we would ship separately.
 
 Use Maven 3.9 and JDK 21. The optional [JavaScript isolate](providers/javascript-isolate/README.md)
-uses JDK 25. From the repository root, install the matching framework snapshot first.
+uses JDK 25. From the repository root, use a fresh shell without the optional `CODE_MODE_*` author and
+Docker settings, then install the matching framework snapshot.
 
 ```sh
 mvn -pl embabel-agent-api -am -DskipTests install
@@ -91,7 +129,9 @@ mvn clean test
 python3 tools/check-qualification.py local
 ```
 
-The default tests need no model credentials or remote machine. Some run JavaScript in a child JVM
+The checker runs no tests. It reads only the Surefire XML under `target/surefire-reports`, so run it right after a
+successful `mvn clean test`. With no `CODE_MODE_*` settings, the model and Docker tests skip and
+the `local` lane checks the rest. Some tests run JavaScript in a child JVM
 with your OS permissions. Use synthetic data and trusted fixtures. See the
 [security review](docs/hardening.md) before choosing a worker.
 
@@ -101,15 +141,17 @@ The examples also depend on the published 1.5.5 skills interfaces.
 
 ## Reproduce the JavaScript comparison
 
-Configure the [remote Docker worker](services/remote.md#reproduce-on-another-machine).
-To test the saved median program against seven datasets without making a model call, run
-this from `code-mode-prototypes/`.
+Both commands need `CODE_MODE_SANDBOX_SSH` and the
+[remote Docker worker](services/remote.md#reproduce-on-another-machine). Run them from `code-mode-prototypes/`.
+
+**Replay of the saved fixture, not a live run.** This runs the saved median program on seven
+datasets with no model call.
 
 ```sh
 CODE_MODE_RENEWAL_REPLAY=true mvn -Dtest=JavaScriptMedianReplayTest test
 ```
 
-To generate fresh programs, set `CODE_MODE_RENEWAL_AUTHOR` to the absolute path of a trusted
+**Live run.** Set `CODE_MODE_RENEWAL_AUTHOR` to the absolute path of a trusted
 executable. It receives one synthetic prompt on stdin in an empty directory and writes only
 JavaScript to stdout. Each of the three requests can incur a model charge.
 
