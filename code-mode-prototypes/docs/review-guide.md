@@ -1,6 +1,7 @@
 # Review guide
 
 Everything here can be read on GitHub with no account setup, model access or private files.
+The [team presentation (PDF)](code-mode-review.pdf) covers the framework comparison and product review.
 [Compare the branch with its merge base](https://github.com/embabel/embabel-agent/compare/7c224f2a1f7650170997154a0682a064a49942ac...james/feat/code-mode-query-beans)
 (`7c224f2a1f7650170997154a0682a064a49942ac` to `james/feat/code-mode-query-beans`).
 The delta has two parts. The experimental framework API under `embabel-agent-api`, and the

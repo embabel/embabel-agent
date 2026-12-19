@@ -5,7 +5,7 @@
 Code mode lets an Action ask a model for a program and run it against the application's own
 services. See the [comparison matrix](docs/framework-comparison.md) beside typed Actions, tool loops and
 direct-return tools, and the [query and service demo](docs/query-and-services.md) for the main example.
-The [review guide](docs/review-guide.md) has the rest.
+The [review guide](docs/review-guide.md) has the rest. The [team presentation (PDF)](docs/code-mode-review.pdf) covers the framework comparison and product review.
 
 | Question | Short answer |
 | --- | --- |
