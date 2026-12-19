@@ -69,6 +69,17 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
     ) {
         fun forceStatus(status: AgentProcessStatusCode) = setStatus(status)
         fun runIdentifyEarlyTermination(): EarlyTermination? = identifyEarlyTermination()
+
+        /** Invoked inside the status transition, to race another transition against it. */
+        var onStatusTransition: (() -> Unit)? = null
+
+        override fun compareAndSetStatus(
+            expected: AgentProcessStatusCode,
+            status: AgentProcessStatusCode,
+        ): Boolean {
+            onStatusTransition?.invoke()
+            return super.compareAndSetStatus(expected, status)
+        }
     }
 
     @Test
@@ -124,5 +135,42 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
 
         verify(repository, never()).update(process)
         assertEquals(1, listener.processEvents.filterIsInstance<AgentProcessTerminatedEvent>().size)
+    }
+
+    @Test
+    fun `immediate termination of paused process transitions publishes and persists`() {
+        val repository = mock(AgentProcessRepository::class.java)
+        val listener = EventSavingAgenticEventListener()
+        val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
+            override val agentProcessRepository = repository
+        }
+        val process = TestProcess(ProcessOptions(), services)
+        process.forceStatus(AgentProcessStatusCode.PAUSED)
+
+        process.terminateAgent("stop now")
+
+        assertEquals(AgentProcessStatusCode.TERMINATED, process.status)
+        verify(repository).update(process)
+        assertEquals(1, listener.processEvents.filterIsInstance<AgentProcessTerminatedEvent>().size)
+    }
+
+    @Test
+    fun `kill racing immediate termination wins and no terminated event is published`() {
+        val repository = mock(AgentProcessRepository::class.java)
+        val listener = EventSavingAgenticEventListener()
+        val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
+            override val agentProcessRepository = repository
+        }
+        val process = TestProcess(ProcessOptions(), services)
+        process.forceStatus(AgentProcessStatusCode.PAUSED)
+        // kill() lands after terminateAgent has read PAUSED but before it
+        // transitions the status: TERMINATED must not overwrite KILLED.
+        process.onStatusTransition = { process.kill() }
+
+        process.terminateAgent("stop now")
+
+        assertEquals(AgentProcessStatusCode.KILLED, process.status)
+        verify(repository, never()).update(process)
+        assertEquals(0, listener.processEvents.filterIsInstance<AgentProcessTerminatedEvent>().size)
     }
 }
