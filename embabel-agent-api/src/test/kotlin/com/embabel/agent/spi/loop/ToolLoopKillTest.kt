@@ -210,6 +210,42 @@ class ToolLoopKillTest {
     }
 
     @Nested
+    inner class InterruptibleByKill {
+
+        @AfterEach
+        fun clearInterrupt() {
+            Thread.interrupted()
+        }
+
+        @Test
+        fun `a failure without a kill is not reported as a kill`() {
+            val process = processRunning { error("not run") }
+
+            assertThrows<IllegalStateException> {
+                process.interruptibleByKill { throw IllegalStateException("Request timed out") }
+            }
+        }
+
+        @Test
+        fun `an interrupt from elsewhere is kept`() {
+            val process = processRunning { error("not run") }
+            Thread.currentThread().interrupt()
+
+            assertEquals("done", process.interruptibleByKill { "done" })
+            assertTrue(Thread.currentThread().isInterrupted)
+        }
+
+        @Test
+        fun `the interrupt from a kill does not outlive the call`() {
+            val process = processRunning { error("not run") }
+
+            // The kill lands after the call has finished its work but before it returns
+            assertEquals("done", process.interruptibleByKill { process.kill(); "done" })
+            assertFalse(Thread.currentThread().isInterrupted)
+        }
+    }
+
+    @Nested
     inner class NoKill {
 
         @Test
