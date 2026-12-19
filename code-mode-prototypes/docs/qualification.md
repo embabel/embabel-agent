@@ -10,7 +10,8 @@ and build its matching framework snapshot.
 ## Query and service comparison
 
 [Follow the registered Action and both tool loops](query-and-services.md).
-The default suite replays the saved program and model responses. Use
+[All five tests passed](../services/flows/follow-up/verification.txt) on the
+rebuilt API. The default suite replays the saved program and model responses. Use
 `python3 tools/check-qualification.py follow-up` after a clean run of both
 follow-up suites with all the demo options enabled. It requires all five tests,
 including live model calls and remote workers. The broader live lane doesn't

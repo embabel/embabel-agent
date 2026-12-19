@@ -1,0 +1,35 @@
+Surefire counts from clean prototype builds and a selected Agent API run.
+The original comparison traces are separate from this verification run.
+
+Agent API scope and integration | 20 passed | 0 skipped | 0 failures | 0 errors
+Local prototype | 228 passed | 53 skipped | 0 failures | 0 errors
+Combined demo | 5 passed | 0 skipped | 0 failures | 0 errors
+passed FollowUpActionTest.remoteReplay
+passed FollowUpActionTest.local
+passed FollowUpActionTest.remoteLive(Path)
+passed FollowUpLoopsTest.recorded
+passed FollowUpLoopsTest.live(Path)
+
+Separate clean run using the rebuilt API, including fresh model calls.
+Excerpt from Maven output, in test order.
+default ORIGINAL turns=4 batches=[1, 3, 2, 0] threads=1 live=true
+parallel ORIGINAL turns=4 batches=[1, 3, 2, 0] threads=6 live=true
+default ORDER_PENDING turns=4 batches=[1, 3, 1, 0] threads=1 live=true
+parallel ORDER_PENDING turns=4 batches=[1, 3, 1, 0] threads=4 live=true
+default ISSUE_CLOSED turns=4 batches=[1, 3, 2, 0] threads=1 live=true
+parallel ISSUE_CLOSED turns=4 batches=[1, 3, 2, 0] threads=6 live=true
+default EMPTY turns=2 batches=[1, 0] threads=1 live=true
+parallel EMPTY turns=2 batches=[1, 0] threads=1 live=true
+ORIGINAL worker=55bbcb3f39cd linux/x64 Node v26.15.0 linked=5ec645aa9ef3e140bf275cd0f320de232ec5bfefacf2fe39f6edef7ff85da83a callerThread=true
+ORDER_PENDING worker=053e22b46e47 linux/x64 Node v26.15.0 linked=5ec645aa9ef3e140bf275cd0f320de232ec5bfefacf2fe39f6edef7ff85da83a callerThread=true
+ISSUE_CLOSED worker=85d1bee89be2 linux/x64 Node v26.15.0 linked=5ec645aa9ef3e140bf275cd0f320de232ec5bfefacf2fe39f6edef7ff85da83a callerThread=true
+EMPTY worker=51440e12a225 linux/x64 Node v26.15.0 linked=5ec645aa9ef3e140bf275cd0f320de232ec5bfefacf2fe39f6edef7ff85da83a callerThread=true
+host=Mac OS X/aarch64 transport=docker-over-ssh
+action modelRequests=0 source=e1849dafbf62266f487aab84d2bccb840b6802cf4db05afccfb325c051a4a05a
+action modelRequests=0 source=e1849dafbf62266f487aab84d2bccb840b6802cf4db05afccfb325c051a4a05a
+ORIGINAL worker=21805c23fe90 linux/x64 Node v26.15.0 linked=33be84eb320b56fddc2240ecdc44a7d92a7c1174a9553ebdc61c0551372d5352 callerThread=true
+ORDER_PENDING worker=b8663a061115 linux/x64 Node v26.15.0 linked=33be84eb320b56fddc2240ecdc44a7d92a7c1174a9553ebdc61c0551372d5352 callerThread=true
+ISSUE_CLOSED worker=a38f4162e116 linux/x64 Node v26.15.0 linked=33be84eb320b56fddc2240ecdc44a7d92a7c1174a9553ebdc61c0551372d5352 callerThread=true
+EMPTY worker=e6ae6864a16f linux/x64 Node v26.15.0 linked=33be84eb320b56fddc2240ecdc44a7d92a7c1174a9553ebdc61c0551372d5352 callerThread=true
+host=Mac OS X/aarch64 transport=docker-over-ssh
+action modelRequests=1 source=0d85de0dba6534c96d42ef161ae9f1f5835b619f4c25632ecc91bec77071f32b

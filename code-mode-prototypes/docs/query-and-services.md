@@ -4,11 +4,15 @@ A customer spent 1,000 cents and has an open incident. Send them to support.
 Now mark a 250-cent order pending. The incident is still open. Should we even
 ask about it?
 
-**The same JavaScript skipped the incident check and looked up an offer.**
-The model wrote the program inside a registered Embabel Action. A worker on
-another machine ran it. Each service call went through a Spring proxy in the
-application. We gave the same question to Embabel's default and parallel tool
-loops. All three returned the same typed reports.
+**One registered Embabel Action asked a model for a program. Four remote
+workers ran that program against four states of the application.** The
+model implemented the caller's 900-cent threshold. At 750 the code skipped
+the incident check and looked up an offer. Embabel's default and parallel
+tool loops returned the same typed reports on these synthetic fixtures.
+
+This is an experiment on the Agent test platform. [Replay it locally](#run-the-demo)
+or compare the first report with the two live loops below. We measured turns
+and service calls on one business question. We didn't benchmark cost or speed.
 
 [Action and services](../services/examples/scenarios/FollowUp.kt) ·
 [Author prompt](../services/flows/follow-up/prompt.txt) ·
@@ -40,6 +44,30 @@ platform's model boundary. During the first Action, it sends the actual
 authoring prompt to the configured executable and returns a fresh draft.
 The author saw the task, types, relationships and method descriptions. It knew
 orders could have several lines and refunds. It saw no fixture rows or routes.
+
+## Who chooses which methods run?
+
+The host registers Spring receivers. [OperationContext.codeMode()](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt#L78-L83)
+asks the provider for an invocation in the current context. The
+[environment](../services/main/api/ProgrammingEnvironment.kt) applies the
+registered scope. In this test the catalog contains four explicitly supplied
+receivers. In the [watchlist example](../services/examples/live/ServiceCodeModeTest.kt#L82-L94)
+the application discovers annotated services from Spring. The [trace](../services/flows/service-catalog_remote-live.txt)
+shows four available operations and three used. Other [context views](api-review.md#start-with-a-registered-environment)
+can expose facts or metadata that the host has approved.
+
+The Action doesn't prescribe the call sequence. Method descriptions and return
+types tell the model that a query yields customer IDs and scores and that an
+incident check yields a Boolean. The task tells it what to do with those values.
+The actual rows and incident replies determine the calls. Both tool loops
+can also choose operations. They return intermediate data to the model for its
+next choice. The program makes those choices in the worker.
+
+The [blocking Spring AI control](../tools/comparison/ProxyComparison.java#L49-L57)
+preselected a particular method and supplied the call. It tested proxy advice.
+It tells us nothing about a model's ability to select or combine services in
+Spring AI. For that comparison we'd need a live Spring AI tool loop with the
+same operations.
 
 ## What did the model write?
 
@@ -91,9 +119,11 @@ We didn't measure a latency, price or accuracy advantage.
 
 We used the same Claude-2 executable on a fleet machine, business question,
 operation descriptions, call limits, fixture data and result checks. Each
-approach could write its own SQL. The [tool adapter](../services/examples/scenarios/FollowUpLoopsTest.kt)
-wraps the same catalog operations under short names. Each case has equivalent
-Spring proxies. Both loops share a fixture per case. The Action runs in its own
+approach could write its own SQL. The numerical limits match. The [tool adapter](../services/examples/scenarios/FollowUpLoopsTest.kt)
+wraps the same catalog operations under short names, counts calls with an
+atomic counter and invokes the catalog directly. It doesn't traverse the
+worker's [policy and receipt path](../services/main/api/ServiceEnvironment.kt).
+We haven't demonstrated policy parity. Each case has equivalent Spring proxies. Both loops share a fixture per case. The Action runs in its own
 application context. The [driver](../services/examples/scenarios/CombinedLoops.kt)
 uses Embabel's `ToolLoopFactory` and a text-to-tool-call adapter. Each turn is
 a fresh model invocation with the accumulated history. These are real framework
@@ -108,18 +138,27 @@ routes together. The fourth response assembled the report. The parallel loop
 could overlap independent calls. The generated program made synchronous
 round trips. All three made six proxy calls.
 
+The host ran on macOS ARM64. Docker over SSH started the Linux workers on
+a separate x86-64 fleet machine. Node ran with a read-only filesystem, no
+network and a watchdog. See the [launch flags](../services/examples/remote/RemoteProvider.kt#L59-L95).
+This test registers Spring CGLIB proxies with recording advice. It checks
+caller-thread execution. The [method security](method-security.md) and
+[transaction](../services/transactions.md) cases are separate tests.
+
 The [last loop prompt](../services/flows/follow-up/loop-final-prompt.txt)
 contains customer IDs, amounts, incident flags and routes. The JavaScript
 author didn't need those replies. The remote worker did receive them.
 The worker ran with container networking disabled and used the existing
 [attached stream](../services/remote.md) for host calls. A worker operator
 remains inside the data trust boundary. The database was a disposable synthetic
-projection. The worker cannot secure SQL executed by the host. A bound region
+projection with query-only mode, attachment disabled, statement and execution
+limits and a ten-row cap. The worker cannot secure SQL executed by the host. A bound region
 alone cannot enforce row access. [Review the query limits](query-beans.md#limits-of-the-result).
 
 **A failed attempt matters.** Our initial default-loop run on the pending order
 included [prose before the JSON](../services/flows/follow-up/rejected-response.txt).
-The text adapter rejected it. We kept the failure, tightened the common
+Our text adapter rejected it before dispatch. This was a format error at the
+adapter boundary. We kept the failure, tightened the common
 [output instructions](../tools/fleet-author.sh) and reran the comparison from
 scratch. The table covers the complete rerun. The [first draft](../services/flows/follow-up/first-draft.js)
 also passed [all four remote cases](../services/flows/follow-up/first-run.txt)
@@ -136,6 +175,17 @@ a new combination of application operations. We got an executable rule we could
 inspect and run against new data. An ordinary tool loop can answer the same
 question and adapt its next decision with a model. Which trade is useful depends
 on how often the rule changes and where those intermediate results may go.
+
+## Verification on a clean checkout
+
+The [Surefire summary](../services/flows/follow-up/verification.txt) lists all five
+demo tests, the Linux worker IDs, the macOS host platform and model turns.
+This run used a rebuilt Agent API and a [fresh draft](../services/flows/follow-up/verification-draft.js).
+Both loop implementations again took four, four, four and two responses.
+The separate default build passed 228 tests and skipped 53 opt-in tests.
+All 20 selected framework tests and [39 local comparison cases](../services/flows/comparison-results.txt)
+passed. The demo tests also run in the default build where applicable, so the
+counts overlap.
 
 ## Run the demo
 

@@ -31,6 +31,7 @@ internal const val QUESTION = "For customers in the west region with paid orders
     "including those below 900, use their current offer route. Only look up what you need. Return the customer ID, " +
     "score in cents and exact route for each qualifying customer in query order."
 
+private val hiddenExamples = listOf("C17", "C24", "C39", "C41", "C56", "team-violet", "review-27")
 internal val recordings = Path.of("services/flows/follow-up")
 internal val generated = Path.of("target/live-follow-up")
 
@@ -44,7 +45,14 @@ internal enum class SalesCase(val purchases: List<Storefront.Purchase>, val inci
 internal class FollowUpFixture(private val case: SalesCase, provider: SandboxProvider) : AutoCloseable {
     val spring = AnnotationConfigApplicationContext()
     data class Call(val name: String, val argument: String, val result: Any, val thread: Thread)
-    val calls = CopyOnWriteArrayList<Call>()
+    private val calls = CopyOnWriteArrayList<Call>()
+    private val started = CopyOnWriteArrayList<String>()
+    val operations get() = calls.map { it.name }
+
+    fun reset() {
+        calls.clear()
+        started.clear()
+    }
 
     private fun <T : Any> managed(name: String, service: T): T {
         val factory = ProxyFactory(service)
@@ -52,13 +60,15 @@ internal class FollowUpFixture(private val case: SalesCase, provider: SandboxPro
         factory.addAdvice(MethodInterceptor { call ->
             val method = call.method
             if (!method.isAnnotationPresent(CodeModeRead::class.java)) return@MethodInterceptor call.proceed()
+            val operation = "$name.${method.name}"
+            started += operation
             val args = call.arguments
             val argument = if (method.name == "sql") {
                 assertEquals(listOf("west", 600), args.drop(1))
                 "west/600"
             } else args.single() as String
             val result = checkNotNull(call.proceed())
-            calls += Call("$name.${method.name}", argument, result, Thread.currentThread())
+            calls += Call(operation, argument, result, Thread.currentThread())
             result
         })
         val proxy = service.javaClass.cast(factory.proxy)
@@ -81,6 +91,8 @@ internal class FollowUpFixture(private val case: SalesCase, provider: SandboxPro
 
     // Independent fixture oracle. Check unnecessary lookups as well as missing or invented report rows.
     fun verify(label: String, report: FollowUpReport, caller: Thread? = null) {
+        // A caught service failure must not erase an extra lookup from the evidence.
+        assertEquals(started.sorted(), operations.sorted())
         val c17 = when (case) {
             SalesCase.ORDER_PENDING -> FollowUp("C17", 750, "review-41")
             SalesCase.ISSUE_CLOSED -> FollowUp("C17", 1000, "review-41")
@@ -109,10 +121,13 @@ internal class FollowUpFixture(private val case: SalesCase, provider: SandboxPro
             if (row.score >= 900) assertEquals("incidentDesk.active", steps.first().name)
             assertEquals(row.route, steps.last().result)
         }
-        if (caller != null) assertTrue(calls.all { it.thread === caller })
+        if (caller != null) assertTrue(onThread(caller))
         println("$label $case calls=${calls.size} ${calls.joinToString { "${it.name}(${it.argument})=${it.result}" }}")
         println("$label $case report=$report")
     }
+
+    fun onThread(caller: Thread) = calls.isNotEmpty() && calls.all { it.thread === caller }
+    fun threadCount() = calls.map { it.thread }.distinct().size
 
     override fun close() = spring.close()
 }
@@ -130,7 +145,9 @@ class FollowUpActionTest {
     fun remoteLive(@TempDir directory: Path) = exercise(RemoteProvider(), directory)
 
     private fun exercise(remote: RemoteProvider?, directory: Path?) {
-        val live = directory?.let { LiveAuthor(Path.of(System.getenv("CODE_MODE_SCENARIO_AUTHOR")), it, generated) }
+        val live = directory?.let {
+            LiveAuthor(Path.of(System.getenv("CODE_MODE_SCENARIO_AUTHOR")), it, generated, withheld = hiddenExamples)
+        }
         var source = if (live == null) Files.readString(recordings.resolve("program.js")) else null
         for (case in SalesCase.entries) {
             val author = source?.let { ScriptedLlmOperations().returnObject(Draft(it)) } ?: checkNotNull(live)
@@ -148,16 +165,17 @@ class FollowUpActionTest {
                     else Files.readString(generated.resolve("prompt.txt"))
                 if (live == null) assertEquals(Files.readString(recordings.resolve("prompt.txt")).trim(), prompt.trim())
                 assertTrue(QUESTION in prompt && fixture.catalog.functions.all { it.operation in prompt })
-                assertFalse(listOf("C17", "C24", "C39", "team-violet", "review-27").any { it in prompt || it in draft })
+                assertFalse(hiddenExamples.any { it in prompt || it in draft })
                 if (remote != null) {
                     val session = remote.sessions.last()
                     assertTrue(session.source.contains(draft))
-                    assertEquals(fixture.calls.map { it.name }, session.operations)
-                    println("$case worker=${session.worker} ${session.runtime} linked=${session.sha256} callerThread=true")
+                    assertEquals(fixture.operations, session.operations)
+                    println("$case worker=${session.worker} ${session.runtime} linked=${session.sha256} callerThread=${fixture.onThread(Thread.currentThread())}")
                 }
             }
         }
         if (remote != null) {
+            println("host=${System.getProperty("os.name")}/${System.getProperty("os.arch")} transport=docker-over-ssh")
             assertEquals(SalesCase.entries.size, remote.sessions.size)
             assertEquals(remote.sessions.size, remote.sessions.map { it.worker }.distinct().size)
             assertEquals(1, remote.sessions.map { it.sha256 }.distinct().size)

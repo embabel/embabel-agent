@@ -46,7 +46,7 @@ class LiveCodeModeTest {
     @Test
     @EnabledIfEnvironmentVariable(named = "CODE_MODE_AUTHOR", matches = ".+")
     fun `an isolated Action executes the exact program authored at runtime`(@TempDir directory: Path) {
-        val author = LiveAuthor(Path.of(System.getenv("CODE_MODE_AUTHOR")), directory)
+        val author = LiveAuthor(Path.of(System.getenv("CODE_MODE_AUTHOR")), directory, withheld = listOf("Ghent", "Antwerp"))
         val source = runTrips(author, FlowLog("sandbox/action-live"))
         assertEquals(1, author.requests)
         assertEquals(author.source, source)

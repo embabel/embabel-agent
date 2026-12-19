@@ -166,6 +166,11 @@ before entering the body, committed an authorized discount and joined a caller
 rollback in the separate rollback case. Spring AI received a synthetic tool call
 with the proxy registered as the receiver. Code mode received a fixed draft.
 
+We chose the method and arguments for the Spring AI control. We used it to
+test whether the proxy still ran its advice. It cannot tell us how a model
+discovers an operation, how it uses the declared return type or which operation
+it chooses after a reply. [For that question we ran both Embabel tool loops](query-and-services.md#who-chooses-which-methods-run).
+
 The interesting question is what happens when the **program runs on another machine**.
 The [remote test](../services/spring.md) changed the callback thread on the host.
 [Restoring the principal](../services/flows/aop_remote-live.txt#L42-L45) left a
@@ -254,7 +259,8 @@ Run the comparison from the same module.
 python3 tools/comparison/check.py
 ```
 
-The [runner](../tools/comparison/check.py) compiles into a temporary directory.
+The [saved results](../services/flows/comparison-results.txt) include the 39
+local controls. The [runner](../tools/comparison/check.py) compiles into a temporary directory.
 It uses synthetic data and a local child JVM with the user's OS permissions.
 No model key, Docker host or deployed REST endpoint is needed. Expect 39 result
 lines covering nine renewal combinations, nine proxy checks, seven MVC responses,

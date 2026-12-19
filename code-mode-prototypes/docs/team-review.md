@@ -3,7 +3,9 @@
 [Start with the combined report](query-and-services.md). It shows the Action, the
 model's own code and each call through the Spring proxies. We gave the same job
 to the default and parallel tool loops. The model can write the SQL either way.
-The difference shows up after the database returns the totals.
+The difference shows up after the database returns the totals. The blocking
+Spring AI example separately checks [proxy advice](what-changes.md#what-happens-to-our-spring-advice).
+It preselects the method, so it can't answer [who chooses the next call](query-and-services.md#who-chooses-which-methods-run).
 
 We asked which renewing customers had fewer orders than the median. We gave the
 model the [service descriptions and result type](../services/flows/renewals/js/median/prompt.txt).

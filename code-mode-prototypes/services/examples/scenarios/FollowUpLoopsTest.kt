@@ -38,7 +38,7 @@ class FollowUpLoopsTest {
                 for (parallel in listOf(false, true)) {
                     val label = if (parallel) "parallel" else "default"
                     val name = "$label-${case.name.lowercase()}"
-                    fixture.calls.clear()
+                    fixture.reset()
                     val tools = catalog.functions.map { fn ->
                         require(!fn.isWrite)
                         val schema = if (fn.name == "sql") Query::class.java else Customer::class.java
@@ -71,7 +71,7 @@ class FollowUpLoopsTest {
                     if (tape != null) assertEquals(tape.size, turns.size)
                     else Files.write(generated.resolve("$name.jsonl"), turns)
                     val batches = turns.map { json.readTree(it).path("calls").size() }
-                    val threads = fixture.calls.map { it.thread }.distinct().size
+                    val threads = fixture.threadCount()
                     println("$label $case turns=${turns.size} batches=$batches threads=$threads live=${tape == null}")
                 }
             }

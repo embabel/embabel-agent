@@ -1,0 +1,39 @@
+RESULT CodeMode eligible scriptedDrafts=1 action=com.embabel.agent.codemode.prototype.services.languages.RenewalReview.review report=RenewalReport(customerIds=[C41, C73]) callbacks=7 advice=[customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible, orderService.completed, pricingService.eligible]
+RESULT DefaultToolLoop eligible scriptedRounds=4 batches=[1, 3, 3] report=RenewalReport(customerIds=[C41, C73]) callbacks=7 data=[ids=["C41","C25","C73"], orders-C41=4, orders-C25=1, orders-C73=6, price-C41=true, price-C25=false, price-C73=true]
+RESULT ParallelToolLoop eligible scriptedRounds=4 batches=[1, 3, 3] report=RenewalReport(customerIds=[C41, C73]) callbacks=7 data=[ids=["C41","C25","C73"], orders-C41=4, orders-C25=1, orders-C73=6, price-C41=true, price-C25=false, price-C73=true]
+RESULT CodeMode top scriptedDrafts=1 action=com.embabel.agent.codemode.prototype.services.languages.RenewalReview.review report=RenewalReport(customerIds=[C73]) callbacks=6 advice=[customerService.renewing, orderService.completed, pricingService.eligible, orderService.completed, orderService.completed, pricingService.eligible]
+RESULT DefaultToolLoop top scriptedRounds=4 batches=[1, 3, 1] report=RenewalReport(customerIds=[C73]) callbacks=5 data=[ids=["C41","C25","C73"], orders-C41=4, orders-C25=1, orders-C73=6, price-C73=true]
+RESULT ParallelToolLoop top scriptedRounds=4 batches=[1, 3, 1] report=RenewalReport(customerIds=[C73]) callbacks=5 data=[ids=["C41","C25","C73"], orders-C41=4, orders-C25=1, orders-C73=6, price-C73=true]
+RESULT CodeMode median scriptedDrafts=1 action=com.embabel.agent.codemode.prototype.services.languages.RenewalReview.review report=RenewalReport(customerIds=[C25]) callbacks=4 advice=[customerService.renewing, orderService.completed, orderService.completed, orderService.completed]
+RESULT DefaultToolLoop median scriptedRounds=3 batches=[1, 3] report=RenewalReport(customerIds=[C25]) callbacks=4 data=[ids=["C41","C25","C73"], orders-C41=4, orders-C25=1, orders-C73=6]
+RESULT ParallelToolLoop median scriptedRounds=3 batches=[1, 3] report=RenewalReport(customerIds=[C25]) callbacks=4 data=[ids=["C41","C25","C73"], orders-C41=4, orders-C25=1, orders-C73=6]
+RESULT Direct permitted result=1000 phases=[aspect-in, body, insert, commit, aspect-out] finalRows=1
+RESULT Direct denied result=AuthorizationDeniedException phases=[aspect-in, aspect-error] finalRows=0
+RESULT Direct rollback result=1000 phases=[aspect-in, body, insert, aspect-out, rollback] finalRows=0
+RESULT SpringAI permitted result=1000 phases=[aspect-in, body, insert, commit, aspect-out] finalRows=1
+RESULT SpringAI denied result=Access Denied phases=[aspect-in, aspect-error] finalRows=0
+RESULT SpringAI rollback result=1000 phases=[aspect-in, body, insert, aspect-out, rollback] finalRows=0
+RESULT CodeMode permitted result=1000 phases=[aspect-in, body, insert, commit, aspect-out] finalRows=1
+RESULT CodeMode denied result=AUTHORIZATION_DENIED phases=[aspect-in, aspect-error] finalRows=0
+RESULT CodeMode rollback result=1000 phases=[aspect-in, body, insert, aspect-out, rollback] finalRows=0
+RESULT Java worker={"available":12} http=200 body={"available":12}
+RESULT Java-extra worker={"available":12,"debug":"synthetic"} http=422 body=
+RESULT Kotlin worker={"customerId":"C41"} http=200 body={"customerId":"C41"}
+RESULT Kotlin-extra worker={"customerId":"C41","debug":"synthetic"} http=422 body=
+RESULT nested-extra worker={"renewals":[{"customerId":"C41","debug":"synthetic"}]} http=422 body=
+RESULT permitted-field worker={"customerId":"C41|synthetic-note"} http=200 body={"customerId":"C41|synthetic-note"}
+RESULT host-getter worker={"available":12} http=200 body={"available":12,"info":"host-only"}
+RESULT sql-refunds west/100 calls=1+1 sameArgs=true sameReport=true Report(rows=[Score(customer=C17, score=150), Score(customer=C39, score=100)])
+RESULT sql-leaders west/600 calls=1+1 sameArgs=true sameReport=true Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)])
+RESULT sql-totals west/600 calls=1+1 sameArgs=true sameReport=true Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000), Score(customer=C39, score=600)])
+RESULT sql-leaders west/601 calls=1+1 sameArgs=true sameReport=true Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)])
+RESULT sql-totals west/601 calls=1+1 sameArgs=true sameReport=true Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)])
+RESULT sql-leaders east/900 calls=1+1 sameArgs=true sameReport=true Report(rows=[Score(customer=C41, score=1500)])
+RESULT sql-totals east/900 calls=1+1 sameArgs=true sameReport=true Report(rows=[Score(customer=C41, score=1500)])
+RESULT sql-leaders west/1001 calls=1+1 sameArgs=true sameReport=true Report(rows=[])
+RESULT sql-totals west/1001 calls=1+1 sameArgs=true sameReport=true Report(rows=[])
+RESULT above-average west/600 calls=1+1+1 scriptedTurns=direct:1,ordinary:2 distinctSQL=true sameReport=true Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)])
+RESULT above-average west/900 calls=1+1+1 scriptedTurns=direct:1,ordinary:2 distinctSQL=true sameReport=true Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)])
+RESULT above-average west/1000 calls=1+1+1 scriptedTurns=direct:1,ordinary:2 distinctSQL=true sameReport=true Report(rows=[Score(customer=C17, score=1000), Score(customer=C24, score=1000)])
+RESULT above-average west/1001 calls=1+1+1 scriptedTurns=direct:1,ordinary:2 distinctSQL=true sameReport=true Report(rows=[])
+RESULT above-average east/900 calls=1+1+1 scriptedTurns=direct:1,ordinary:2 distinctSQL=true sameReport=true Report(rows=[])
