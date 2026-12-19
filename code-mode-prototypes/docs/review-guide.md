@@ -14,6 +14,7 @@ For the wider lens, read the [framework comparison](framework-comparison.md) fir
 1. Read the [query and service demo](query-and-services.md). The registered Action there is the main example.
    A model writes a program, a remote worker runs it and each service call goes through Spring proxies in the application.
 2. Read the framework change. It is small and lives in these files.
+   - [Service annotations](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeService.kt) and the [prototype Spring adapter](../services/main/spring/EnableCodeModeServices.kt)
    - [`CodeModeScope`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeScope.kt) and
      [`CodeModeScopes`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopes.kt)
    - [`CodeMode`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt),
@@ -24,6 +25,11 @@ For the wider lens, read the [framework comparison](framework-comparison.md) fir
 3. Read what the [developer still owns](what-changes.md#what-does-the-developer-still-own) and the
    [API review](api-review.md).
 4. Skim the [team review](team-review.md) decisions and the [open issues](native-review.md).
+5. [What happens the second time someone asks?](future-work.md) Tell us what the API
+   should expose for reuse, approvals and logging while the design is still open.
+
+See [Spring discovery and the stock experiment](api-review.md#let-spring-find-the-reads) for the short
+Action call, typed scope options and two live drafts that chose different methods after a description swap.
 
 ## Who does what
 
@@ -31,7 +37,7 @@ For the wider lens, read the [framework comparison](framework-comparison.md) fir
 | --- | --- |
 | Who runs the Action | The agent executes a registered Action. In a planned workflow the planner can choose it. The planner does not select guest calls. |
 | Who opts into code mode | The developer, by calling `context.codeMode()` inside that Action. Nothing changes for an Action that doesn't. |
-| Who chooses which methods a program may call | The application. It registers a provider and declares a scope with `@CodeModeScope`, explicit selectors or `withAllApproved()`. A declaration never grants a write. |
+| Who chooses which methods a program may call | The application. It can [enable all annotated reads](api-review.md#let-spring-find-the-reads), name service types in `@CodeModeScope` or pass injected beans to `withServices`. A declaration never grants a write. |
 | Who writes the program | A model writes it, or the developer supplies one that was human-written or generated earlier. Running it skips a new generation and still needs current checks. A test that scripts the author for replay is separate. The model sees descriptions and types, not the replies. |
 | Who decides each call | The running program picks which approved calls to make. The host applies the scope, then any method security, grants and advice the application supplies. This is not a blanket check of every call or release. |
 | Who accepts the result | `createObject` runs reads and checks only shape. A `run` with an assessment checks business evidence and reports the effect. |

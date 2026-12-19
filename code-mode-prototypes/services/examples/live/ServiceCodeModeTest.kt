@@ -3,6 +3,9 @@ package com.embabel.agent.codemode.prototype.services.live
 import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
+import com.embabel.agent.api.annotation.CodeModeParam
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeService
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Disposition
@@ -172,25 +175,25 @@ internal class ReviewAgent(
     }
 }
 
-@ScriptService(name = "renewals", description = "Upcoming contracts")
+@CodeModeService(name = "renewals", description = "Upcoming contracts")
 fun interface Renewals {
-    @ScriptRead(description = "Upcoming renewals, earliest first", maxCalls = 1)
+    @CodeModeRead(description = "Upcoming renewals, earliest first", maxCalls = 1)
     fun due(): List<Renewal>
 }
 
-@ScriptService(name = "usage", description = "Product consumption")
+@CodeModeService(name = "usage", description = "Product consumption")
 fun interface Usage {
-    @ScriptRead(description = "Signed percentage change in usage. A decline is negative.")
-    fun change(@ScriptParam("ref") ref: String): Int
+    @CodeModeRead(description = "Signed percentage change in usage. A decline is negative.")
+    fun change(@CodeModeParam(name = "ref") ref: String): Int
 }
 
-@ScriptService(name = "incidents", description = "Customer incident history")
+@CodeModeService(name = "incidents", description = "Customer incident history")
 interface Incidents {
-    @ScriptRead(description = "Number of unresolved incidents")
-    fun open(@ScriptParam("ref") ref: String): Int
+    @CodeModeRead(description = "Number of unresolved incidents")
+    fun open(@CodeModeParam(name = "ref") ref: String): Int
 
-    @ScriptRead(description = "Number of previously resolved incidents")
-    fun closed(@ScriptParam("ref") ref: String): Int
+    @CodeModeRead(description = "Number of previously resolved incidents")
+    fun closed(@CodeModeParam(name = "ref") ref: String): Int
 }
 
 @Configuration(proxyBeanMethods = false)

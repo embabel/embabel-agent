@@ -9,7 +9,7 @@ fun investigate(request: UserInput, context: OperationContext): Report =
     context.codeMode().withServices(reports).createObject<Report>(request.content)
 ```
 
-[The runnable Action](../services/examples/scenarios/RefundInvestigationTest.kt) calls the framework's `OperationContext.codeMode()` method. Spring injects the `SalesReports` proxy into the agent. The host registers a `ProgrammingEnvironment` bean whose catalog includes that same proxy. The Action selects it by identity. The [declarative alternative](api-review.md) is to annotate the Action with `@CodeModeScope("salesReports.sql")` and omit `withServices(reports)`.
+[The runnable Action](../services/examples/scenarios/RefundInvestigationTest.kt) calls the framework's `OperationContext.codeMode()` method. Spring injects the `SalesReports` proxy into the agent. The host registers a `ProgrammingEnvironment` bean whose catalog includes that same proxy. The Action selects it by identity. The [declarative alternative](api-review.md) is to annotate the Action with `@CodeModeScope(SalesReports::class)` and omit `withServices(reports)`.
 
 In the live case, the model writes JavaScript during the Action. A fresh Linux container runs it on a different machine. The worker sends one call over the existing bridge. The Spring bean runs the query on the host and returns typed rows. Neither JDBC nor database credentials enter the worker.
 

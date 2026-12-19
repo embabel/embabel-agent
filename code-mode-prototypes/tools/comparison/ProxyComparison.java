@@ -64,7 +64,7 @@ public class ProxyComparison {
                 context.expectResponse(new Draft("function main(input){ return securedPricing.applyDiscount('C41'); }"));
                 var outcome = ServicePrograms.using(context, new SpringServiceSandbox(new RhinoProvider(), manager))
                         .withServices(service)
-                        .allowWrite("securedPricing.applyDiscount", a -> a.path("customerId").asString().equals("C41"))
+                        .allowWrite(SecuredPricing.class, a -> a.path("customerId").asString().equals("C41"))
                         .run("Apply the discount to C41", Integer.class,
                                 (cents, calls) -> new Assessment.Supported<>(cents));
                 return outcome.getStatus() == Status.ACCEPTED ? outcome.getValue().toString() : outcome.getStatus().name();

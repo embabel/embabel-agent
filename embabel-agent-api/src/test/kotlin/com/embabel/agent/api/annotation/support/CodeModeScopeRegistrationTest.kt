@@ -28,13 +28,26 @@ import org.springframework.aop.framework.ProxyFactory
 
 class CodeModeScopeRegistrationTest {
 
+    interface CatalogFind
+    interface CatalogSearch
+    interface CatalogRead
+
+    /** Two views with the same simple name. Only the exact type may match. */
+    object Primary {
+        interface Catalog
+    }
+
+    object Shadow {
+        interface Catalog
+    }
+
     data class Draft(val text: String)
     data class Report(val text: String)
 
     @Agent(description = "Invalid method scope", scan = false)
-    @CodeModeScope("catalog.find", agents = ["support"])
+    @CodeModeScope(CatalogFind::class, agents = ["support"])
     class WiderMethod {
-        @Action @CodeModeScope("catalog.find", agents = ["billing"])
+        @Action @CodeModeScope(CatalogFind::class, agents = ["billing"])
         @AchievesGoal(description = "Return a review")
         fun prepare(input: UserInput) = Draft(input.content)
     }
@@ -45,6 +58,39 @@ class CodeModeScopeRegistrationTest {
             AgentMetadataReader().createAgentMetadata(WiderMethod())
         }
         assertTrue(error.message.orEmpty().contains("exceeds"), error.message)
+    }
+
+    @Agent(description = "Same simple name, different view", scan = false)
+    @CodeModeScope(Primary.Catalog::class)
+    class ShadowMethod {
+        @Action @CodeModeScope(Shadow.Catalog::class)
+        @AchievesGoal(description = "Return a review")
+        fun prepare(input: UserInput) = Draft(input.content)
+    }
+
+    @CodeModeScope(Primary.Catalog::class)
+    interface PrimaryBound
+
+    @Agent(description = "Inherited bound with a same simple name view", scan = false)
+    @CodeModeScope(Shadow.Catalog::class)
+    class ShadowInherited : PrimaryBound {
+        @Action
+        @AchievesGoal(description = "Return a review")
+        fun prepare(input: UserInput) = Draft(input.content)
+    }
+
+    @Test
+    fun `a view with the same simple name cannot substitute for the declared type`() {
+        for (bean in listOf(ShadowMethod(), ShadowInherited())) {
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                AgentMetadataReader().createAgentMetadata(bean)
+            }
+            assertTrue(error.message.orEmpty().contains("exceeds"), error.message)
+        }
+        assertNotEquals(
+            CodeModeSelection(setOf(Primary.Catalog::class.java)),
+            CodeModeSelection(setOf(Shadow.Catalog::class.java)),
+        )
     }
 
     @Test
@@ -58,12 +104,12 @@ class CodeModeScopeRegistrationTest {
 
     open class Reviewer {
         @Action
-        @CodeModeScope("catalog.search", agents = ["support"])
+        @CodeModeScope(CatalogSearch::class, agents = ["support"])
         fun prepare(input: UserInput) = Draft(input.content)
     }
 
     @Agent(name = "case-review", description = "Review a case", scan = false)
-    @CodeModeScope("catalog.search", "catalog.read", actions = ["route"], agents = ["support", "billing"])
+    @CodeModeScope(CatalogSearch::class, CatalogRead::class, actions = ["route"], agents = ["support", "billing"])
     open class CaseReview : Reviewer() {
         @Action
         @AchievesGoal(description = "Complete the review")
@@ -82,12 +128,12 @@ class CodeModeScopeRegistrationTest {
         val reader = reader { _, method -> "registered-$method" }
         val agent = requireNotNull(reader.createAgentMetadata(proxy))
         val prepare = requireNotNull(agent.actions.single { it.name == "registered-prepare" }.codeModeScope)
-        assertEquals(setOf("catalog.search"), prepare.operations)
+        assertEquals(setOf(CatalogSearch::class.java), prepare.serviceTypes)
         assertEquals(setOf("support"), prepare.agents)
         assertTrue(prepare.actions.isEmpty())
 
         val finish = requireNotNull(agent.actions.single { it.name == "registered-finish" }.codeModeScope)
-        assertEquals(setOf("catalog.search", "catalog.read"), finish.operations)
+        assertEquals(setOf(CatalogSearch::class.java, CatalogRead::class.java), finish.serviceTypes)
         assertEquals(setOf("support", "billing"), finish.agents)
         assertEquals(setOf("route"), finish.actions)
     }
@@ -100,13 +146,13 @@ class CodeModeScopeRegistrationTest {
     }
 
     @Agent(description = "Review via a state", scan = false)
-    @CodeModeScope("catalog.search", "catalog.read")
+    @CodeModeScope(CatalogSearch::class, CatalogRead::class)
     class StateReview {
         @Action
         fun start(input: UserInput) = Pending(input.content)
 
         @State
-        @CodeModeScope("catalog.read")
+        @CodeModeScope(CatalogRead::class)
         data class Pending(val text: String) {
             @Action
             @AchievesGoal(description = "Review the pending case")
@@ -117,15 +163,15 @@ class CodeModeScopeRegistrationTest {
     @Test
     fun `state Actions narrow the parent agent scope`() {
         val agent = requireNotNull(AgentMetadataReader().createAgentMetadata(StateReview()))
-        val actions = agent.actions.associate { it.shortName() to it.codeModeScope?.operations }
-        assertEquals(setOf("catalog.search", "catalog.read"), actions["start"])
-        assertEquals(setOf("catalog.read"), actions["complete"])
+        val actions = agent.actions.associate { it.shortName() to it.codeModeScope?.serviceTypes }
+        assertEquals(setOf(CatalogSearch::class.java, CatalogRead::class.java), actions["start"])
+        assertEquals(setOf(CatalogRead::class.java), actions["complete"])
     }
 
     @Agent(description = "Review a narrow request then return to the agent scope", scan = false)
-    @CodeModeScope("catalog.search", "catalog.read")
+    @CodeModeScope(CatalogSearch::class, CatalogRead::class)
     class ScopedEntry {
-        @Action @CodeModeScope("catalog.search")
+        @Action @CodeModeScope(CatalogSearch::class)
         fun start(input: UserInput) = SharedReview(input.content)
     }
 
@@ -134,8 +180,8 @@ class CodeModeScopeRegistrationTest {
         val agent = requireNotNull(AgentMetadataReader().createAgentMetadata(ScopedEntry()))
         val start = agent.actions.single { it.shortName() == "start" }
         val finish = agent.actions.single { it.shortName() == "finish" }
-        assertEquals(setOf("catalog.search"), start.codeModeScope?.operations)
-        assertEquals(setOf("catalog.search", "catalog.read"), finish.codeModeScope?.operations)
+        assertEquals(setOf(CatalogSearch::class.java), start.codeModeScope?.serviceTypes)
+        assertEquals(setOf(CatalogSearch::class.java, CatalogRead::class.java), finish.codeModeScope?.serviceTypes)
         val method = ScopedEntry::class.java.getDeclaredMethod("start", UserInput::class.java)
         val scopes = CodeModeScopes(ScopedEntry::class.java, listOf(method))
         val duplicate = assertThrows(IllegalStateException::class.java) { scopes.bind(method, start) }
@@ -152,19 +198,19 @@ class CodeModeScopeRegistrationTest {
     }
 
     @State
-    @CodeModeScope("catalog.read", agents = ["support"])
+    @CodeModeScope(CatalogRead::class, agents = ["support"])
     data class Initial(val text: String) {
         @Action fun submit() = SharedReview(text)
     }
 
     @State
-    @CodeModeScope("catalog.read", agents = ["support"])
+    @CodeModeScope(CatalogRead::class, agents = ["support"])
     data class Escalated(val text: String) {
         @Action fun forward() = SharedReview(text)
     }
 
     @Agent(description = "Review via either route", scan = false)
-    @CodeModeScope("catalog.search", "catalog.read", agents = ["support", "billing"])
+    @CodeModeScope(CatalogSearch::class, CatalogRead::class, agents = ["support", "billing"])
     class TwoRoutes {
         @Action fun direct(input: UserInput) = Initial(input.content)
         @Action fun escalate(input: UserInput) = Escalated(input.content)
@@ -175,13 +221,13 @@ class CodeModeScopeRegistrationTest {
         val agent = requireNotNull(AgentMetadataReader().createAgentMetadata(TwoRoutes()))
         for (name in listOf("finish", "revise")) {
             val scope = requireNotNull(agent.actions.single { it.shortName() == name }.codeModeScope)
-            assertEquals(setOf("catalog.read"), scope.operations)
+            assertEquals(setOf(CatalogRead::class.java), scope.serviceTypes)
             assertEquals(setOf("support"), scope.agents)
         }
     }
 
     @State
-    @CodeModeScope("catalog.read", agents = ["billing"])
+    @CodeModeScope(CatalogRead::class, agents = ["billing"])
     data class Billing(val text: String) {
         @Action fun submit() = SharedReview(text)
     }
@@ -209,7 +255,7 @@ class CodeModeScopeRegistrationTest {
     }
 
     @Agent(description = "Review with an invalid state", scan = false)
-    @CodeModeScope("catalog.search")
+    @CodeModeScope(CatalogSearch::class)
     class WiderState {
         @Action
         fun start(input: UserInput) = Pending(input.content)
@@ -217,7 +263,7 @@ class CodeModeScopeRegistrationTest {
         @State
         data class Pending(val text: String) {
             @Action
-            @CodeModeScope("catalog.read")
+            @CodeModeScope(CatalogRead::class)
             @AchievesGoal(description = "Review the pending case")
             fun complete() = Report(text)
         }
@@ -225,10 +271,18 @@ class CodeModeScopeRegistrationTest {
 
     @Agent(description = "Misplaced scope", scan = false)
     class Misplaced {
-        @CodeModeScope("catalog.read")
+        @CodeModeScope(CatalogRead::class)
         fun helper() = Unit
 
         @Action
+        @AchievesGoal(description = "Review the case")
+        fun finish(input: UserInput) = Report(input.content)
+    }
+
+    @Agent(description = "Empty scope", scan = false)
+    class EmptyScope {
+        @Action
+        @CodeModeScope
         @AchievesGoal(description = "Review the case")
         fun finish(input: UserInput) = Report(input.content)
     }
@@ -240,18 +294,29 @@ class CodeModeScopeRegistrationTest {
         assertTrue(wider.message.orEmpty().contains("exceeds"), wider.message)
         val misplaced = assertThrows(IllegalArgumentException::class.java) { reader.createAgentMetadata(Misplaced()) }
         assertTrue(misplaced.message.orEmpty().contains("requires a registered @Action"), misplaced.message)
+        assertThrows(IllegalArgumentException::class.java) { reader.createAgentMetadata(EmptyScope()) }
     }
 
     @Test
     fun `selection takes immutable snapshots of every set`() {
-        val source = mutableSetOf("one")
-        val scope = CodeModeSelection(source, source, source)
-        source.add("two")
-        for (names in listOf(scope.operations, scope.actions, scope.agents)) {
-            assertEquals(setOf("one"), names)
-            assertThrows(UnsupportedOperationException::class.java) { (names as MutableSet<String>).add("two") }
+        val types = mutableSetOf<Class<*>>(CatalogRead::class.java)
+        val names = mutableSetOf("one")
+        val scope = CodeModeSelection(types, names, names)
+        types.add(CatalogFind::class.java)
+        names.add("two")
+        assertEquals(setOf(CatalogRead::class.java), scope.serviceTypes)
+        assertThrows(UnsupportedOperationException::class.java) {
+            (scope.serviceTypes as MutableSet<Class<*>>).add(CatalogFind::class.java)
         }
-        assertThrows(IllegalArgumentException::class.java) { CodeModeSelection(setOf(" ")) }
+        for (copy in listOf(scope.actions, scope.agents)) {
+            assertEquals(setOf("one"), copy)
+            assertThrows(UnsupportedOperationException::class.java) { (copy as MutableSet<String>).add("two") }
+        }
+        assertEquals(setOf("one"), CodeModeSelection(emptySet(), agents = setOf("one")).agents)
+        assertThrows(IllegalArgumentException::class.java) { CodeModeSelection(emptySet(), setOf(" ")) }
         assertThrows(IllegalArgumentException::class.java) { CodeModeSelection(emptySet()) }
+        for (invalid in listOf(Int::class.javaPrimitiveType!!, Array<String>::class.java, CodeModeScope::class.java)) {
+            assertThrows(IllegalArgumentException::class.java) { CodeModeSelection(setOf(invalid)) }
+        }
     }
 }

@@ -80,8 +80,10 @@ The [original experiment](renewal-results.md) recorded one author request per
 JavaScript program and executed it remotely. It predates native registration.
 We then [replayed the three exact drafts](../tools/comparison/RenewalComparisonProbe.java)
 through one registration of the current Kotlin Action, one set of Spring proxies
-and three fresh agent processes. Only the task varied in the prompts. Each local
-Rhino run returned the expected Kotlin type, IDs and sequence of advised methods.
+and three fresh agent processes. Only the task varied between the three prompts.
+The probe checks each against its original recording plus one new [JavaScript naming
+instruction](api-review.md#does-the-model-use-the-descriptions). Each local Rhino run
+returned the expected Kotlin type, IDs and sequence of advised methods.
 The replay used a scripted author. These are separate checks of generation,
 remote execution and the current API.
 

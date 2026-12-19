@@ -75,7 +75,7 @@ internal class ApplyDiscountAgent(
     fun apply(request: UserInput, context: OperationContext): DiscountAttempt {
         val outcome = ServicePrograms.using(context, sandbox)
             .withServices(customers, orders, pricing)
-            .allowWrite(APPLY, approval::allows)
+            .allowWrite(PricingService::applyDiscount, approval::allows)
             .run(request.content, AppliedDiscounts::class.java, approval::confirm)
         return DiscountAttempt(outcome)
     }
@@ -231,7 +231,7 @@ class RenewalWriteTest {
 
         fun environment(ids: List<String>): ServiceEnvironment<Unit, AppliedDiscounts> {
             val approval = Approval(store, ids)
-            val catalog = ServiceCatalog.of(customers, orders, pricing).allowWrite(APPLY, approval::allows)
+            val catalog = ServiceCatalog.of(customers, orders, pricing).allowWrite(PricingService::applyDiscount, approval::allows)
             return ServiceEnvironment(catalog, Unit::class.java, AppliedDiscounts::class.java)
                 .withAssessment { _, report, calls -> approval.confirm(report, calls) }
         }

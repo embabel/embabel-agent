@@ -17,29 +17,37 @@ package com.embabel.agent.api.codemode
 
 import org.jetbrains.annotations.ApiStatus
 
-/** Immutable names selected at Action registration. The host resolves live bindings for each invocation. */
+/**
+ * Immutable service view types and metadata names selected at Action registration.
+ * Types match exactly. The host resolves live bindings for each invocation.
+ */
 @ApiStatus.Experimental
 class CodeModeSelection @JvmOverloads constructor(
-    operations: Set<String>,
+    serviceTypes: Set<Class<*>>,
     actions: Set<String> = emptySet(),
     agents: Set<String> = emptySet(),
 ) {
-    val operations: Set<String> = java.util.Set.copyOf(operations)
+    val serviceTypes: Set<Class<*>> = java.util.Set.copyOf(serviceTypes)
     val actions: Set<String> = java.util.Set.copyOf(actions)
     val agents: Set<String> = java.util.Set.copyOf(agents)
 
     init {
-        val names = this.operations + this.actions + this.agents
-        require(names.isNotEmpty() && names.none { it.isBlank() }) {
-            "Declare at least one code mode operation or metadata name. Names cannot be blank"
+        require(this.serviceTypes.size + this.actions.size + this.agents.size > 0) {
+            "Declare at least one code mode service view or metadata name"
+        }
+        require((this.actions + this.agents).none { it.isBlank() }) { "Code mode names cannot be blank" }
+        require(this.serviceTypes.none { it.isPrimitive || it.isArray || it.isAnnotation }) {
+            "Code mode service views must be classes or interfaces: ${this.serviceTypes}"
         }
     }
 
     override fun equals(other: Any?): Boolean =
-        other is CodeModeSelection && operations == other.operations && actions == other.actions && agents == other.agents
+        other is CodeModeSelection && serviceTypes == other.serviceTypes && actions == other.actions &&
+            agents == other.agents
 
-    override fun hashCode(): Int = java.util.Objects.hash(operations, actions, agents)
+    override fun hashCode(): Int = java.util.Objects.hash(serviceTypes, actions, agents)
 
     internal fun includes(other: CodeModeSelection): Boolean =
-        operations.containsAll(other.operations) && actions.containsAll(other.actions) && agents.containsAll(other.agents)
+        serviceTypes.containsAll(other.serviceTypes) && actions.containsAll(other.actions) &&
+            agents.containsAll(other.agents)
 }

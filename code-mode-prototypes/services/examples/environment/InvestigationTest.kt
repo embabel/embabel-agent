@@ -38,7 +38,7 @@ private const val ESCALATE = "com.embabel.agent.codemode.prototype.services.envi
 
 @Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
 @CodeModeScope(
-    "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
+    Blackboard::class, Services::class, Tools::class, Knowledge::class, Ai::class,
     actions = [ESCALATE], agents = ["support"],
 )
 class Investigator {
@@ -48,7 +48,7 @@ class Investigator {
         context.codeMode().createObject<Investigation>(request.text)
 
     @Action
-    @CodeModeScope("blackboard.caseFile", "services.accountTier", "tools.incident", actions = [ESCALATE], agents = ["support"])
+    @CodeModeScope(Blackboard::class, Services::class, Tools::class, actions = [ESCALATE], agents = ["support"])
     @AchievesGoal(description = "Return a triage summary")
     fun triage(request: UserRequest, context: OperationContext): Triage =
         context.codeMode().createObject<Triage>(request.text)
@@ -125,6 +125,7 @@ class InvestigationTest {
                 "tools.incident", "knowledge.search", "ai.classify")
             val prompt = model.prompts.single()
             assertTrue(calls.all { it in prompt })
+            assertTrue("Do not declare local variables named actions, agents" in prompt)
             assertFalse(listOf("privateNote", "unshared-91", "C41", "relay", "applyDiscount", "WRITE ").any(prompt::contains))
             assertTrue("degraded" in model.classifications.single())
             assertEquals("gold", report.tier)

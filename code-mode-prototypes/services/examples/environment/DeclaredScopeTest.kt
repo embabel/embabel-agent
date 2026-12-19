@@ -3,7 +3,9 @@ package com.embabel.agent.codemode.prototype.services.environment
 import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
+import com.embabel.agent.api.annotation.CodeModeRead
 import com.embabel.agent.api.annotation.CodeModeScope
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.api.common.PlatformServices
@@ -20,17 +22,29 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class DeclaredScopeTest {
-    class Stock {
+    interface Stock {
+        @CodeModeRead fun count(): Int
+    }
+
+    interface Prices {
+        @CodeModeRead fun cost(): Int
+    }
+
+    interface Reservations {
+        @CodeModeWrite fun reserve(): Int
+    }
+
+    class WarehouseStock : Stock, Prices, Reservations {
         var remaining = 7
-        @CodeModeRead fun count() = remaining
-        @CodeModeRead fun cost() = 100
-        @CodeModeWrite fun reserve() = --remaining
+        override fun count() = remaining
+        override fun cost() = 100
+        override fun reserve() = --remaining
     }
 
     @Agent(name = "warehouse", description = "Inspect and reserve stock")
-    @CodeModeScope("stock.count", "stock.reserve", actions = ["open"], agents = ["support"])
+    @CodeModeScope(Stock::class, Reservations::class, actions = ["open"], agents = ["support"])
     class Warehouse {
-        @Action @CodeModeScope("stock.count")
+        @Action @CodeModeScope(Stock::class)
         fun inspect(request: UserRequest) = CaseFile(request.text, "tea")
 
         @Action @AchievesGoal(description = "Issue a reservation")
@@ -39,20 +53,20 @@ class DeclaredScopeTest {
 
     @Agent(description = "Inspect stock and prepare a quote")
     class Quotes {
-        @Action @CodeModeScope("stock.count")
+        @Action @CodeModeScope(Stock::class)
         fun inspect(request: UserRequest) = CaseFile(request.text, "tea")
 
         @Action @AchievesGoal(description = "Issue a quote")
         fun quote(item: CaseFile) = Ticket(item.customerId)
     }
 
-    private val stock = Stock()
+    private val stock = WarehouseStock()
     private var checks = 0
     private var granted = true
     private val environment = ProgrammingEnvironment(ServiceSandbox(RhinoProvider())) { context ->
         val catalog = ServiceCatalog.of(stock, ActionCatalog(context, setOf("open", "close")),
             AgentCatalog(context, setOf("support", "billing")))
-        if (granted) catalog.allowWrite("stock.reserve") {
+        if (granted) catalog.allowWrite(Reservations::reserve) {
             checks++
             true
         } else catalog
@@ -73,18 +87,18 @@ class DeclaredScopeTest {
 
     @Test fun `agent default retains the current grant but never supplies one itself`() {
         val caller = context(Warehouse(), "reserve")
-        caller.expectResponse(Draft("function main(input) { return stock.reserve(); }"))
+        caller.expectResponse(Draft("function main(input) { return reservations.reserve(); }"))
         val result = caller.codeMode().run<Int>("Reserve one") { value, calls ->
-            assertEquals("stock.reserve", calls.single().operation)
+            assertEquals("reservations.reserve", calls.single().operation)
             Assessment.Supported(value)
         }
         assertEquals(Status.ACCEPTED, result.status)
         assertEquals(6, stock.remaining)
         assertEquals(2, checks)
-        assertFalse("stock.cost" in caller.llmInvocations.single().prompt)
+        assertFalse("prices.cost" in caller.llmInvocations.single().prompt)
         granted = false
         val denied = assertThrows(IllegalArgumentException::class.java) { caller.codeMode() }
-        assertTrue(denied.message.orEmpty().contains("stock.reserve"))
+        assertTrue(denied.message.orEmpty().contains("Reservations"))
         assertEquals(6, stock.remaining)
         assertEquals(2, checks)
         assertEquals(1, caller.llmInvocations.size)
@@ -96,19 +110,19 @@ class DeclaredScopeTest {
         root.withActions("open").withAgents("support")
         assertThrows(IllegalArgumentException::class.java) { root.withAgents("billing") }
         assertThrows(IllegalArgumentException::class.java) { root.withActions("close") }
-        assertThrows(IllegalArgumentException::class.java) { root.withOperations("stock.cost") }
+        assertThrows(IllegalArgumentException::class.java) { root.withOperations(Prices::cost) }
         assertTrue(caller.llmInvocations.isEmpty())
     }
 
     @Test fun `an Action ceiling applies to all approved and to whole receivers even on assessed runs`() {
         val caller = context(Warehouse(), "inspect")
         val root = caller.codeMode()
-        assertThrows(IllegalArgumentException::class.java) { root.withOperations("stock.reserve") }
+        assertThrows(IllegalArgumentException::class.java) { root.withOperations(Reservations::reserve) }
         assertThrows(IllegalArgumentException::class.java) { root.withActions("open") }
         for (request in listOf(root.withAllApproved(), root.withServices(stock))) {
             caller.expectResponse(Draft("""
                 function main(input) {
-                  if (typeof stock.reserve !== 'undefined' || typeof stock.cost !== 'undefined'
+                  if (typeof reservations !== 'undefined' || typeof prices !== 'undefined'
                       || typeof actions !== 'undefined' || typeof agents !== 'undefined') throw new Error("Scope");
                   return stock.count();
                 }
@@ -118,7 +132,7 @@ class DeclaredScopeTest {
             assertEquals(7, result.value)
             val prompt = caller.llmInvocations.last().prompt
             assertTrue("stock.count" in prompt)
-            assertFalse(listOf("stock.reserve", "stock.cost", "actions.list", "agents.list").any(prompt::contains))
+            assertFalse(listOf("reservations.reserve", "prices.cost", "actions.list", "agents.list").any(prompt::contains))
         }
         assertEquals(0, checks)
     }
@@ -156,19 +170,19 @@ class DeclaredScopeTest {
 
     @Agent(description = "Invalid unknown operation")
     class Unknown {
-        @Action @CodeModeScope("stock.missing") @AchievesGoal(description = "Issue a ticket")
+        @Action @CodeModeScope(Knowledge::class) @AchievesGoal(description = "Issue a ticket")
         fun issue(request: UserRequest) = Ticket(request.text)
     }
 
-    @Agent(description = "Invalid read extension") @CodeModeScope("stock.count")
+    @Agent(description = "Invalid read extension") @CodeModeScope(Stock::class)
     class Wider {
-        @Action @CodeModeScope("stock.cost") @AchievesGoal(description = "Issue a ticket")
+        @Action @CodeModeScope(Prices::class) @AchievesGoal(description = "Issue a ticket")
         fun issue(request: UserRequest) = Ticket(request.text)
     }
 
-    @Agent(description = "Invalid metadata extension") @CodeModeScope("stock.count", agents = ["support"])
+    @Agent(description = "Invalid metadata extension") @CodeModeScope(Stock::class, agents = ["support"])
     class WiderMetadata {
-        @Action @CodeModeScope("stock.count", agents = ["billing"]) @AchievesGoal(description = "Issue a ticket")
+        @Action @CodeModeScope(Stock::class, agents = ["billing"]) @AchievesGoal(description = "Issue a ticket")
         fun issue(request: UserRequest) = Ticket(request.text)
     }
 
@@ -179,7 +193,7 @@ class DeclaredScopeTest {
         }
         val caller = context(Unknown(), "issue")
         val unknown = assertThrows(IllegalArgumentException::class.java) { caller.codeMode() }
-        assertTrue(unknown.message.orEmpty().contains("stock.missing"), unknown.message)
+        assertTrue(unknown.message.orEmpty().contains("Knowledge"), unknown.message)
         assertTrue(caller.llmInvocations.isEmpty())
     }
 }

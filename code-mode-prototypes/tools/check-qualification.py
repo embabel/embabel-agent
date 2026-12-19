@@ -15,6 +15,7 @@ CORE = {
     'ReadOnlyHostTest': 3, 'SpringControlSnapshotTest': 1, 'RemoteFramesTest': 8,
     'MethodSecurityIntegrationTest': 3, 'ServiceEvidenceTest': 4,
     'ProgrammingEnvironmentPolicyTest': 17, 'DeclaredScopeTest': 6, 'LanguageAdmissionTest': 4,
+    'ServiceScanTest': 6, 'TypedViewTest': 4,
 }
 # Triage runs once with invocation selectors and once with an Action declaration in each lane.
 PAIRED = {
@@ -33,7 +34,7 @@ def main():
     cli.add_argument('--reports', type=Path, default=Path(__file__).resolve().parents[1] / 'target' / 'surefire-reports')
     args = cli.parse_args()
     required = {**CORE, **PAIRED, **SCENARIOS, 'FollowUpActionTest': 1, 'FollowUpLoopsTest': 1,
-                'QueryProgramTest': 1, 'RefundInvestigationTest': 1}
+                'QueryProgramTest': 1, 'RefundInvestigationTest': 1, 'ServiceIntentTest': 1}
     complete = set(CORE)
     if args.lane in ('remote', 'live'):
         required.update({name: count + 1 for name, count in PAIRED.items()})

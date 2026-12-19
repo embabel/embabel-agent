@@ -1,12 +1,12 @@
 package com.embabel.agent.codemode.prototype.services.aop
 
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.DenialPhase
 import com.embabel.agent.api.codemode.Disposition
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.sandbox.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
-import com.embabel.agent.codemode.prototype.services.api.CodeModeWrite
 import com.embabel.agent.codemode.prototype.services.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.services.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.services.api.ServiceSandbox
@@ -50,7 +50,7 @@ class WriteAuthorizationTest {
             assertTrue(AopUtils.isCglibProxy(discounts))
             assertTrue(AopUtils.isCglibProxy(approval))
             val operation = "authorizedDiscounts.applyDiscount"
-            val catalog = ServiceCatalog.of(discounts).allowWrite(operation) { it.path("customerId").asString() == "C41" }
+            val catalog = ServiceCatalog.of(discounts).allowWrite(AuthorizedDiscounts::applyDiscount) { it.path("customerId").asString() == "C41" }
             val env = ServiceEnvironment(catalog, String::class.java, Int::class.javaObjectType)
                 .withAssessment { _, amount, calls ->
                     if (calls.singleOrNull()?.value?.asInt() == amount && amount == 1000) Assessment.Supported(amount)

@@ -1,0 +1,2 @@
+worker=712b65fa227a linux/x64 Node v26.15.0 calls=[inventory.first]
+worker=31f6ce39bed5 linux/x64 Node v26.15.0 calls=[inventory.second]

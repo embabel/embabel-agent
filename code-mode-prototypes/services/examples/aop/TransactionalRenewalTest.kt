@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.aop
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Disposition
@@ -127,8 +129,8 @@ private class PostingFixture(spring: AnnotationConfigApplicationContext, private
     private val manager = spring.getBean(JdbcTransactionManager::class.java)
     private val request = Renewal("C41")
     private val catalog = ServiceCatalog.of(pricing, ledger)
-        .allowWrite(DISCOUNT) { it.path("customerId").asString() == request.customerId }
-        .allowWrite(POST) { it.path("customerId").asString() == request.customerId && it.path("cents").asInt() == 1_000 }
+        .allowWrite(SecuredPricing::applyDiscount) { it.path("customerId").asString() == request.customerId }
+        .allowWrite(RenewalLedger::post) { it.path("customerId").asString() == request.customerId && it.path("cents").asInt() == 1_000 }
     private val environment = ServiceEnvironment(catalog, Renewal::class.java, Int::class.javaObjectType)
     val workers = mutableSetOf<String>()
     val hashes = mutableSetOf<String>()

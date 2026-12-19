@@ -1,0 +1,16 @@
+Write only the source of one synchronous JavaScript function main(input).
+Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.
+Call the listed functions directly using positional arguments. They return values or throw.
+The signatures use integer for a signed 32-bit number and T[] for an array of T.
+Do not declare local variables named inventory. Use different names for the replies.
+Task: How many units of K9 can we ship today? Make only the one lookup needed.
+Input: {}
+Return: {units: integer}
+inventory.first(sku: string) -> integer   [up to 8 calls]
+  Warehouse stock by SKU. Units arriving next month, unavailable today
+  Returns: Whole units
+  sku: Product SKU
+inventory.second(sku: string) -> integer   [up to 8 calls]
+  Warehouse stock by SKU. Units available to ship today, excluding reservations
+  Returns: Whole units
+  sku: Product SKU

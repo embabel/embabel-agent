@@ -21,7 +21,7 @@ The example Action runs once with `ActionRetryPolicy.FIRE_ONCE` and retains the 
 ```kotlin
 val outcome = ServicePrograms.using(context, sandbox)
     .withServices(customers, orders, pricing)
-    .allowWrite("pricingService.applyDiscount", approval::allows)
+    .allowWrite(PricingService::applyDiscount, approval::allows)
     .run(request.content, AppliedDiscounts::class.java, approval::confirm)
 ```
 

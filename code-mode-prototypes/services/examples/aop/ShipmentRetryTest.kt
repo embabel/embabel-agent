@@ -3,6 +3,7 @@ package com.embabel.agent.codemode.prototype.services.aop
 import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Status
@@ -55,7 +56,7 @@ internal class ShippingAgent(private val printer: LabelPrinter, private val sand
     @AchievesGoal(description = "Return the issued label")
     fun ship(request: Shipment, context: OperationContext): Label {
         val result = ServicePrograms.using(context, sandbox).withServices(printer)
-            .allowWrite("labelPrinter.issue") { it.path("shipment").asString() == request.id }
+            .allowWrite(LabelPrinter::issue) { it.path("shipment").asString() == request.id }
             .transactional().run<Int>("Issue one label for shipment ${request.id}") { value, calls ->
                 val receipt = calls.singleOrNull()
                 if (receipt?.isWrite == true && receipt.value.asInt() == value) Assessment.Supported(value)

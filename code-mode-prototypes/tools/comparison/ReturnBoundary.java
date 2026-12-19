@@ -43,7 +43,7 @@ public class ReturnBoundary {
         Example() {
             var agent = (com.embabel.agent.core.Agent) new AgentMetadataReader().createAgentMetadata(new StockAgent());
             var provider = new ProgrammingEnvironment(new ServiceSandbox(capture),
-                    ignored -> ServiceCatalog.of(new InventoryService()));
+                    ignored -> ServiceCatalog.of(new Warehouse()));
             context = FakeOperationContext.withCodeMode(agent, agent.getActions().getFirst(), provider);
         }
         @GetMapping("/stock")

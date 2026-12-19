@@ -43,7 +43,7 @@ class CallerEffectsTest {
                 val jdbc = spring.getBean(JdbcTemplate::class.java)
                 val outer = TransactionTemplate(spring.getBean(JdbcTransactionManager::class.java))
                 val operation = "securedPricing.applyDiscount"
-                val catalog = ServiceCatalog.of(service).allowWrite(operation) { it.path("customerId").asString() == "C41" }
+                val catalog = ServiceCatalog.of(service).allowWrite(SecuredPricing::applyDiscount) { it.path("customerId").asString() == "C41" }
                 val env = ServiceEnvironment(catalog, Renewal::class.java, Int::class.javaObjectType)
                     .withAssessment { _, _, _ -> error("No guest here should return a result") }
                 val failure = env.program("""

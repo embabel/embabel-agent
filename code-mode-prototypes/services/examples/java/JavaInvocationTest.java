@@ -3,7 +3,11 @@ package com.embabel.agent.codemode.prototype.services.examples;
 import com.embabel.agent.api.annotation.AchievesGoal;
 import com.embabel.agent.api.annotation.Action;
 import com.embabel.agent.api.annotation.Agent;
+import com.embabel.agent.api.annotation.CodeModeParam;
+import com.embabel.agent.api.annotation.CodeModeRead;
 import com.embabel.agent.api.annotation.CodeModeScope;
+import com.embabel.agent.api.annotation.CodeModeService;
+import com.embabel.agent.api.annotation.CodeModeWrite;
 import com.embabel.agent.api.annotation.support.AgentMetadataReader;
 import com.embabel.agent.api.codemode.Assessment;
 import com.embabel.agent.api.codemode.Status;
@@ -11,10 +15,7 @@ import com.embabel.agent.api.common.OperationContext;
 import com.embabel.agent.codemode.prototype.sandbox.api.Draft;
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider;
 import com.embabel.agent.codemode.prototype.services.api.ServicePrograms;
-import com.embabel.agent.codemode.prototype.services.api.CodeModeRead;
-import com.embabel.agent.codemode.prototype.services.api.CodeModeWrite;
 import com.embabel.agent.codemode.prototype.services.api.ProgrammingEnvironment;
-import com.embabel.agent.codemode.prototype.services.api.ScriptParam;
 import com.embabel.agent.codemode.prototype.services.api.ServiceCatalog;
 import com.embabel.agent.codemode.prototype.services.api.ServiceSandbox;
 import com.embabel.agent.core.ActionRetryPolicy;
@@ -43,14 +44,14 @@ public class JavaInvocationTest {
         private int reserved;
 
         @CodeModeRead(description = "Units available for sale")
-        public int available(@ScriptParam(name = "sku") String sku) {
+        public int available(@CodeModeParam(name = "sku") String sku) {
             return "tea".equals(sku) ? 12 - reserved : 0;
         }
 
         @CodeModeRead public int incoming() { return 5; }
 
         @CodeModeWrite
-        public int reserve(@ScriptParam(name = "sku") String sku) {
+        public int reserve(@CodeModeParam(name = "sku") String sku) {
             reserved++;
             return available(sku);
         }
@@ -64,8 +65,32 @@ public class JavaInvocationTest {
         @CodeModeRead public int price() { return 100; }
     }
 
+    /** A narrow view that alone declares the stock lookup, so it can be selected without its siblings. */
+    @CodeModeService(name = "inventoryService", description = "Inventory lookup")
+    public interface InventoryLookup {
+        @CodeModeRead(description = "Units available for sale")
+        int available(@CodeModeParam(name = "sku") String sku);
+    }
+
+    public static class Warehouse implements InventoryLookup {
+        private int reserved;
+
+        @Override
+        public int available(String sku) {
+            return "tea".equals(sku) ? 12 - reserved : 0;
+        }
+
+        @CodeModeRead public int incoming() { return 5; }
+
+        @CodeModeWrite
+        public int reserve(@CodeModeParam(name = "sku") String sku) {
+            reserved++;
+            return available(sku);
+        }
+    }
+
     @Agent(name = "stock", description = "Report current stock", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
-    @CodeModeScope("inventoryService.available")
+    @CodeModeScope(InventoryLookup.class)
     public static class StockAgent {
         @Action
         @AchievesGoal(description = "Report the available units")
@@ -79,12 +104,13 @@ public class JavaInvocationTest {
         var model = new ScriptedLlmOperations().returnObject(new Draft("""
                 function main(input) {
                   if (typeof inventoryService.incoming !== 'undefined') throw new Error('Unexpected sibling');
+                  if (typeof warehouse !== 'undefined') throw new Error('Unexpected sibling view');
                   return {available: inventoryService.available('tea')};
                 }
                 """));
         try (var spring = new GenericApplicationContext()) {
             spring.registerBean(ProgrammingEnvironment.class, () -> new ProgrammingEnvironment(
-                    new ServiceSandbox(new RhinoProvider()), ignored -> ServiceCatalog.of(new InventoryService())));
+                    new ServiceSandbox(new RhinoProvider()), ignored -> ServiceCatalog.of(new Warehouse())));
             spring.refresh();
             var agent = (com.embabel.agent.core.Agent) new AgentMetadataReader()
                     .createAgentMetadata(new StockAgent());
@@ -97,6 +123,7 @@ public class JavaInvocationTest {
         var prompt = model.getPromptsReceived().getFirst();
         assertTrue(prompt.contains("inventoryService.available"));
         assertFalse(prompt.contains("inventoryService.incoming"));
+        assertFalse(prompt.contains("warehouse."));
     }
 
     @Test
@@ -138,9 +165,9 @@ public class JavaInvocationTest {
         };
         var invocation = registered
                 ? new ProgrammingEnvironment(sandbox, ignored -> ServiceCatalog.of(inventory, pricing)
-                        .allowWrite("inventoryService.reserve", grant)).invocation(new CodeModeRequest(context))
+                        .allowWrite(InventoryService.class, grant)).invocation(new CodeModeRequest(context))
                 : ServicePrograms.using(context, sandbox).withServices(inventory, pricing)
-                        .allowWrite("inventoryService.reserve", grant);
+                        .allowWrite(InventoryService.class, grant);
         context.expectResponse(new Draft("""
                 function main(input) {
                   if (typeof pricing !== 'undefined') throw new Error('Unexpected service');
@@ -171,18 +198,19 @@ public class JavaInvocationTest {
     @Test
     void exactOperationSelectionExcludesAnOtherwiseGrantedSiblingFromAnAssessedRun() {
         var context = TestContexts.registered();
-        var inventory = new InventoryService();
+        var warehouse = new Warehouse();
         var environment = new ProgrammingEnvironment(new ServiceSandbox(new RhinoProvider()),
-                ignored -> ServiceCatalog.of(inventory).allowWrite("inventoryService.reserve", args -> true));
+                ignored -> ServiceCatalog.of(warehouse).allowWrite(Warehouse.class, args -> true));
         context.expectResponse(new Draft("""
                 function main(input) {
                   if (typeof inventoryService.reserve !== 'undefined') throw new Error('Unexpected write');
+                  if (typeof warehouse !== 'undefined') throw new Error('Unexpected sibling view');
                   return inventoryService.available('tea');
                 }
                 """));
 
         var outcome = environment.invocation(new CodeModeRequest(context))
-                .withOperations("inventoryService.available")
+                .withViews(InventoryLookup.class)
                 .run("Count tea", Integer.class, (amount, calls) -> {
                     assertEquals(1, calls.size());
                     assertFalse(calls.getFirst().isWrite());
@@ -191,6 +219,9 @@ public class JavaInvocationTest {
 
         assertEquals(Status.ACCEPTED, outcome.getStatus(), outcome.getGaps().toString());
         assertEquals(12, outcome.getValue());
-        assertFalse(context.getLlmInvocations().getFirst().getPrompt().contains("inventoryService.reserve"));
+        assertEquals(0, warehouse.reserved);
+        var prompt = context.getLlmInvocations().getFirst().getPrompt();
+        assertFalse(prompt.contains("inventoryService.reserve"));
+        assertFalse(prompt.contains("warehouse."));
     }
 }

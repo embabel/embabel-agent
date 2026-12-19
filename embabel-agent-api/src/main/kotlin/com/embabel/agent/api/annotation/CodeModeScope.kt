@@ -16,13 +16,15 @@
 package com.embabel.agent.api.annotation
 
 import org.jetbrains.annotations.ApiStatus
+import kotlin.reflect.KClass
 
 /**
- * Select exact code mode operations and the metadata rows available to an Action.
+ * Select exact code mode service views and the metadata rows available to an Action.
  * A class declaration is the default and maximum for its Actions. A method can
- * declare its own complete subset. Each name must already be approved by the host.
+ * declare its own complete subset. Each type must be an approved, registered declaring view.
+ * Types match exactly, never by name or assignability.
  *
- * @param value qualified operation names, such as `inventory.available`
+ * @param value declaring service view classes or interfaces, such as `InventoryLookup::class`
  * @param actions registered Action names whose descriptions may be listed
  * @param agents registered agent names whose descriptions may be listed
  */
@@ -31,7 +33,7 @@ import org.jetbrains.annotations.ApiStatus
 @Retention(AnnotationRetention.RUNTIME)
 @Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
 annotation class CodeModeScope(
-    vararg val value: String,
+    vararg val value: KClass<*>,
     val actions: Array<String> = [],
     val agents: Array<String> = [],
 )

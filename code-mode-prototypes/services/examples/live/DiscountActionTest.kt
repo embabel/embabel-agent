@@ -3,6 +3,9 @@ package com.embabel.agent.codemode.prototype.services.live
 import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeService
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.codemode.prototype.sandbox.api.Draft
@@ -75,7 +78,7 @@ class PricingService(private val orders: OrderService, private val discounts: Di
     }
 }
 
-@ScriptService("payments", "Customer payments")
+@CodeModeService(name = "payments", description = "Customer payments")
 class PaymentService {
     @CodeModeRead("Payment history")
     fun history(): String = error("This service does not participate in the Action")

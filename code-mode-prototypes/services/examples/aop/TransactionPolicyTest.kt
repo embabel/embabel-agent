@@ -52,7 +52,7 @@ class TransactionPolicyTest {
             context.expectResponse(Draft("function main(input) { var amount = securedPricing.applyDiscount('C41'); $tail }"))
             ServicePrograms.using(context, runtime)
                 .withServices(spring.getBean(SecuredPricing::class.java))
-                .allowWrite("securedPricing.applyDiscount") { it.path("customerId").asString() == "C41" }
+                .allowWrite(SecuredPricing::applyDiscount) { it.path("customerId").asString() == "C41" }
                 .transactional()
                 .run<Int>("Apply the approved discount", assess)
         }

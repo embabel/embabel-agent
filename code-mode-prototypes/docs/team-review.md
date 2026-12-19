@@ -107,7 +107,7 @@ uses an agent default for the investigation and a smaller Action scope for triag
 ```kotlin
 @Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
 @CodeModeScope(
-    "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
+    Blackboard::class, Services::class, Tools::class, Knowledge::class, Ai::class,
     actions = [ESCALATE], agents = ["support"],
 )
 class Investigator {
@@ -117,7 +117,7 @@ class Investigator {
         context.codeMode().createObject<Investigation>(request.text)
 
     @Action
-    @CodeModeScope("blackboard.caseFile", "services.accountTier", "tools.incident", actions = [ESCALATE], agents = ["support"])
+    @CodeModeScope(Blackboard::class, Services::class, Tools::class, actions = [ESCALATE], agents = ["support"])
     @AchievesGoal(description = "Return a triage summary")
     fun triage(request: UserRequest, context: OperationContext): Triage =
         context.codeMode().createObject<Triage>(request.text)
@@ -127,7 +127,7 @@ class Investigator {
 Compare [triage with per-call selectors](../services/examples/environment/ScopedInvestigationTest.kt).
 Both paths give the authoring model and the worker five functions. Only the full investigation
 gets `knowledge.search` and `ai.classify`. A declaration selects from the current
-caller's catalog. It never grants a write. Without a declaration, use explicit
+caller's catalog. It never grants a write. With a manual catalog and no declaration, use explicit
 selectors or `withAllApproved()` inside the Action. The [renewal example](../services/examples/languages/RenewalComparison.kt)
 uses `withServices(customers, orders, pricing)` for all three requests.
 

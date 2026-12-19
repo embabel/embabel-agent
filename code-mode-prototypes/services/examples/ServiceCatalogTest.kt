@@ -1,13 +1,13 @@
 package com.embabel.agent.codemode.prototype.services.examples
 
+import com.embabel.agent.api.annotation.CodeModeParam
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeService
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.sandbox.api.CallbackThread
 import com.embabel.agent.codemode.prototype.sandbox.api.Reply
 import com.embabel.agent.codemode.prototype.sandbox.api.SandboxPolicy
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
-import com.embabel.agent.codemode.prototype.services.api.ScriptParam
-import com.embabel.agent.codemode.prototype.services.api.ScriptRead
-import com.embabel.agent.codemode.prototype.services.api.ScriptService
 import com.embabel.agent.codemode.prototype.services.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.services.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.services.api.ServiceSandbox
@@ -27,17 +27,17 @@ import tools.jackson.module.kotlin.jacksonObjectMapper
 class ServiceCatalogTest {
     private val json = jacksonObjectMapper()
 
-    @ScriptService("stock", "Shop inventory")
+    @CodeModeService(name = "stock", description = "Shop inventory")
     interface Stock {
-        @ScriptRead("Available units", maxCalls = 3)
-        fun count(@ScriptParam("sku", "Product code") code: String): Int
+        @CodeModeRead("Available units", maxCalls = 3)
+        fun count(@CodeModeParam(name = "sku", description = "Product code") code: String): Int
 
         fun clear()
     }
 
-    @ScriptService("audit", "Inventory history")
+    @CodeModeService(name = "audit", description = "Inventory history")
     interface Audit {
-        @ScriptRead("Last count")
+        @CodeModeRead("Last count")
         fun last(): Int
     }
 
@@ -156,9 +156,9 @@ class ServiceCatalogTest {
         }
     }
 
-    @ScriptService("prices", "Retail prices")
+    @CodeModeService(name = "prices", description = "Retail prices")
     open class Prices {
-        @ScriptRead("Price in cents")
+        @CodeModeRead("Price in cents")
         open fun quote(sku: String, quantity: Int) = sku.length * quantity
     }
 
@@ -178,33 +178,33 @@ class ServiceCatalogTest {
         assertEquals(1, calls)
     }
 
-    @ScriptService("stock", "Conflicting service")
-    class Duplicate { @ScriptRead("Other count") fun other() = 1 }
+    @CodeModeService(name = "stock", description = "Conflicting service")
+    class Duplicate { @CodeModeRead("Other count") fun other() = 1 }
 
-    @ScriptService("JSON", "Reserved service")
-    class Reserved { @ScriptRead("Count") fun count() = 1 }
+    @CodeModeService(name = "JSON", description = "Reserved service")
+    class Reserved { @CodeModeRead("Count") fun count() = 1 }
 
-    @ScriptService("bad-name", "Invalid identifier")
-    class Invalid { @ScriptRead("Count") fun count() = 1 }
+    @CodeModeService(name = "bad-name", description = "Invalid identifier")
+    class Invalid { @CodeModeRead("Count") fun count() = 1 }
 
-    @ScriptService("data", "Hidden alongside valid method")
+    @CodeModeService(name = "data", description = "Hidden alongside valid method")
     class Hidden {
-        @ScriptRead("Count") fun count() = 1
-        @ScriptRead("Private") private fun secret() = 2
+        @CodeModeRead("Count") fun count() = 1
+        @CodeModeRead("Private") private fun secret() = 2
     }
 
-    @ScriptService("data", "Overloads")
+    @CodeModeService(name = "data", description = "Overloads")
     class Overloaded {
-        @ScriptRead("Count") fun count() = 1
-        @ScriptRead("Count by code") fun count(code: String) = code.length
+        @CodeModeRead("Count") fun count() = 1
+        @CodeModeRead("Count by code") fun count(code: String) = code.length
     }
 
-    @ScriptService("data", "Unsupported return")
-    class Nullable { @ScriptRead("Count") fun count(): Int? = null }
+    @CodeModeService(name = "data", description = "Unsupported return")
+    class Nullable { @CodeModeRead("Count") fun count(): Int? = null }
 
-    @ScriptService("data", "Duplicate fields")
+    @CodeModeService(name = "data", description = "Duplicate fields")
     class DuplicateFields {
-        @ScriptRead("Sum") fun sum(a: Int, @ScriptParam("a") b: Int) = a + b
+        @CodeModeRead("Sum") fun sum(a: Int, @CodeModeParam(name = "a") b: Int) = a + b
     }
 
     @Test

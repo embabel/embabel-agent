@@ -123,5 +123,6 @@ private fun ServiceFunction.declaration(): String = buildString {
     if (isWrite) append("WRITE ")
     appendLine("$operation($args) -> $returns   [up to $maxCalls calls]")
     append("  $serviceDescription. $description")
+    if (resultDescription.isNotBlank()) append("\n  Returns: $resultDescription")
     parameters.filter { it.description.isNotBlank() }.forEach { append("\n  ${it.name}: ${it.description}") }
 }

@@ -1,5 +1,8 @@
 package com.embabel.agent.codemode.prototype.services.examples;
 
+import com.embabel.agent.api.annotation.CodeModeParam;
+import com.embabel.agent.api.annotation.CodeModeRead;
+import com.embabel.agent.api.annotation.CodeModeWrite;
 import com.embabel.agent.api.codemode.Assessment;
 import com.embabel.agent.api.codemode.Disposition;
 import com.embabel.agent.api.codemode.Receipt;
@@ -34,7 +37,7 @@ public class JavaProjectionFailureTest {
     public static class Ledger {
         int writes;
         @CodeModeRead public int size() { return writes; }
-        @CodeModeWrite public int post(@ScriptParam(name = "quantity") Quantity quantity) {
+        @CodeModeWrite public int post(@CodeModeParam(name = "quantity") Quantity quantity) {
             return ++writes;
         }
     }
@@ -75,7 +78,7 @@ public class JavaProjectionFailureTest {
 
     private Outcome<Integer> submit(String arguments) {
         provider.arguments = arguments;
-        var catalog = ServiceCatalog.of(ledger).allowWrite("ledger.post", args -> true);
+        var catalog = ServiceCatalog.of(ledger).allowWrite(Ledger.class, args -> true);
         var env = new ServiceEnvironment<>(catalog, String.class, Integer.class)
                 .withAssessment((input, value, calls) -> new Assessment.Supported<>(value));
         return sandbox.run(env, env.program("supplied"), "request");
@@ -99,7 +102,7 @@ public class JavaProjectionFailureTest {
     @Test
     void anAbsentDecisionFromAConfiguredAssessmentCannotApproveAWrittenResult() {
         provider.arguments = "{\"quantity\":{\"unit\":\"kg\",\"amount\":2}}";
-        var catalog = ServiceCatalog.of(ledger).allowWrite("ledger.post", args -> true);
+        var catalog = ServiceCatalog.of(ledger).allowWrite(Ledger.class, args -> true);
         var env = new ServiceEnvironment<>(catalog, String.class, Integer.class)
                 .withAssessment((input, value, calls) -> null);
         var outcome = sandbox.run(env, env.program("supplied"), "request");

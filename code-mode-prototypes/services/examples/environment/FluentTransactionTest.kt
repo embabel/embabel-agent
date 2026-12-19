@@ -43,12 +43,13 @@ class PostRenewal(
     private val trace: CallTrace,
 ) {
     @Action
-    @CodeModeScope(APPLY, POST)
+    @CodeModeScope(SecuredPricing::class, RenewalLedger::class)
     @AchievesGoal(description = "Post the approved discount")
     fun post(request: UserRequest, context: OperationContext): Posting {
         trace.record("action")
         val result = context.codeMode()
             .withServices(pricingService, renewalLedger)
+            .withOperations(SecuredPricing::applyDiscount, RenewalLedger::post)
             .transactional()
             .run<Int>(request.text) { amount, calls ->
                 trace.record("assess")
@@ -87,8 +88,8 @@ class FluentTransactionTest {
                 val sandbox = SpringServiceSandbox(remote ?: RhinoProvider(), manager)
                 val environment = ProgrammingEnvironment(sandbox) {
                     ServiceCatalog.of(pricing, ledger, Knowledge())
-                        .allowWrite(APPLY) { it.path("customerId").asString() == "C41" }
-                        .allowWrite(POST) { it.path("customerId").asString() == "C41" && it.path("cents").asInt() == 1_000 }
+                        .allowWrite(SecuredPricing::applyDiscount) { it.path("customerId").asString() == "C41" }
+                        .allowWrite(RenewalLedger::post) { it.path("customerId").asString() == "C41" && it.path("cents").asInt() == 1_000 }
                 }
                 val model = EnvironmentModel("""
                     function main(input) {
@@ -125,7 +126,7 @@ class FluentTransactionTest {
                 assertEquals(if (ambient) listOf(0, 0, 0) else listOf(1, 1, 0), after)
                 val prompt = model.prompts.single()
                 assertTrue("WRITE $APPLY" in prompt && "WRITE $POST" in prompt)
-                assertFalse("knowledge." in prompt)
+                assertFalse(listOf("knowledge.", "securedPricing.amountCents", "renewalLedger.entries").any(prompt::contains))
                 fun event(phase: String) = trace.events.single { it.phase == phase }
                 val held = requireNotNull(event("insert").resource)
                 assertTrue(trace.events.all { it.thread === event("action").thread })

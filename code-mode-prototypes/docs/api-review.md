@@ -15,7 +15,7 @@ context.codeMode()
 
 The [query and service example](query-and-services.md) uses the shorter
 `context.codeMode().createObject<FollowUpReport>(request.content)` form.
-Its scope comes from the registered Action.
+Its scope comes from the registered Action. You can also [let Spring discover all annotated reads](#let-spring-find-the-reads).
 
 If the same services should be available every time, [declare the scope once](#declare-a-scope-once).
 For an existing program, [skip authoring](#separate-authoring-from-execution).
@@ -39,6 +39,88 @@ item, rejects the candidate. A fabricated ID can fit the schema. If a decision
 depends on the reads or their values, use `run` with an application assessment.
 See [the MVC tests](what-changes.md#could-javascript-add-a-field-to-my-rest-response)
 for what can reach a REST client.
+
+## Let Spring find the reads
+
+If every Action should see the same approved reads, put
+[`@EnableCodeModeServices`](../services/main/spring/EnableCodeModeServices.kt) on one Spring configuration
+and supply your chosen `ServiceSandbox` bean. This imports the scanning provider.
+Use it in place of the manual provider below.
+
+```kotlin
+@Configuration(proxyBeanMethods = false)
+@EnableCodeModeServices
+class CodeModeConfig
+
+@Service
+@CodeModeService("Customer account ledger")
+class AccountLedger(private val accounts: Accounts) {
+    @CodeModeRead("Look up the tier of a customer", returns = "Tier name such as gold")
+    fun tier(@CodeModeParam("Customer identifier") customerId: String): String =
+        accounts.tier(customerId)
+}
+
+@Action
+fun investigate(request: UserRequest, context: OperationContext): Investigation =
+    context.codeMode().createObject<Investigation>(request.text)
+```
+
+The [Spring test](../services/examples/environment/ServiceScanTest.kt) picks up both a described
+service and a service with just `@CodeModeRead`. The model sees the operation signature,
+the call limit and the descriptions of the service, method, result and parameters.
+The same [annotations](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeService.kt)
+work in Java. Java parameter names require `-parameters` or an explicit `@CodeModeParam(name = "sku")`.
+
+```java
+@CodeModeService(description = "Search nearby places")
+public interface Directory {
+    @CodeModeRead(description = "Matches in walking order", maxCalls = 1)
+    List<Match> search(@CodeModeParam(name = "term", description = "Requested category") String term);
+}
+```
+
+At startup Spring validates the read catalog and keeps the managed beans or their scoped proxies.
+A bad signature, duplicate grant or unproxied prototype or request bean stops startup. Use a scoped
+proxy for a changing receiver, or build a catalog per request with the manual provider. The
+[scan](../services/main/spring/EnableCodeModeServices.kt) inspects the local context and checks
+methods declared on the bean class or its interfaces. A read inherited only from a superclass stays
+out. A lazy factory must advertise a type that exposes the annotated reads.
+A plain method, an `@LlmTool` alone, a class description or an `@CodeModeWrite` cannot add a callable read.
+The author gets descriptions, so keep private data out of them. A description guides generation.
+The service still enforces authorization and the read contract.
+
+**Adding a read expands every unscoped Action in that application.** For a smaller catalog, pass
+the injected beans to `withServices`, declare `@CodeModeScope(AccountLedger::class)`, or register a
+caller-specific provider. An explicit scope applies before the model sees any descriptions.
+An Action can only narrow an agent's scope. The scan gives no access to raw Spring objects,
+framework metadata lists or write grants.
+
+### Does the model use the descriptions?
+
+We asked how many units of K9 could ship today. Both methods took a SKU and returned an integer.
+Only their descriptions told the author which one represented available units. We swapped those
+descriptions in the prompt and switched the matching fixture implementations.
+
+| Live draft | Where today's stock was described | Only remote callback | Typed result |
+| --- | --- | --- | --- |
+| [First prompt](../services/flows/service-intent/first.prompt.txt) | First method | [`inventory.first("K9")`](../services/flows/service-intent/first.js) | 17 units |
+| [Second prompt](../services/flows/service-intent/second.prompt.txt) | Second method | [`inventory.second("K9")`](../services/flows/service-intent/second.js) | 17 units |
+
+The [test](../services/examples/environment/ServiceIntentTest.kt) checks both prompts agree after
+removing the two descriptions. Each [remote worker](../services/flows/service-intent/trace.txt)
+made one call. This pair shows the model changed its choice in this example. It tells us nothing about its error rate.
+
+There was a separate failure in the triage example. The author wrote `var actions = actions.list()`.
+JavaScript treats the local variable as declared at the start of the function, so it hid the
+service before the call. The [JavaScript instructions](../services/main/spi/ServiceLanguage.kt)
+now list service names to avoid as local variables. Fresh triage and investigation drafts passed.
+This is a prompt hint. A later draft can still make the same mistake.
+
+Replay both saved stock programs and verify the prompts with `mvn -Dtest=ServiceIntentTest#local,ServiceScanTest test` in
+`code-mode-prototypes`. For fresh drafts, configure the [remote worker](../services/remote.md#reproduce-on-another-machine)
+and set `CODE_MODE_ENV_AUTHOR` to an absolute path to a trusted author command.
+Run `mvn -Dtest=ServiceIntentTest#remoteLive test` and check that the test ran without a skip.
+The prompts and returned JavaScript are under `target/live-stock-first` and `target/live-stock-second`.
 
 ## Start with a registered environment
 
@@ -80,7 +162,7 @@ The [investigation agent](../services/examples/environment/InvestigationTest.kt)
 ```kotlin
 @Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
 @CodeModeScope(
-    "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
+    Blackboard::class, Services::class, Tools::class, Knowledge::class, Ai::class,
     actions = [ESCALATE], agents = ["support"],
 )
 class Investigator {
@@ -90,7 +172,7 @@ class Investigator {
         context.codeMode().createObject<Investigation>(request.text)
 
     @Action
-    @CodeModeScope("blackboard.caseFile", "services.accountTier", "tools.incident", actions = [ESCALATE], agents = ["support"])
+    @CodeModeScope(Blackboard::class, Services::class, Tools::class, actions = [ESCALATE], agents = ["support"])
     @AchievesGoal(description = "Return a triage summary")
     fun triage(request: UserRequest, context: OperationContext): Triage =
         context.codeMode().createObject<Triage>(request.text)
@@ -102,15 +184,15 @@ The class supplies the default and the upper bound. The `investigate` Action see
 | Where the scope is declared | What the short call gets |
 | --- | --- |
 | Agent only | The agent's selection on every directly declared Action. |
-| Action only | That Action's selection. Other Actions still need an explicit selection. |
+| Action only | That Action's selection. Siblings retain the provider default. |
 | Both | The Action's selection. A wider declaration fails when binding the agent. |
-| Neither | No implicit access. Select at the call site before authoring. |
+| Neither | All scanned reads with `@EnableCodeModeServices`. A manual catalog still requires an explicit selection. |
 
 The [Java example](../services/examples/java/JavaInvocationTest.java) uses the same context member with a class token.
 
 ```java
 @Agent(name = "stock", description = "Report current stock", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
-@CodeModeScope("inventoryService.available")
+@CodeModeScope(InventoryLookup.class)
 public static class StockAgent {
     @Action
     @AchievesGoal(description = "Report the available units")
@@ -120,7 +202,7 @@ public static class StockAgent {
 }
 ```
 
-The host rebuilds the catalog for the current caller on each call. A declaration cannot grant a write, recover a revoked binding or make `createObject` writable. A missing requested operation fails before the model runs. A selector on the invocation can narrow the declared scope further. Even `withAllApproved()` stays inside it. See the [scope tests](../services/examples/environment/DeclaredScopeTest.kt).
+A manual provider can rebuild the catalog for the current caller on each call. The Spring scan shares the approved read catalog and projects it to the current scope. A declaration cannot grant a write, recover a revoked binding or make `createObject` writable. A missing requested service view or explicitly selected method fails before the model runs. A selector on the invocation can narrow the declared scope further. Even `withAllApproved()` stays inside it. See the [scope tests](../services/examples/environment/DeclaredScopeTest.kt).
 
 **Registration and execution.** [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) attaches an immutable [selection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeSelection.kt) to the Action it creates. Nested states inherit the enclosing class's effective scope. Two paths to a shared state must agree on its effective scope, or registration fails. A method restriction applies to that Action only. If a narrowed triage method returns a state, put the restriction on the state class as well to constrain its own Actions. It does not derive the class from an operation name. The current process must contain exactly one Action with that name and it must be the executing instance. Unregistered contexts and ambiguous matches are refused. See the [registration tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) for custom names and proxy behavior.
 
@@ -150,7 +232,7 @@ val report = investigator.investigate(request, context)
 | --- | --- |
 | Registration, including Spring metadata scanning | Empty or widened declarations, misplaced annotations, incompatible method managers and conflicting shared states raise `IllegalArgumentException`. |
 | Opening the native invocation | No configured provider raises `IllegalStateException`. An unregistered or ambiguous Action raises `IllegalArgumentException`. Spring can also reject an ambiguous provider lookup. |
-| Building the live catalog | The service provider rejects a missing named binding before authoring. Revocation can cause this even after successful registration. |
+| Building the live catalog | The service provider rejects a missing service view or method before authoring. Revocation can cause this even after successful registration. |
 | Executing a program | A typed read requires an accepted result. An assessed run returns an outcome and any receipts. See the [failure guide](hardening.md). |
 
 For annotated agents with `PlannerType.SUPERVISOR`, the built-in [supervisor](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/SupervisorAgentFactory.kt) registers a synthetic Action that owns the original tools and goal. The identity check includes those exact children. Each keeps its own scope. This covers direct children. Nested wrappers, `SupervisorInvocation` and custom method managers need separate qualification.
@@ -170,19 +252,19 @@ class TriageAgent(
     fun triage(request: UserRequest, context: OperationContext): Triage =
         context.codeMode()
             .withServices(services)
-            .withOperations("blackboard.caseFile", "tools.incident")
+            .withOperations(Blackboard::caseFile, Tools::incident)
             .withActions(escalation)
             .withAgents("support")
             .createObject<Triage>(request.text)
 }
 ```
 
-The equivalent Java call uses a class token.
+In Java, each of these two views declares just one approved read. Use a narrow interface to keep it that way.
 
 ```java
 var triage = context.codeMode()
         .withServices(services)
-        .withOperations("blackboard.caseFile", "tools.incident")
+        .withViews(Blackboard.class, Tools.class)
         .withActions(escalation)
         .withAgents("support")
         .createObject(task, Triage.class);
@@ -190,31 +272,44 @@ var triage = context.codeMode()
 
 ## Limit what one invocation can see
 
-Choose the scope in application code before passing the task to the author. Without a bound declaration, a registered environment requires a selector or an explicit `withAllApproved()`. Omitting both fails before a model call.
+Choose the scope in application code before passing the task to the author. Without a bound declaration, a manually registered environment requires a selector or an explicit `withAllApproved()`. Omitting both fails before a model call.
 
 | Selection | What it means |
 | --- | --- |
 | `withServices(pricing, ledger)` | Select the original receiver instances and retain their approved operations and grant predicates. |
-| `withOperations("blackboard.caseFile", "tools.incident")` | Select exact published names. Here `blackboard.caseFile` names a method on the application's [Blackboard view](../services/examples/environment/InvestigationViews.kt). The application chooses which binding it reads. |
-| `withOperations("knowledge.search", "ai.classify")` | The same selector works for any application view. These two methods use a runbook and a delegated model operation in the sample. |
+| `withViews(InventoryLookup.class)` | Select an exact registered declaring class or interface. Other views of the same proxy stay hidden. |
+| `withOperations(Blackboard::caseFile, Tools::incident)` | Select exact unbound Kotlin method references. Here `Blackboard::caseFile` is a method on the application's [Blackboard view](../services/examples/environment/InvestigationViews.kt). The application chooses which binding it reads. |
+| `withOperations(Knowledge::search, Ai::classify)` | The same selector works for any application view. These two methods use a runbook and a delegated model operation in the sample. |
 | `withActions(escalation)`, `withAgents("support")` | Filter the [framework metadata adapters](../services/main/api/FrameworkCatalog.kt) by approved platform names. The model can suggest a handoff. Only the application can initiate one through this example. |
 | `withAllApproved()` | Choose the full declared scope or, without a declaration, the factory's approved view. `createObject` still exposes only reads. An assessed `run` can also use the factory's write grants. |
 
-Pass all exact names in **one** `withOperations` call. Different selectors compose. A repeated selector can only narrow its previous set. Exact names take precedence over a whole receiver in either order. Empty lists grant nothing in that group. Unknown names, attempts to restore a removed operation and attempts to select `actions.list` or `agents.list` as generic operations fail before authoring. Each selection returns a new invocation. Start a fresh invocation for a different scope.
+Pass method references in **one** `withOperations` call. `withViews` and `withOperations` narrow the same selection. Different selectors compose. A repeated selector can only narrow its previous set. Exact method references take precedence over a whole receiver in either order. Empty lists grant nothing in that group. Unknown names, attempts to restore a removed operation and attempts to select `actions.list` or `agents.list` as generic operations fail before authoring. Each selection returns a new invocation. Start a fresh invocation for a different scope.
+
+Service selection uses host identities. `withServices` matches the injected instance, including a proxy.
+A class literal selects a registered view by exact type. A Kotlin reference such as `Tools::incident`
+selects its declared JVM method. A bound reference such as `tools::incident` is rejected because the
+provider owns the live receiver. A script alias can change without changing a host selector.
+[Tests](../services/examples/environment/TypedViewTest.kt) cover distinct views on one proxy and
+denied attempts to restore a sibling method.
 
 ### Explicit setup and grants
+
+Kotlin can grant one declared write with `allowWrite(SecuredPricing::applyDiscount, approval::allowsDiscount)`.
+Java can use `allowWrite(InventoryService.class, grant)` for a registered view with exactly one eligible
+write. If that view has two, the host rejects the grant. Use separate write interfaces to distinguish them.
+
 
 Use [ServicePrograms](../services/main/api/ServicePrograms.kt) only when the application builds its own catalog outside the registered path. This lower-level helper does not look up a platform provider or apply an Action declaration. Keep it out of code that relies on the declared scope. Both fluent paths use the same two-argument assessment. The input-aware assessment belongs to the standalone sandbox. With `ServicePrograms.using(context, sandbox)`, the first `withServices` installs a catalog from receivers or accepts a prepared `ServiceCatalog`. Grant eligible writes on that initial catalog, then narrow. On the native path, authorize writes in the factory and use [an assessed run](../services/examples/environment/FluentTransactionTest.kt). The Action cannot add grants. Neither path allows replacing an installed catalog.
 
 ```kotlin
 val scoped = ServicePrograms.using(context, sandbox)
     .withServices(pricingService, renewalLedger)
-    .allowWrite("securedPricing.applyDiscount", approval::allowsDiscount)
-    .allowWrite("renewalLedger.post", approval::allowsPosting)
+    .allowWrite(SecuredPricing::applyDiscount, approval::allowsDiscount)
+    .allowWrite(RenewalLedger::post, approval::allowsPosting)
     .withServices(pricingService)
 ```
 
-The first service list counts as a receiver selection on both paths. For example, selecting pricing and ledger, then naming only `securedPricing.amountCents` with `withOperations`, limits the pricing receiver to that method and keeps the separate ledger selection. To remove the ledger, narrow by receiver first, as above.
+The first service list counts as a receiver selection on both paths. For example, selecting pricing and ledger, then selecting only `SecuredPricing::amountCents` with `withOperations`, limits the pricing receiver to that method and keeps the separate ledger selection. To remove the ledger, narrow by receiver first, as above.
 
 The pricing grant survives because the exact receiver remains selected. The ledger and its grant drop out. A different pricing instance fails selection. [Java regression tests](../services/examples/java/JavaInvocationTest.java) exercise both setup paths and check that the retained grant runs before invocation and before release.
 
@@ -296,16 +391,17 @@ An application registers a Spring sandbox and grants two `@CodeModeWrite` method
 val environment = ProgrammingEnvironment(SpringServiceSandbox(provider, manager)) { context ->
     val approval = approvalFor(context)
     ServiceCatalog.of(pricingService, renewalLedger)
-        .allowWrite("securedPricing.applyDiscount", approval::allowsDiscount)
-        .allowWrite("renewalLedger.post", approval::allowsPosting)
+        .allowWrite(SecuredPricing::applyDiscount, approval::allowsDiscount)
+        .allowWrite(RenewalLedger::post, approval::allowsPosting)
 }
 ```
 
-The [renewal Action](../services/examples/environment/FluentTransactionTest.kt) checks that both services agree. Keep authorization and assessment separate. Rejecting the final report cannot undo an independent commit.
+The [renewal Action](../services/examples/environment/FluentTransactionTest.kt) narrows the two receivers to the granted methods and checks that both services agree. Keep authorization and assessment separate. Rejecting the final report cannot undo an independent commit.
 
 ```kotlin
 val result = context.codeMode()
     .withServices(pricingService, renewalLedger)
+    .withOperations(SecuredPricing::applyDiscount, RenewalLedger::post)
     .transactional()
     .run<Int>(request.text) { amount, calls ->
         val expected = listOf("securedPricing.applyDiscount", "renewalLedger.post")
@@ -351,6 +447,9 @@ val outcome = sandbox.run(env, program, Request("tea"))
 
 Supplying source and reusing a retained `Program` both skip the author. Rebuild the environment with current receivers and permissions for each new caller. A compatible program reads fresh data and can repeat effects. The prototype provides no persistent approval store or automatic retry.
 
+See [what happens the second time someone asks](future-work.md) for feedback on saving
+an approved program, sharing it with another user and tracing later runs.
+
 ## Apply host policy
 
 An application can bind a [sandbox policy](hardening.md) to a trusted request scope, then inject the resulting sandbox into its programming environment. On `AUTHORIZATION_DENIED`, inspect the [denial phase on the receipt](method-security.md) and check `outcome.writeMayHaveRun` across the whole attempt before considering a retry. A refusal after a service executes can leave a write even though the result is absent.
@@ -360,11 +459,11 @@ An application can bind a [sandbox policy](hardening.md) to a trusted request sc
 | Question | Prototype choice | Trade-off |
 | --- | --- | --- |
 | How should an Action get code mode? | Use the native `OperationContext.codeMode()` member. Bind a provider on the platform. | The framework owns the fluent API and SPI. An application still chooses the execution backend. |
-| How should an Action specialize the agent's scope? | Select a complete subset of the class declaration. Reject additions before authoring. | An Action must repeat the names it keeps. Omitted methods and metadata rows stay hidden. |
-| What does a name select? | Use `withOperations` for exact application methods. Keep `withActions` and `withAgents` for metadata rows. | Application views need explicit code. A typo fails before authoring. |
+| How should an Action specialize the agent's scope? | Select a complete subset of the class declaration. Reject additions before authoring. | An Action must repeat the service types it keeps. Omitted methods and metadata rows stay hidden. |
+| How do I select services? | Use an injected bean, a declaring type or an unbound Kotlin method reference. | `withActions` and `withAgents` still select metadata rows by platform name. |
 | Which thread handles callbacks? | Default service dispatch to the caller. Keep the standalone sandbox on the provider thread by default. | Synchronous Spring calls see the caller's authority, MDC and any ambient transaction. A blocking method can hold the caller. |
 | Can a second selection replace the catalog? | Narrow by receiver identity and preserve surviving grants on both paths. | Replacing a catalog or switching to unrelated receivers requires a fresh invocation. |
-| Should all approved methods be available automatically? | Select once with `@CodeModeScope` or per invocation. Reserve `withAllApproved()` for a deliberately small, trusted scope. | Full scope tracks new registrations. Selecting a receiver also includes its newly approved methods. Use exact operation names to pin a list. |
+| Should all approved methods be available automatically? | Only applications that opt into the Spring scan get all annotated reads by default. | Adding a read expands that catalog. Select a narrow view or exact method references when that matters. |
 | Should `@LlmTool` also expose a code-mode method? | Keep independent opt-ins. With both annotations, the method can be invoked through both surfaces. | Enforce policy in the shared service and account for both access paths. |
 | What does a Java assessment receive? | Native `run` takes a two-argument `ResultAssessment<O>`. The standalone [`ServiceAssessment<I, O>`](../services/main/api/ServiceEnvironment.kt) also receives a reconstruction of the projected input. | Java callers of the native API never need to name `kotlin.Unit`. |
 | Which operations need business validation? | Require assessment for every write. Encourage it for decisions consumed by other Actions. | The host defines what evidence is sufficient. |

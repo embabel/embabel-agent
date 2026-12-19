@@ -1,10 +1,10 @@
 package com.embabel.agent.codemode.prototype.services.environment
 
+import com.embabel.agent.api.annotation.CodeModeRead
 import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.api.reference.LiteralText
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.fromFunction
-import com.embabel.agent.codemode.prototype.services.api.CodeModeRead
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.module.kotlin.jacksonObjectMapper

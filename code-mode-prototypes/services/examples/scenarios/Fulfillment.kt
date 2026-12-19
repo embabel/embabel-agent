@@ -1,9 +1,9 @@
 package com.embabel.agent.codemode.prototype.services.scenarios
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.ServiceCall
-import com.embabel.agent.codemode.prototype.services.api.CodeModeRead
-import com.embabel.agent.codemode.prototype.services.api.CodeModeWrite
 import com.embabel.agent.codemode.prototype.services.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.services.api.ServiceEnvironment
 import org.springframework.stereotype.Service
@@ -75,8 +75,8 @@ class Fulfillment(private val stock: StockService, private val carrier: CarrierS
 
     fun environment(): ServiceEnvironment<ShipmentRequest, ShipmentResult> {
         val catalog = ServiceCatalog.of(stock, carrier)
-            .allowWrite("stockService.hold", ::allowed)
-            .allowWrite("carrierService.book", ::allowed)
+            .allowWrite(StockService::hold, ::allowed)
+            .allowWrite(CarrierService::book, ::allowed)
         return ServiceEnvironment(catalog, ShipmentRequest::class.java, ShipmentResult::class.java)
             .withAccess { operation, args -> operation == "carrierService.serviceLevel" || allowed(args) }
             .withAssessment(::confirm)

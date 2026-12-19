@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.examples
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Disposition
 import com.embabel.agent.api.codemode.Status
@@ -37,14 +39,14 @@ class InventoryBatchTest {
     }
 
     private val warehouse = Warehouse()
-    private val catalog = ServiceCatalog.of(warehouse).allowWrite("warehouse.reserve") { true }
+    private val catalog = ServiceCatalog.of(warehouse).allowWrite(Warehouse::reserve) { true }
     private val sandbox = ServiceSandbox(RhinoProvider())
     private val json = jacksonObjectMapper()
 
     @Test
     fun `a packing constructor cannot silently change the quantity approved for shipment`() {
         fun ship(units: Int): Reply {
-            val shipping = catalog.allowWrite("warehouse.ship") { it.path("pack").path("units").asInt() == units }
+            val shipping = catalog.allowWrite(Warehouse::ship) { it.path("pack").path("units").asInt() == units }
             val args = json.readTree("""{"pack":{"units":$units,"weight":2}}""")
             return shipping.invoke("warehouse.ship", args, isWrite = true)
         }

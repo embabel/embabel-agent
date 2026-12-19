@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.api
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.DenialPhase
 import com.embabel.agent.codemode.prototype.sandbox.api.Reply
@@ -35,7 +37,7 @@ class ServiceEvidenceTest {
             order.put("units", 99)
             return true
         }
-        val granted = catalog.allowWrite(operation) { inspect("write", it) }
+        val granted = catalog.allowWrite(Inventory::reserve) { inspect("write", it) }
         val env = ServiceEnvironment(granted, Unit::class.java, Order::class.java)
             .withAccess { _, args -> inspect("first", args) }
             .withAccess { _, args -> inspect("second", args) }
@@ -63,7 +65,7 @@ class ServiceEvidenceTest {
 
     @Test
     fun `an earlier check cannot change what a later check authorizes`() {
-        val env = ServiceEnvironment(catalog.allowWrite(operation) { true }, Unit::class.java, Order::class.java)
+        val env = ServiceEnvironment(catalog.allowWrite(Inventory::reserve) { true }, Unit::class.java, Order::class.java)
             .withAccess { _, args -> (args.path("order") as ObjectNode).put("units", 1); true }
             .withAccess { _, args -> args.path("order").path("units").asInt() == 1 }
             .withAssessment { _, order, _ -> Assessment.Supported(order) }
@@ -84,7 +86,7 @@ class ServiceEvidenceTest {
                     }
                     return true
                 }
-                val granted = catalog.allowWrite(operation) { !serviceGrant || checkGrant() }
+                val granted = catalog.allowWrite(Inventory::reserve) { !serviceGrant || checkGrant() }
                 val scope = ServiceEnvironment(granted, Unit::class.java, Order::class.java)
                     .withAccess { _, _ -> serviceGrant || checkGrant() }.contract.bind.apply(Unit)
                 assertEquals(Reply.AuthorizationDenied(phase), scope.write(operation, args))
@@ -95,13 +97,13 @@ class ServiceEvidenceTest {
 
     @Test
     fun `read and service projections cannot add or restore grants`() {
-        val granted = catalog.allowWrite(operation) { true }
+        val granted = catalog.allowWrite(Inventory::reserve) { true }
         val selected = granted.select(arrayOf(inventory))
         for (view in listOf(catalog.readOnly(), granted.readOnly(), selected.readOnly())) {
             assertEquals(listOf("inventory.available"), view.functions.map { it.operation })
-            assertThrows(IllegalArgumentException::class.java) { view.allowWrite(operation) { true } }
+            assertThrows(IllegalArgumentException::class.java) { view.allowWrite(Inventory::reserve) { true } }
         }
-        assertThrows(IllegalArgumentException::class.java) { selected.allowWrite("inventory.clear") { true } }
+        assertThrows(IllegalArgumentException::class.java) { selected.allowWrite(Inventory::clear) { true } }
         assertEquals(listOf(operation), selected.functions.filter { it.isWrite }.map { it.operation })
     }
 }

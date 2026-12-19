@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.api
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeService
 import com.embabel.agent.api.common.OperationContext
 
 data class ActionInfo(
@@ -13,7 +15,7 @@ data class ActionInfo(
 data class AgentInfo(val name: String, val description: String)
 
 /** Describe approved public operations. The planner still determines which Actions may run. */
-@ScriptService("actions", "Public Action metadata, without execution authority")
+@CodeModeService(name = "actions", description = "Public Action metadata, without execution authority")
 class ActionCatalog(private val context: OperationContext, approved: Set<String>) {
     private val approved = approved.toSet()
 
@@ -35,7 +37,7 @@ class ActionCatalog(private val context: OperationContext, approved: Set<String>
         }
 }
 
-@ScriptService("agents", "Other agents available for a proposed handoff")
+@CodeModeService(name = "agents", description = "Other agents available for a proposed handoff")
 class AgentCatalog(private val context: OperationContext, approved: Set<String>) {
     private val approved = approved.toSet()
 

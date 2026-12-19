@@ -1,5 +1,9 @@
 package com.embabel.agent.codemode.prototype.services.api
 
+import com.embabel.agent.api.annotation.CodeModeParam
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeService
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.DenialPhase
 import com.embabel.agent.codemode.prototype.sandbox.api.Reply
 import com.embabel.agent.codemode.prototype.services.spring.SpringAuthorization
@@ -12,28 +16,14 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
 import java.util.function.Predicate
+import kotlin.reflect.KFunction
 import kotlin.reflect.KType
 import kotlin.reflect.KVisibility
+import kotlin.reflect.full.extensionReceiverParameter
+import kotlin.reflect.full.instanceParameter
 import kotlin.reflect.full.valueParameters
+import kotlin.reflect.jvm.javaMethod
 import kotlin.reflect.jvm.kotlinFunction
-
-@Target(AnnotationTarget.CLASS)
-annotation class ScriptService(val name: String, val description: String)
-
-/** The application is responsible for choosing genuinely read-only operations. */
-@Target(AnnotationTarget.FUNCTION)
-annotation class ScriptRead(val description: String, val maxCalls: Int = 8)
-
-/** Offer this read when the application selects the service for an invocation. */
-@Target(AnnotationTarget.FUNCTION)
-annotation class CodeModeRead(val description: String = "", val maxCalls: Int = 8)
-
-/** Makes a method eligible for an explicit write grant. The service owns the effect and duplicate handling. */
-@Target(AnnotationTarget.FUNCTION)
-annotation class CodeModeWrite(val description: String = "", val maxCalls: Int = 1)
-
-@Target(AnnotationTarget.VALUE_PARAMETER)
-annotation class ScriptParam(val name: String, val description: String = "")
 
 data class ServiceParameter(val name: String, val type: String, val description: String)
 
@@ -46,6 +36,7 @@ data class ServiceFunction(
     val returns: String,
     val maxCalls: Int,
     val isWrite: Boolean = false,
+    val resultDescription: String = "",
 ) {
     val operation: String get() = "$service.$name"
 }
@@ -53,7 +44,7 @@ data class ServiceFunction(
 /** Only the descriptions leave the host. Each binding retains the original managed receiver. */
 class ServiceCatalog private constructor(
     private val views: List<Pair<Class<*>, Any>>,
-    private val writes: Map<String, Predicate<JsonNode>> = emptyMap(),
+    private val writes: Map<Method, Predicate<JsonNode>> = emptyMap(),
     selected: List<Binding>? = null,
 ) {
     private val bindings: Map<String, Binding>
@@ -70,38 +61,53 @@ class ServiceCatalog private constructor(
         val names = mutableSetOf<String>()
         val grants = IdentityHashMap<Any, MutableSet<Method>>()
         val entries = views.flatMap { (view, bean) ->
-            val named = view.getDeclaredAnnotation(ScriptService::class.java)
-            val service = named ?: ScriptService(view.simpleName.replaceFirstChar(Char::lowercase), view.simpleName)
+            val named = view.getDeclaredAnnotation(CodeModeService::class.java)
+            val targetClass = ClassUtils.getUserClass(AopUtils.getTargetClass(bean))
+            val service = CodeModeService(
+                description = named?.description.orEmpty()
+                    .ifBlank { targetClass.getDeclaredAnnotation(CodeModeService::class.java)?.description.orEmpty() }
+                    .ifBlank { view.simpleName },
+                name = named?.name.orEmpty().ifEmpty { view.simpleName.replaceFirstChar(Char::lowercase) },
+            )
             require(Modifier.isPublic(view.modifiers)) { "Inaccessible view ${view.name}" }
             require(names.add(identifier(service.name))) { "Duplicate script service ${service.name}" }
             require(service.description.isNotBlank()) { "Missing description for ${service.name}" }
             val methods = view.declaredMethods.filterNot { it.isBridge || it.isSynthetic }
-            val reads = methods.filter {
-                it.isAnnotationPresent(CodeModeRead::class.java) ||
-                    (named != null && it.isAnnotationPresent(ScriptRead::class.java))
-            }
-            val eligible = methods.filter { it.isAnnotationPresent(CodeModeWrite::class.java) }
+            val reads = methods.filter { it.isAnnotationPresent(CodeModeRead::class.java) }
+            val eligible = eligibleWrites(view)
             require(reads.isNotEmpty() || eligible.isNotEmpty()) { "No code mode operations on ${view.name}" }
-            val enabledWrites = eligible.filter { "${service.name}.${it.name}" in writes }
+            val enabledWrites = eligible.filter { it in writes }
             (reads + enabledWrites).map { method ->
                 require(methods.count { it.name == method.name } == 1) { "Overloaded script method $method" }
                 // An interface and its implementation must not issue independent budgets for the same call.
-                val target = AopUtils.getMostSpecificMethod(method, AopUtils.getTargetClass(bean))
+                val target = AopUtils.getMostSpecificMethod(method, targetClass)
                 require(grants.getOrPut(bean) { mutableSetOf() }.add(target)) { "Duplicate grant for $target" }
-                Binding(service, bean, method, target, writes["${service.name}.${method.name}"])
+                Binding(service, bean, method, target, writes[method])
             }
         }
-        require(entries.filter { it.function.isWrite }.map { it.function.operation }.toSet() == writes.keys) {
+        require(entries.filter { it.function.isWrite }.map { it.method }.toSet() == writes.keys) {
             "Only a selected @CodeModeWrite method can receive a write grant"
         }
         return entries
     }
 
     /** Check live host authority before the effect and again before releasing its result. */
-    fun allowWrite(operation: String, authorize: Predicate<JsonNode>): ServiceCatalog {
+    fun allowWrite(operation: KFunction<*>, authorize: Predicate<JsonNode>): ServiceCatalog =
+        allowWrite(declaredMethod(operation), authorize)
+
+    /** The exact registered view must declare one eligible write, whether or not it is already granted. */
+    fun allowWrite(view: Class<*>, authorize: Predicate<JsonNode>): ServiceCatalog {
         require(views.isNotEmpty()) { "Grant writes on the original service catalog before narrowing it" }
-        require(operation !in bindings) { "Already bound: $operation" }
-        return ServiceCatalog(views, writes + (operation to authorize))
+        require(views.any { it.first == view }) { "Unregistered view ${view.name}" }
+        val eligible = eligibleWrites(view)
+        require(eligible.size == 1) { "Expected exactly one @CodeModeWrite on ${view.name}, found ${eligible.size}" }
+        return allowWrite(eligible.single(), authorize)
+    }
+
+    private fun allowWrite(method: Method, authorize: Predicate<JsonNode>): ServiceCatalog {
+        require(views.isNotEmpty()) { "Grant writes on the original service catalog before narrowing it" }
+        require(method !in writes) { "Already granted: $method" }
+        return ServiceCatalog(views, writes + (method to authorize))
     }
 
     internal fun invoke(operation: String, args: JsonNode, isWrite: Boolean = false): Reply =
@@ -121,12 +127,19 @@ class ServiceCatalog private constructor(
         return projected(available.filter { binding -> services.any { it === binding.bean } })
     }
 
-    /** Names are exact catalog operations. Only the metadata adapters may filter rows of their lists. */
-    internal fun operations(names: Set<String>) = projected(names.map { name ->
-        requireNotNull(bindings[name]?.takeUnless { it.function.service in metadataNamespaces }) {
-            "Unknown operation or metadata list: $name"
-        }
+    /** Exact declared methods of current bindings. Only the metadata adapters may filter rows of their lists. */
+    internal fun operations(methods: Set<KFunction<*>>) = projected(methods.map { reference ->
+        val method = declaredMethod(reference)
+        services().singleOrNull { it.method == method }
+            ?: throw IllegalArgumentException("Unknown, ungranted or ambiguous operation $method")
     })
+
+    /** Exact registered declaring views. An implementation or proxy class never stands in for its interfaces. */
+    internal fun views(types: Set<Class<*>>) = projected(types.flatMap { type ->
+        services().filter { it.view == type }.ifEmpty { throw IllegalArgumentException("Unknown view ${type.name}") }
+    })
+
+    private fun services() = bindings.values.filter { it.function.service !in metadataNamespaces }
 
     internal fun metadata(namespace: String, names: Set<String>): ServiceCatalog {
         require(namespace in metadataNamespaces)
@@ -138,7 +151,7 @@ class ServiceCatalog private constructor(
         }
     }
 
-    /** Once an exact name is selected, the receiver's other methods cannot return via withServices. */
+    /** Once a method is selected, the receiver's other methods cannot return via withServices. */
     internal fun siblingsOf(exact: ServiceCatalog): Set<String> = bindings.values.filter { candidate ->
         candidate.function.operation !in exact.bindings && exact.bindings.values.any { it.bean === candidate.bean }
     }.mapTo(mutableSetOf()) { it.function.operation }
@@ -157,7 +170,7 @@ class ServiceCatalog private constructor(
         @JvmStatic
         fun discover(context: ApplicationContext): ServiceCatalog {
             val services = context.getBeanNamesForType(Any::class.java, true, false)
-                .filter { context.findAnnotationOnBean(it, ScriptService::class.java, false) != null }
+                .filter { context.findAnnotationOnBean(it, CodeModeService::class.java, false) != null }
                 .map { context.getBean(it) }
             return ServiceCatalog(services.flatMap { views(it, includeMethodOnly = false) })
         }
@@ -167,19 +180,32 @@ class ServiceCatalog private constructor(
         fun from(context: ApplicationContext, vararg views: Class<*>): ServiceCatalog =
             ServiceCatalog(views.map { it to context.getBean(it) })
 
-        /** Only explicitly supplied receivers can opt in with a method annotation alone. */
+        /** Select annotated methods on these exact receivers. */
         @JvmStatic
         fun of(vararg beans: Any): ServiceCatalog =
             ServiceCatalog(beans.flatMap { views(it, includeMethodOnly = true) })
 
+        private fun eligibleWrites(view: Class<*>) = view.declaredMethods
+            .filter { !it.isBridge && !it.isSynthetic && it.isAnnotationPresent(CodeModeWrite::class.java) }
+
+        /** Only an unbound reference names a declared method without choosing a receiver. */
+        private fun declaredMethod(reference: KFunction<*>): Method {
+            require(reference.instanceParameter != null && reference.extensionReceiverParameter == null) {
+                "Use an unbound method reference such as Type::method, not $reference"
+            }
+            val method = requireNotNull(reference.javaMethod) { "Not a method: $reference" }
+            require(!Modifier.isStatic(method.modifiers)) { "Not an instance method: $method" }
+            return method
+        }
+
         private fun views(bean: Any, includeMethodOnly: Boolean): List<Pair<Class<*>, Any>> {
             val views = mutableSetOf<Class<*>>()
             fun visit(type: Class<*>) {
-                if (type.isAnnotationPresent(ScriptService::class.java) ||
-                    (includeMethodOnly && type.declaredMethods.any {
-                        it.isAnnotationPresent(CodeModeRead::class.java) || it.isAnnotationPresent(CodeModeWrite::class.java)
-                    })
-                ) views += type
+                val included = includeMethodOnly || type.isAnnotationPresent(CodeModeService::class.java)
+                if (included && type.declaredMethods.any {
+                        !it.isSynthetic && !it.isBridge &&
+                            (it.isAnnotationPresent(CodeModeRead::class.java) || it.isAnnotationPresent(CodeModeWrite::class.java))
+                    }) views += type
                 type.interfaces.forEach(::visit)
             }
             val type = ClassUtils.getUserClass(AopUtils.getTargetClass(bean))
@@ -192,29 +218,28 @@ class ServiceCatalog private constructor(
 }
 
 private class Binding(
-    service: ScriptService, val bean: Any, method: Method, target: Method,
+    service: CodeModeService, val bean: Any, val method: Method, target: Method,
     private val authorizeWrite: Predicate<JsonNode>?,
 ) {
+    /** The registered view, never the proxy or implementation class. */
+    val view: Class<*> = method.declaringClass
     private val invocable: Method
     private val arguments: List<WireType>
     private val result: WireType
     val function: ServiceFunction
 
     init {
-        val legacy = method.getAnnotation(ScriptRead::class.java)
-        val explicit = method.getAnnotation(CodeModeRead::class.java)
-        require(legacy == null || explicit == null) { "Conflicting read annotations on $method" }
+        val read = method.getAnnotation(CodeModeRead::class.java)
         val write = method.getAnnotation(CodeModeWrite::class.java)
-        val description = legacy?.description ?: (explicit?.description ?: write?.description).orEmpty().ifBlank { method.name }
-        val budget = legacy?.maxCalls ?: explicit?.maxCalls ?: requireNotNull(write).maxCalls
+        val description = (read?.description ?: write?.description).orEmpty().ifBlank { method.name }
+        val budget = read?.maxCalls ?: requireNotNull(write).maxCalls
         require(description.isNotBlank() && budget > 0) { "Invalid script operation on $method" }
         require(Modifier.isPublic(method.modifiers) && !Modifier.isStatic(method.modifiers) && !method.isVarArgs) {
             "Expected a public instance method with fixed arguments: $method"
         }
         val declarations = listOf(method, target)
         val hasWrite = declarations.any { AnnotatedElementUtils.hasAnnotation(it, CodeModeWrite::class.java) }
-        val hasRead = declarations.any { AnnotatedElementUtils.hasAnnotation(it, CodeModeRead::class.java) ||
-            AnnotatedElementUtils.hasAnnotation(it, ScriptRead::class.java) }
+        val hasRead = declarations.any { AnnotatedElementUtils.hasAnnotation(it, CodeModeRead::class.java) }
         require(hasRead != hasWrite && hasWrite == (authorizeWrite != null)) { "Conflicting read and write on $method" }
         require(!AopUtils.isCglibProxy(bean) || !Modifier.isFinal(target.modifiers)) { "Cannot advise final method $target" }
         // Read the implementation's annotations and parameter names, but dispatch through the proxy.
@@ -242,15 +267,16 @@ private class Binding(
         arguments = method.genericParameterTypes.map { WireType.of(it) }
         result = WireType.of(method.genericReturnType)
         val parameters = method.parameters.mapIndexed { index, param ->
-            val annotation = param.getAnnotation(ScriptParam::class.java)
-            val name = annotation?.name ?: kotlin?.valueParameters?.get(index)?.name
+            val annotation = param.getAnnotation(CodeModeParam::class.java)
+            val name = annotation?.name?.takeIf { it.isNotEmpty() } ?: kotlin?.valueParameters?.get(index)?.name
                 ?: param.name.takeIf { param.isNamePresent }
-                ?: throw IllegalArgumentException("Use @ScriptParam or compile with -parameters for $method")
+                ?: throw IllegalArgumentException("Use @CodeModeParam or compile with -parameters for $method")
             ServiceParameter(identifier(name), arguments[index].signature, annotation?.description.orEmpty())
         }
         require(parameters.distinctBy { it.name }.size == parameters.size) { "Duplicate parameter on $method" }
         function = ServiceFunction(service.name, service.description, identifier(method.name), description,
-            java.util.List.copyOf(parameters), result.signature, budget, hasWrite)
+            java.util.List.copyOf(parameters), result.signature, budget, hasWrite,
+            (read?.returns ?: write?.returns).orEmpty())
     }
 
     fun invoke(args: JsonNode, enter: () -> Boolean): Reply {

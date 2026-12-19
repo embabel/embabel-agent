@@ -34,19 +34,24 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.context.support.GenericApplicationContext
+import kotlin.reflect.KFunction
 import com.embabel.agent.core.Agent as RegisteredAgent
 
 class OperationContextCodeModeTest {
 
+    interface CatalogFind
+    interface CatalogEdit
+    interface CatalogCheck
+
     data class Report(val text: String)
 
     @Agent(description = "Review a request", scan = false)
-    @CodeModeScope("catalog.find", "catalog.edit", actions = ["route"], agents = ["support", "billing"])
+    @CodeModeScope(CatalogFind::class, CatalogEdit::class, actions = ["route"], agents = ["support", "billing"])
     class Reviewer {
         lateinit var received: OperationContext
 
         @Action
-        @CodeModeScope("catalog.find", agents = ["support"])
+        @CodeModeScope(CatalogFind::class, agents = ["support"])
         @AchievesGoal(description = "Return a review")
         fun review(request: UserInput, context: OperationContext): Report {
             received = context
@@ -57,15 +62,15 @@ class OperationContextCodeModeTest {
     data class Note(val text: String)
 
     @Agent(description = "Supervise a review", planner = PlannerType.SUPERVISOR, scan = false)
-    @CodeModeScope("catalog.find", "catalog.check")
+    @CodeModeScope(CatalogFind::class, CatalogCheck::class)
     class SupervisedReview {
         @Action
-        @CodeModeScope("catalog.find")
+        @CodeModeScope(CatalogFind::class)
         fun collect(input: UserInput, context: OperationContext) =
             Note(context.codeMode().createObject<Report>(input.content).text)
 
         @Action
-        @CodeModeScope("catalog.check")
+        @CodeModeScope(CatalogCheck::class)
         @AchievesGoal(description = "Complete the review")
         fun finish(note: Note, context: OperationContext): Report =
             context.codeMode().createObject<Report>(note.text)
@@ -85,8 +90,8 @@ class OperationContextCodeModeTest {
                 mapOf("it" to UserInput("Review this")))
         }
         assertEquals("collect", model.toolCallsMade.single().toolName)
-        assertEquals(listOf(setOf("catalog.find"), setOf("catalog.check")),
-            provider.invocations.map { requireNotNull(it.second).operations })
+        assertEquals(listOf(setOf(CatalogFind::class.java), setOf(CatalogCheck::class.java)),
+            provider.invocations.map { requireNotNull(it.second).serviceTypes })
         supervisor.registeredChildren.zip(provider.invocations).forEach { (action, call) ->
             assertSame(action, call.first.operation)
             assertSame(action.codeModeScope, call.second)
@@ -120,7 +125,7 @@ class OperationContextCodeModeTest {
         assertSame(reviewer.received, context)
         assertSame(action, context.operation)
         assertSame(action.codeModeScope, scope)
-        assertEquals(setOf("catalog.find"), requireNotNull(scope).operations)
+        assertEquals(setOf(CatalogFind::class.java), requireNotNull(scope).serviceTypes)
         assertEquals(setOf("support"), scope.agents)
         assertTrue(scope.actions.isEmpty())
         assertEquals(listOf("Review this" to Report::class.java), provider.requests)
@@ -159,7 +164,8 @@ class RecordingCodeModeProvider(private val answer: Any) : CodeModeProvider {
         invocations.add(request.context to request.scope)
         return object : CodeMode() {
             override fun withServices(vararg services: Any) = error("Unexpected selection")
-            override fun withOperations(vararg names: String) = error("Unexpected selection")
+            override fun withViews(vararg types: Class<*>) = error("Unexpected selection")
+            override fun withOperations(vararg methods: KFunction<*>) = error("Unexpected selection")
             override fun withActions(vararg actions: String) = error("Unexpected selection")
             override fun withAgents(vararg agents: String) = error("Unexpected selection")
             override fun withAllApproved() = error("Unexpected selection")

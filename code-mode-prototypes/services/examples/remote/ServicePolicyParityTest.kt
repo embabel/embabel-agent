@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.remote
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.DenialPhase
 import com.embabel.agent.api.codemode.Disposition
@@ -46,7 +48,7 @@ class ServicePolicyParityTest {
     private fun checkPolicy(sandbox: ServiceSandbox) {
         val vault = Vault()
         val grants = mutableListOf<Boolean>()
-        val catalog = ServiceCatalog.of(vault).allowWrite("vault.issue") { args ->
+        val catalog = ServiceCatalog.of(vault).allowWrite(Vault::issue) { args ->
             // Issuing the token consumes the grant before the reply can be released.
             (args.path("id").asString() == "A" && vault.effects.isEmpty()).also { grants += it }
         }

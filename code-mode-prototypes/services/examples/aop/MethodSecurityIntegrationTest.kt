@@ -1,10 +1,10 @@
 package com.embabel.agent.codemode.prototype.services.aop
 
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.DenialPhase
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
-import com.embabel.agent.codemode.prototype.services.api.CodeModeWrite
 import com.embabel.agent.codemode.prototype.services.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.services.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.services.api.ServiceSandbox
@@ -24,6 +24,7 @@ import org.springframework.security.authorization.method.HandleAuthorizationDeni
 import org.springframework.security.authorization.method.MethodAuthorizationDeniedHandler
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.stereotype.Service
+import kotlin.reflect.KFunction
 
 class MethodSecurityIntegrationTest {
     @Test
@@ -31,8 +32,8 @@ class MethodSecurityIntegrationTest {
         AnnotationConfigApplicationContext(Observed::class.java).use { spring ->
             val bean = spring.getBean(Payments::class.java)
             assertEquals(1000, bean.masked())
-            checkDenied(bean, "masked", DenialPhase.BEFORE_INVOCATION)
-            checkDenied(bean, "charge", DenialPhase.BEFORE_INVOCATION)
+            checkDenied(bean, Payments::masked, DenialPhase.BEFORE_INVOCATION)
+            checkDenied(bean, Payments::charge, DenialPhase.BEFORE_INVOCATION)
         }
     }
 
@@ -40,7 +41,7 @@ class MethodSecurityIntegrationTest {
     fun `a custom publisher keeps control and an unobserved denial has unknown timing`() {
         AnnotationConfigApplicationContext(Custom::class.java).use { spring ->
             val custom = spring.getBean(Custom::class.java)
-            checkDenied(spring.getBean(Payments::class.java), "charge", DenialPhase.UNKNOWN)
+            checkDenied(spring.getBean(Payments::class.java), Payments::charge, DenialPhase.UNKNOWN)
             assertEquals(1, custom.published)
         }
     }
@@ -48,15 +49,15 @@ class MethodSecurityIntegrationTest {
     @Test
     fun `a Spring proxy without the observer still yields a conservative denial`() {
         AnnotationConfigApplicationContext(Basic::class.java).use { spring ->
-            checkDenied(spring.getBean(Payments::class.java), "charge", DenialPhase.UNKNOWN)
+            checkDenied(spring.getBean(Payments::class.java), Payments::charge, DenialPhase.UNKNOWN)
         }
     }
 
-    private fun checkDenied(bean: Payments, method: String, phase: DenialPhase) {
-        val catalog = ServiceCatalog.of(bean).allowWrite("payments.$method") { true }
+    private fun checkDenied(bean: Payments, method: KFunction<Int>, phase: DenialPhase) {
+        val catalog = ServiceCatalog.of(bean).allowWrite(method) { true }
         val env = ServiceEnvironment(catalog, Unit::class.java, Int::class.javaObjectType)
             .withAssessment { _, amount, _ -> Assessment.Supported(amount) }
-        val program = env.program("function main(input) { return payments.$method(); }")
+        val program = env.program("function main(input) { return payments.${method.name}(); }")
         val result = ServiceSandbox(RhinoProvider()).run(env, program, Unit)
         assertEquals(Status.AUTHORIZATION_DENIED, result.status)
         assertEquals(phase, result.receipts.single().denialPhase)

@@ -1,7 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.aop
 
-import com.embabel.agent.codemode.prototype.services.api.CodeModeRead
-import com.embabel.agent.codemode.prototype.services.api.CodeModeWrite
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.codemode.prototype.services.spring.CodeModeMethodSecurity
 import org.aspectj.lang.ProceedingJoinPoint
 import org.aspectj.lang.annotation.Around

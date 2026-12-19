@@ -7,6 +7,23 @@ Older logs and the CSV retain the original package and trace names. When reprodu
 an exact revision, use its [original settings](alternatives.md#running-an-older-example)
 and build its matching framework snapshot.
 
+## Typed scopes and Spring discovery
+
+The [stock example](api-review.md#does-the-model-use-the-descriptions) asks the same question
+twice. We changed which method described today's stock. The live author chose the matching
+method both times. The [recorded callbacks](../services/flows/service-intent/trace.txt) came
+from two remote Linux workers. Each made one call and the Action returned 17 units in both cases.
+After moving catalog validation to startup, we repeated the test with fresh drafts and workers.
+The prompts matched the recordings byte for byte. The new programs differed in whitespace
+and made the same two choices.
+
+The typed API passed 22 focused framework tests. A clean local prototype run passed 239 tests
+across 71 suites with 54 optional cases skipped. The [comparison probes](../tools/comparison/check.py)
+reproduced all 39 [recorded results](../services/flows/comparison-results.txt). The [Spring tests](../services/examples/environment/ServiceScanTest.kt)
+cover startup validation, both proxy styles, changing scoped targets and the narrower catalog
+seen by the author and program. The remote example exercises read selection. It does not
+establish that every description will produce the intended program.
+
 ## Query and service comparison
 
 [Follow the registered Action and both tool loops](query-and-services.md).

@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.writes
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Disposition
 import com.embabel.agent.api.codemode.Status
@@ -10,6 +12,7 @@ import com.embabel.agent.test.unit.FakeOperationContext
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import tools.jackson.module.kotlin.jacksonObjectMapper
+import kotlin.reflect.KFunction
 
 class WriteGrantTest {
     class Account {
@@ -23,6 +26,10 @@ class WriteGrantTest {
         fun internalAdjustment() = ++count
     }
 
+    class Missing {
+        @CodeModeWrite fun credit(id: String) = id.length
+    }
+
     private val account = Account()
     private val reads = ServiceCatalog.of(account)
     private val sandbox = ServiceSandbox(RhinoProvider())
@@ -32,10 +39,12 @@ class WriteGrantTest {
     fun `a write needs a selected annotated method and a host grant for this call`() {
         val args = jacksonObjectMapper().readTree("""{"id":"approved"}""")
         assertEquals(Reply.Denied, reads.invoke("account.credit", args))
-        for (name in listOf("missing.credit", "account.internalAdjustment", "account.balance")) {
-            assertThrows(IllegalArgumentException::class.java) { reads.allowWrite(name) { true } }
+        for (method in listOf<KFunction<*>>(Missing::credit, Account::internalAdjustment, Account::balance)) {
+            assertThrows(IllegalArgumentException::class.java) { reads.allowWrite(method) { true } }
         }
-        val catalog = reads.allowWrite("account.credit") { it.path("id").asString() == "approved" }
+        // A view grant names one write only when the view has exactly one eligible write.
+        assertThrows(IllegalArgumentException::class.java) { reads.allowWrite(Account::class.java) { true } }
+        val catalog = reads.allowWrite(Account::credit) { it.path("id").asString() == "approved" }
         assertEquals(listOf("account.balance"), reads.functions.map { it.operation })
         assertEquals(listOf("account.credit"), catalog.functions.filter { it.isWrite }.map { it.operation })
         assertEquals(Reply.Denied, catalog.invoke("account.credit", args))
@@ -51,9 +60,9 @@ class WriteGrantTest {
 
     @Test
     fun `removing the write invalidates saved code and a fresh grant can still deny it`() {
-        val program = checked(reads.allowWrite("account.credit") { true }).program(script)
+        val program = checked(reads.allowWrite(Account::credit) { true }).program(script)
         assertEquals(Status.REFUSED, sandbox.run(checked(reads), program, Unit).status)
-        val revoked = checked(reads.allowWrite("account.credit") { false })
+        val revoked = checked(reads.allowWrite(Account::credit) { false })
         val denied = sandbox.run(revoked, program, Unit)
         assertEquals(Disposition.DENIED, denied.receipts.single().disposition)
         assertNull(denied.value)
@@ -62,7 +71,7 @@ class WriteGrantTest {
 
     @Test
     fun `a caught budget denial does not roll back a completed effect`() {
-        val env = checked(reads.allowWrite("account.credit") { true })
+        val env = checked(reads.allowWrite(Account::credit) { true })
         val twice = env.program("""
             function main(input) {
               var first = account.credit('approved');
@@ -78,7 +87,7 @@ class WriteGrantTest {
 
     @Test
     fun `losing authority after dispatch withholds the result but leaves the effect`() {
-        val env = checked(reads.allowWrite("account.credit") { account.count == 0 })
+        val env = checked(reads.allowWrite(Account::credit) { account.count == 0 })
         val outcome = sandbox.run(env, env.program(script), Unit)
         assertEquals(Disposition.DENIED, outcome.receipts.single().disposition)
         assertNull(outcome.value)
@@ -87,7 +96,7 @@ class WriteGrantTest {
 
     @Test
     fun `createObject hides granted writes while a raw write contract still requires assessment`() {
-        val catalog = reads.allowWrite("account.credit") { true }
+        val catalog = reads.allowWrite(Account::credit) { true }
         val context = FakeOperationContext.create()
         context.expectResponse(Draft("""
             function main(input) {

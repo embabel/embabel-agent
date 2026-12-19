@@ -1,6 +1,6 @@
 package com.embabel.agent.codemode.prototype.services.scenarios
 
-import com.embabel.agent.codemode.prototype.services.api.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeRead
 import org.springframework.jdbc.core.ResultSetExtractor
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.jdbc.datasource.SingleConnectionDataSource

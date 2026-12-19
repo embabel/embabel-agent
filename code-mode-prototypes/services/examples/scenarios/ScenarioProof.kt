@@ -1,13 +1,13 @@
 package com.embabel.agent.codemode.prototype.services.scenarios
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.codemode.prototype.sandbox.api.Draft
 import com.embabel.agent.codemode.prototype.sandbox.api.Outcome
 import com.embabel.agent.codemode.prototype.sandbox.api.Program
 import com.embabel.agent.codemode.prototype.sandbox.live.LiveAuthor
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
-import com.embabel.agent.codemode.prototype.services.api.CodeModeRead
-import com.embabel.agent.codemode.prototype.services.api.CodeModeWrite
 import com.embabel.agent.codemode.prototype.services.api.ServiceSandbox
 import com.embabel.agent.codemode.prototype.services.remote.RemoteProvider
 import com.embabel.agent.codemode.prototype.usecases.FlowLog

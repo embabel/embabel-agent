@@ -1,5 +1,8 @@
 package com.embabel.agent.codemode.prototype.services.examples;
 
+import com.embabel.agent.api.annotation.CodeModeParam;
+import com.embabel.agent.api.annotation.CodeModeRead;
+import com.embabel.agent.api.annotation.CodeModeService;
 import com.embabel.agent.api.codemode.Status;
 import com.embabel.agent.codemode.prototype.sandbox.api.Draft;
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider;
@@ -17,10 +20,10 @@ public class JavaServiceTest {
     public record Match(String name, int metres) {}
     public record Selection(List<Match> places) {}
 
-    @ScriptService(name = "places", description = "Search nearby places")
+    @CodeModeService(name = "places", description = "Search nearby places")
     public interface Directory {
-        @ScriptRead(description = "Matches in walking order", maxCalls = 1)
-        List<Match> search(@ScriptParam(name = "term", description = "Requested category") String term);
+        @CodeModeRead(description = "Matches in walking order", maxCalls = 1)
+        List<Match> search(@CodeModeParam(name = "term", description = "Requested category") String term);
     }
 
     @Test
@@ -41,5 +44,9 @@ public class JavaServiceTest {
         assertEquals(new Selection(List.of(new Match("coffee house", 250))),
                 sandbox.run(env, supplied, new Request("coffee")).getValue());
         assertEquals(1, context.getLlmInvocations().size());
+        var prompt = context.getLlmInvocations().getFirst().getPrompt();
+        assertTrue(prompt.contains("Search nearby places"));
+        assertTrue(prompt.contains("Matches in walking order"));
+        assertTrue(prompt.contains("term: Requested category"));
     }
 }

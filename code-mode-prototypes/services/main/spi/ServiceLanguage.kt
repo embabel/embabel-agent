@@ -19,6 +19,12 @@ object JavaScript : ServiceLanguage {
             appendLine("Use ES5 syntax with var, arrays and plain objects. No imports, async, Markdown or type annotations.")
             appendLine("Call the listed functions directly using positional arguments. They return values or throw.")
             appendLine("The signatures use integer for a signed 32-bit number and T[] for an array of T.")
+            // A hoisted var can hide a host service even on the right side of its own initializer.
+            val services = functions.map { it.service }.distinct()
+            if (services.isNotEmpty()) {
+                appendLine("Do not declare local variables named ${services.joinToString(", ")}. " +
+                    "Use different names for the replies.")
+            }
         }.trimEnd()
 
     // All interpolated names are validated identifiers. Descriptions and application data stay out of source.

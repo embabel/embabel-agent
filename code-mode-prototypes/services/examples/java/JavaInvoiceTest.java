@@ -1,5 +1,8 @@
 package com.embabel.agent.codemode.prototype.services.examples;
 
+import com.embabel.agent.api.annotation.CodeModeParam;
+import com.embabel.agent.api.annotation.CodeModeRead;
+import com.embabel.agent.api.annotation.CodeModeService;
 import com.embabel.agent.api.codemode.Status;
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider;
 import com.embabel.agent.codemode.prototype.services.api.*;
@@ -19,10 +22,10 @@ public class JavaInvoiceTest {
     public record Invoice(List<Line> lines) {}
     public record Total(int cents) {}
 
-    @ScriptService(name = "billing", description = "Invoice amounts in cents")
+    @CodeModeService(name = "billing", description = "Invoice amounts in cents")
     public interface Billing {
         @CodeModeRead(maxCalls = 1)
-        Total subtotal(@ScriptParam(name = "lines") List<Line> items);
+        Total subtotal(@CodeModeParam(name = "lines") List<Line> items);
     }
 
     @Test
@@ -47,7 +50,7 @@ public class JavaInvoiceTest {
     }
 
     public interface OptionalLines {
-        @CodeModeRead int sum(@ScriptParam(name = "items") List<@Nullable Line> items);
+        @CodeModeRead int sum(@CodeModeParam(name = "items") List<@Nullable Line> items);
     }
 
     public interface OptionalBatches {

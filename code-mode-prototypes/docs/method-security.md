@@ -40,7 +40,7 @@ class MethodSecurityConfig {
 }
 ```
 
-An Action declaring `@CodeModeScope("personalStatements.read")` can use `context.codeMode()` without repeating the selection. Scope controls which methods appear. Spring still decides whether the authenticated caller may read the requested owner's data.
+An Action declaring `@CodeModeScope(PersonalStatements::class)` can use `context.codeMode()` without repeating the selection. Scope controls which methods appear. Spring still decides whether the authenticated caller may read the requested owner's data.
 
 [ServiceSandbox](../services/main/api/ServiceSandbox.kt) uses the waiting caller for every selected receiver, including plain objects. Narrowing a mixed catalog or changing its language cannot change that default. `ServiceSandbox(provider, CallbackThread.PROVIDER)` explicitly dispatches on the provider thread. See the [dispatch controls](../services/examples/ServiceCatalogTest.kt).
 

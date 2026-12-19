@@ -112,7 +112,11 @@ public class RenewalComparisonProbe {
                 var contract = prompt.replace(task, "<request>");
                 if (previousContract != null) check(previousContract.equals(contract), prompt);
                 previousContract = contract;
-                check(prompt.strip().equals(Files.readString(folder.resolve("prompt.txt")).strip()), prompt);
+                // Keep the original author prompts intact. Only the JavaScript naming hint is new.
+                var original = Files.readString(folder.resolve("prompt.txt")).strip();
+                var guidance = "Do not declare local variables named customerService, orderService, pricingService. "
+                    + "Use different names for the replies.";
+                check(prompt.strip().equals(original.replace("\nTask: ", "\n" + guidance + "\nTask: ")), prompt);
                 for (var expected : List.of(task, "customerService.renewing", "orderService.completed", "pricingService.eligible", "{customerIds: string[]}"))
                     check(prompt.contains(expected), prompt);
                 for (var hidden : List.of("applyDiscount", "internalNotes", "C41", "C25", "C73"))

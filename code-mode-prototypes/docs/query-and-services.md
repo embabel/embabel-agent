@@ -25,10 +25,14 @@ and service calls on one business question. We didn't benchmark cost or speed.
 ```kotlin
 @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
 @AchievesGoal(description = "Return a customer follow-up report")
-@CodeModeScope("salesReports.sql", "incidentDesk.active", "supportTeam.owner", "offerDesk.quote")
+@CodeModeScope(SalesReports::class, IncidentDesk::class, SupportTeam::class, OfferDesk::class)
 fun review(request: UserInput, context: OperationContext): FollowUpReport =
     context.codeMode().createObject<FollowUpReport>(request.content)
 ```
+
+This is the current typed declaration. The original recording selected the same four operations by name.
+Today the JavaScript author also gets a reminder to keep service names free of local variables.
+The replay checks that the rest of the prompt still matches the recording.
 
 The application owns the four reads and `FollowUpReport`, a list of customer IDs,
 net cents and routes. The question supplied the business rule. Use paid orders

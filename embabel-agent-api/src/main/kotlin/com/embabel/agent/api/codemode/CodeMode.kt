@@ -17,13 +17,16 @@ package com.embabel.agent.api.codemode
 
 import org.jetbrains.annotations.ApiStatus
 import tools.jackson.databind.JsonNode
+import kotlin.reflect.KFunction
 
 /**
  * One invocation against the platform's programming environment. Selectors return new
- * invocations and cannot expand the Action's scope. A missing declaration requires explicit
+ * invocations and cannot expand the Action's scope. A provider without a default requires explicit
  * selection. Repeating a selector narrows it, exact operations limit whole receivers, and
- * selectors for different groups compose. The provider enforces these rules before authoring
- * and again at execution. A declaration or selector cannot confer write authority.
+ * selectors for different groups compose. [withViews] and [withOperations] narrow the same
+ * service group. Views and operations resolve by exact type and method, never by name.
+ * The provider enforces these rules before authoring and again at execution.
+ * A declaration or selector cannot confer write authority.
  */
 @ApiStatus.Experimental
 abstract class CodeMode {
@@ -32,7 +35,11 @@ abstract class CodeMode {
 
     open fun withServices(services: Iterable<Any>): CodeMode = withServices(*services.toList().toTypedArray())
 
-    abstract fun withOperations(vararg names: String): CodeMode
+    /** Select registered declaring service views by exact class or interface. */
+    abstract fun withViews(vararg types: Class<*>): CodeMode
+
+    /** Select exact operations by unbound Kotlin function reference, such as `Tools::incident`. */
+    abstract fun withOperations(vararg methods: KFunction<*>): CodeMode
 
     abstract fun withActions(vararg actions: String): CodeMode
 

@@ -1,5 +1,6 @@
 package com.embabel.agent.codemode.prototype.services.scenarios
 
+import com.embabel.agent.api.annotation.CodeModeRead
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.codemode.prototype.sandbox.api.Draft
 import com.embabel.agent.codemode.prototype.sandbox.live.LiveAuthor
@@ -163,7 +164,13 @@ class FollowUpActionTest {
                 val draft = checkNotNull(source)
                 val prompt = if (author is ScriptedLlmOperations) author.promptsReceived.single()
                     else Files.readString(generated.resolve("prompt.txt"))
-                if (live == null) assertEquals(Files.readString(recordings.resolve("prompt.txt")).trim(), prompt.trim())
+                if (live == null) {
+                    // The recorded draft predates the instruction about JavaScript name shadowing.
+                    val original = Files.readString(recordings.resolve("prompt.txt")).trim()
+                    val guidance = "Do not declare local variables named incidentDesk, offerDesk, salesReports, supportTeam. " +
+                        "Use different names for the replies."
+                    assertEquals(original.replaceFirst("Task: ", guidance + "\nTask: "), prompt.trim())
+                }
                 assertTrue(QUESTION in prompt && fixture.catalog.functions.all { it.operation in prompt })
                 assertFalse(hiddenExamples.any { it in prompt || it in draft })
                 if (remote != null) {

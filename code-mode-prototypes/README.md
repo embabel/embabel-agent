@@ -7,12 +7,15 @@ services. See the [comparison matrix](docs/framework-comparison.md) beside typed
 direct-return tools, and the [query and service demo](docs/query-and-services.md) for the main example.
 The [review guide](docs/review-guide.md) has the rest. The [team presentation (PDF)](docs/code-mode-review.pdf) covers the framework comparison and product review.
 
+[What happens the second time someone asks?](docs/future-work.md) We'd like feedback on
+saving and sharing approved programs, reusing service replies and tracing a run.
+
 | Question | Short answer |
 | --- | --- |
 | What does a developer gain | A new question can run without a new method. The program decides its next call from real replies inside the worker, and replies need not reach the authoring model. |
 | Who runs the Action | The agent executes a registered Action. In a planned workflow the planner can choose it. The planner does not select guest calls. |
 | Who opts into code mode | The developer, with `context.codeMode()` inside that Action. |
-| Who chooses the callable methods | The application, through a provider and `@CodeModeScope`, selectors or `withAllApproved()`. |
+| Who chooses the callable methods | The application can enable discovery of all annotated reads, declare a typed scope or pass injected beans. |
 | Who writes the program and who decides calls | A model writes it, or the developer supplies one that was human-written or generated earlier. Once running, the program picks which approved calls to make and the host checks each call against the application's grants and advice. |
 | Existing capabilities | Actions, tool loops, direct-return tools and supervisors stay as they are. A single query or a stable rule is often better served by them. |
 | Additions | A scope annotation, the `codeMode()` entry point, a provider SPI and outcome types in the Agent API. Workers, providers and the sandbox are prototypes. |
@@ -78,7 +81,7 @@ For one query Embabel's existing direct-return tool is a strong choice.
 ## What does the application have to do?
 
 Register a [programming environment](docs/api-review.md#start-with-a-registered-environment)
-and choose which methods a program may call. If the same selection applies every time,
+or [enable discovery of all annotated Spring reads](docs/api-review.md#let-spring-find-the-reads). To set a narrower default,
 declare [`@CodeModeScope` on the agent or Action](docs/api-review.md#declare-a-scope-once).
 That leaves the [investigation Action](services/examples/environment/InvestigationTest.kt) with one line.
 

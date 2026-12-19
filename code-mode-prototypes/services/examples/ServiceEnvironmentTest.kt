@@ -1,5 +1,8 @@
 package com.embabel.agent.codemode.prototype.services.api
 
+import com.embabel.agent.api.annotation.CodeModeParam
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeService
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.DenialPhase
 import com.embabel.agent.api.codemode.Disposition
@@ -15,12 +18,12 @@ class ServiceEnvironmentTest {
     data class Request(val sku: String)
     data class Quote(val cents: Int)
 
-    @ScriptService("prices", "Retail prices in cents")
+    @CodeModeService(name = "prices", description = "Retail prices in cents")
     class Prices(private val unit: Int) {
         var calls = 0
 
-        @ScriptRead("Return the total price", maxCalls = 1)
-        fun quote(@ScriptParam("sku", "Catalog identifier") sku: String, quantity: Int): Quote {
+        @CodeModeRead("Return the total price", maxCalls = 1)
+        fun quote(@CodeModeParam(name = "sku", description = "Catalog identifier") sku: String, quantity: Int): Quote {
             calls++
             require(sku.isNotBlank())
             return Quote(unit * quantity)

@@ -1,11 +1,11 @@
 package com.embabel.agent.codemode.prototype.services.examples
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeService
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.annotation.LlmTool
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.codemode.prototype.sandbox.api.Reply
-import com.embabel.agent.codemode.prototype.services.api.CodeModeRead
-import com.embabel.agent.codemode.prototype.services.api.CodeModeWrite
-import com.embabel.agent.codemode.prototype.services.api.ScriptService
 import com.embabel.agent.codemode.prototype.services.api.ServiceCatalog
 import org.aopalliance.intercept.MethodInterceptor
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -83,7 +83,7 @@ class ServiceOptInTest {
         }
     }
 
-    @ScriptService("stock", "Inventory totals")
+    @CodeModeService(name = "stock", description = "Inventory totals")
     class NamedService {
         @CodeModeRead("Count in stock", maxCalls = 2)
         fun count() = 5
@@ -132,7 +132,7 @@ class ServiceOptInTest {
         val empty = ServiceCatalog.of(WriteOnly())
         assertTrue(empty.functions.isEmpty())
         assertEquals(Reply.Denied, empty.invoke("writeOnly.reserve", json.createObjectNode(), true))
-        val writable = empty.allowWrite("writeOnly.reserve") { true }
+        val writable = empty.allowWrite(WriteOnly::reserve) { true }
         assertTrue(writable.functions.single().isWrite)
         assertTrue(writable.readOnly().functions.isEmpty())
         assertEquals(Reply.Released(json.readTree("1")), writable.invoke("writeOnly.reserve", json.createObjectNode(), true))

@@ -25,7 +25,8 @@ import org.jetbrains.annotations.ApiStatus
 /**
  * Platform-local binding for code mode. Resolve fresh authority for this caller on each
  * invocation and enforce [CodeModeRequest.scope] in the host, the worker bindings and the author prompt.
- * A null scope requires explicit selection. Never infer a write grant from a declaration.
+ * Without a scope require a selection unless the host opted into a default read catalog.
+ * A declaration or a default never grants a write.
  */
 @ApiStatus.Experimental
 fun interface CodeModeProvider {

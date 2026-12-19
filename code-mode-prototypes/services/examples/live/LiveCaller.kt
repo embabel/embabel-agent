@@ -3,6 +3,8 @@ package com.embabel.agent.codemode.prototype.services.live
 import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Disposition
@@ -99,7 +101,7 @@ fun main(args: Array<String>) {
             spring.refresh()
             val bean = spring.getBean(TicketService::class.java)
             check(AopUtils.isCglibProxy(bean))
-            val catalog = ServiceCatalog.of(bean).allowWrite(WRITE) { it.path("key").asString() == KEY }
+            val catalog = ServiceCatalog.of(bean).allowWrite(TicketService::record) { it.path("key").asString() == KEY }
             val environment = ServiceEnvironment(catalog, Unit::class.java, Boolean::class.javaObjectType)
                 .withAssessment { _, value, calls ->
                     if (value && calls.map { it.operation } == listOf(READ, WRITE) &&

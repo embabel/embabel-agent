@@ -3,9 +3,9 @@ package com.embabel.agent.codemode.prototype.services.scenarios
 import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
+import com.embabel.agent.api.annotation.CodeModeRead
 import com.embabel.agent.api.annotation.CodeModeScope
 import com.embabel.agent.api.common.OperationContext
-import com.embabel.agent.codemode.prototype.services.api.CodeModeRead
 import com.embabel.agent.core.ActionRetryPolicy
 import com.embabel.agent.domain.io.UserInput
 import org.springframework.stereotype.Service
@@ -17,7 +17,7 @@ data class FollowUpReport(val rows: List<FollowUp>)
 class FollowUpAgent {
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Return a customer follow-up report")
-    @CodeModeScope("salesReports.sql", "incidentDesk.active", "supportTeam.owner", "offerDesk.quote")
+    @CodeModeScope(SalesReports::class, IncidentDesk::class, SupportTeam::class, OfferDesk::class)
     fun review(request: UserInput, context: OperationContext): FollowUpReport =
         context.codeMode().createObject<FollowUpReport>(request.content)
 }

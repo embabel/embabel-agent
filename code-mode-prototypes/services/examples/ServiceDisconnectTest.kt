@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.examples
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Disposition
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.sandbox.api.*
@@ -28,7 +30,7 @@ class ServiceDisconnectTest {
         val checking = CountDownLatch(1)
         val closing = CountDownLatch(1)
         val printer = Printer()
-        val catalog = ServiceCatalog.of(printer).allowWrite("printer.issue") {
+        val catalog = ServiceCatalog.of(printer).allowWrite(Printer::issue) {
             checking.countDown()
             assertTrue(closing.await(2, TimeUnit.SECONDS))
             true

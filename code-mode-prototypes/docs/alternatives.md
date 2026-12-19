@@ -127,11 +127,11 @@ do that work by hand.
 The framework now [resolves the scope during registration](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopes.kt).
 The platform supplies a provider. The provider builds the current caller's view
 when the Action calls `context.codeMode()`. A method declaration can narrow the
-agent's scope. Without a declaration, the caller makes an explicit selection.
+agent's scope. Without a declaration, the caller makes an explicit selection unless the application enabled the [Spring read catalog](api-review.md#let-spring-find-the-reads).
 
 ### Why not give the program everything?
 
-I don’t want to give an Action access to a new bean just because someone deployed it. Passing the entire Spring context or blackboard would also make it
+An application can now opt into every annotated read with `@EnableCodeModeServices`. Adding a new read expands every unscoped Action using that provider. Passing the entire Spring context or blackboard would also make it
 very hard to say what data we just sent to a remote worker. We use explicit views
 for facts, tools and knowledge. Listing agents or Actions exposes selected metadata.
 It doesn't run them. A developer can still opt into the current approved catalog

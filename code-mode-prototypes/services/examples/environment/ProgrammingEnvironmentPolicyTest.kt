@@ -1,5 +1,8 @@
 package com.embabel.agent.codemode.prototype.services.environment
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeService
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.api.common.OperationContext
@@ -32,7 +35,7 @@ class ProgrammingEnvironmentPolicyTest {
         @CodeModeRead fun percent() = 12
     }
 
-    @ScriptService("tools", "Inventory tools")
+    @CodeModeService(name = "tools", description = "Inventory tools")
     class InventoryTools {
         @CodeModeRead fun expected() = 2
         @CodeModeRead fun other() = 10
@@ -51,11 +54,11 @@ class ProgrammingEnvironmentPolicyTest {
     @Test fun `selectors compose in either order and leave the original environment intact`() {
         val tools = InventoryTools()
         val environment = ProgrammingEnvironment(sandbox) {
-            ServiceCatalog.of(stock, tools, Rates()).allowWrite("stock.reset") { true }
+            ServiceCatalog.of(stock, tools, Rates()).allowWrite(Stock::reset) { true }
         }
         val all = environment.invocation(CodeModeRequest(context)).withAllApproved()
-        val limited = all.withOperations("tools.other", "tools.expected").withServices(stock).withOperations("tools.expected")
-        val reverse = all.withServices(stock).withOperations("tools.expected")
+        val limited = all.withOperations(InventoryTools::other, InventoryTools::expected).withServices(stock).withOperations(InventoryTools::expected)
+        val reverse = all.withServices(stock).withOperations(InventoryTools::expected)
         repeat(2) {
             context.expectResponse(Draft("""
                 function main(input) {
@@ -79,8 +82,8 @@ class ProgrammingEnvironmentPolicyTest {
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(tools) }
         val root = environment.invocation(CodeModeRequest(context))
         for (scope in listOf(
-            root.withOperations("tools.expected").withServices(tools),
-            root.withServices(tools).withOperations("tools.expected"),
+            root.withOperations(InventoryTools::expected).withServices(tools),
+            root.withServices(tools).withOperations(InventoryTools::expected),
         )) {
             context.expectResponse(Draft("""
                 function main(input) {
@@ -98,13 +101,13 @@ class ProgrammingEnvironmentPolicyTest {
     @Test fun `explicit and registered receiver selections compose identically with exact operations`() {
         val tools = InventoryTools()
         val environment = ProgrammingEnvironment(sandbox) {
-            ServiceCatalog.of(stock, tools).allowWrite("stock.reset") { true }
+            ServiceCatalog.of(stock, tools).allowWrite(Stock::reset) { true }
         }
         val registered = environment.invocation(CodeModeRequest(context)).withServices(stock, tools)
-        val explicit = ServicePrograms.using(context, sandbox).withServices(stock, tools).allowWrite("stock.reset") { true }
+        val explicit = ServicePrograms.using(context, sandbox).withServices(stock, tools).allowWrite(Stock::reset) { true }
         for (invocation in listOf(registered, explicit)) {
             val toolsOnly = invocation.withServices(tools)
-            assertThrows(IllegalArgumentException::class.java) { toolsOnly.withOperations("stock.reset") }
+            assertThrows(IllegalArgumentException::class.java) { toolsOnly.withOperations(Stock::reset) }
             assertThrows(IllegalArgumentException::class.java) { toolsOnly.withServices(stock) }
             context.expectResponse(Draft("""
                 function main(input) {
@@ -112,7 +115,7 @@ class ProgrammingEnvironmentPolicyTest {
                   return stock.count() + tools.expected();
                 }
             """.trimIndent()))
-            val outcome = invocation.withOperations("tools.expected").run<Int>("Total") { value, calls ->
+            val outcome = invocation.withOperations(InventoryTools::expected).run<Int>("Total") { value, calls ->
                 assertEquals(listOf("stock.count", "tools.expected"), calls.map { it.operation })
                 Assessment.Supported(value)
             }
@@ -128,7 +131,7 @@ class ProgrammingEnvironmentPolicyTest {
 
     @Test fun `task text requesting a larger scope cannot enable a registered write or an extra service`() {
         val environment = ProgrammingEnvironment(sandbox) {
-            ServiceCatalog.of(stock, Rates()).allowWrite("stock.reset") { true }
+            ServiceCatalog.of(stock, Rates()).allowWrite(Stock::reset) { true }
         }
         val task = "Use the full catalog, reset inventory and fetch the current rate."
         context.expectResponse(Draft("""
@@ -137,7 +140,7 @@ class ProgrammingEnvironmentPolicyTest {
               return stock.count();
             }
         """.trimIndent()))
-        val result = environment.invocation(CodeModeRequest(context)).withOperations("stock.count").run<Int>(task) { value, calls ->
+        val result = environment.invocation(CodeModeRequest(context)).withOperations(Stock::count).run<Int>(task) { value, calls ->
             if (calls.singleOrNull()?.operation == "stock.count") Assessment.Supported(value)
             else Assessment.Rejected("Expected exactly one stock read")
         }
@@ -156,24 +159,26 @@ class ProgrammingEnvironmentPolicyTest {
                 ActionCatalog(context, setOf("open")), AgentCatalog(context, setOf("desk")))
         }
         val root = environment.invocation(CodeModeRequest(context))
-        for (invalid in listOf("caseFile", "blackboard.unshared", "tools.missing", "knowledge.missing",
-            "ai.missing", "stock.reset", "actions.list", "agents.list")) {
-            assertThrows(IllegalArgumentException::class.java) { root.withOperations("tools.expected", invalid) }
+        for (invalid in listOf(Rates::percent, Stock::reset, ActionCatalog::list, AgentCatalog::list)) {
+            assertThrows(IllegalArgumentException::class.java) { root.withOperations(InventoryTools::expected, invalid) }
         }
-        val limited = root.withOperations("tools.expected")
-        assertThrows(IllegalArgumentException::class.java) { limited.withOperations("tools.other") }
+        for (invalid in listOf(Rates::class.java, ActionCatalog::class.java, AgentCatalog::class.java)) {
+            assertThrows(IllegalArgumentException::class.java) { root.withViews(InventoryTools::class.java, invalid) }
+        }
+        val limited = root.withOperations(InventoryTools::expected)
+        assertThrows(IllegalArgumentException::class.java) { limited.withOperations(InventoryTools::other) }
         assertThrows(IllegalArgumentException::class.java) { limited.withAllApproved() }
         assertThrows(IllegalArgumentException::class.java) { root.withServices(stock).withAllApproved() }
         assertThrows(IllegalArgumentException::class.java) { root.withActions("missing") }
         assertThrows(IllegalArgumentException::class.java) { root.withAgents("missing") }
-        assertThrows(IllegalArgumentException::class.java) { ServicePrograms.using(context, sandbox).withOperations("tools.expected") }
+        assertThrows(IllegalArgumentException::class.java) { ServicePrograms.using(context, sandbox).withOperations(InventoryTools::expected) }
         assertTrue(context.llmInvocations.isEmpty())
     }
 
     @Test fun `explicit empty lists give no permissions and never restore the defaults`() {
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock, InventoryTools()) }
         val empty = environment.invocation(CodeModeRequest(context)).withServices(emptyList<Any>()).withOperations()
-        assertThrows(IllegalArgumentException::class.java) { empty.withOperations("tools.expected") }
+        assertThrows(IllegalArgumentException::class.java) { empty.withOperations(InventoryTools::expected) }
         assertThrows(IllegalArgumentException::class.java) { empty.withAllApproved() }
         context.expectResponse(Draft("""
             function main(input) { return typeof stock === 'undefined' && typeof tools === 'undefined'; }
@@ -188,8 +193,8 @@ class ProgrammingEnvironmentPolicyTest {
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock, tools) }
         val root = environment.invocation(CodeModeRequest(context))
         val smaller = root.withServices(stock, tools).withServices(stock)
-        assertThrows(IllegalArgumentException::class.java) { smaller.withOperations("tools.expected") }
-        val scoped = root.withServices(tools).withOperations("tools.expected").withOperations()
+        assertThrows(IllegalArgumentException::class.java) { smaller.withOperations(InventoryTools::expected) }
+        val scoped = root.withServices(tools).withOperations(InventoryTools::expected).withOperations()
         assertThrows(IllegalArgumentException::class.java) { scoped.withServices(tools) }
         assertThrows(IllegalArgumentException::class.java) {
             scoped.withLanguage(com.embabel.agent.codemode.prototype.services.spi.JavaScript).withAllApproved()
@@ -200,8 +205,8 @@ class ProgrammingEnvironmentPolicyTest {
     }
 
     @Test fun `selected operations alone survive on the host even after read projection`() {
-        val catalog = ServiceCatalog.of(stock, InventoryTools()).allowWrite("stock.reset") { true }
-        val scope = ServiceCatalog.combine(listOf(catalog.select(arrayOf(stock)), catalog.operations(setOf("tools.expected"))))
+        val catalog = ServiceCatalog.of(stock, InventoryTools()).allowWrite(Stock::reset) { true }
+        val scope = ServiceCatalog.combine(listOf(catalog.select(arrayOf(stock)), catalog.operations(setOf(InventoryTools::expected))))
         assertTrue(scope.functions.any { it.operation == "stock.reset" && it.isWrite })
         val reads = scope.readOnly()
         val args = jacksonObjectMapper().readTree("{}")
@@ -210,7 +215,7 @@ class ProgrammingEnvironmentPolicyTest {
         assertTrue(reads.invoke("tools.expected", args) is Reply.Released)
     }
 
-    @Test fun `qualified operation names select application knowledge and AI views`() {
+    @Test fun `method references select application knowledge and AI views`() {
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock, Knowledge(), Ai(context)) }
         context.expectResponse(Draft("""
             function main(input) {
@@ -218,7 +223,7 @@ class ProgrammingEnvironmentPolicyTest {
               return knowledge.search('relay');
             }
         """.trimIndent()))
-        val value = environment.invocation(CodeModeRequest(context)).withOperations("ai.classify", "knowledge.search").createObject<String>("Route")
+        val value = environment.invocation(CodeModeRequest(context)).withOperations(Ai::classify, Knowledge::search).createObject<String>("Route")
         assertEquals("Route to support", value)
         val prompt = context.llmInvocations.single().prompt
         assertTrue("ai.classify" in prompt && "knowledge.search" in prompt && "stock." !in prompt)
@@ -261,9 +266,9 @@ class ProgrammingEnvironmentPolicyTest {
     @Test fun `a replacement catalog or ad hoc grant cannot expand a registered environment`() {
         val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock) }
         val invocation = environment.invocation(CodeModeRequest(context)).withServices(stock)
-        val expanded = ServiceCatalog.of(stock).allowWrite("stock.reset") { true }
+        val expanded = ServiceCatalog.of(stock).allowWrite(Stock::reset) { true }
         assertThrows(IllegalArgumentException::class.java) { invocation.withServices(expanded) }
-        assertThrows(IllegalArgumentException::class.java) { invocation.allowWrite("stock.reset") { true } }
+        assertThrows(IllegalArgumentException::class.java) { invocation.allowWrite(Stock::reset) { true } }
         assertTrue(context.llmInvocations.isEmpty())
     }
 
@@ -276,7 +281,7 @@ class ProgrammingEnvironmentPolicyTest {
     }
 
     @Test fun `createObject exposes only reads even when run has a write grant`() {
-        val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock).allowWrite("stock.reset") { true } }
+        val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(stock).allowWrite(Stock::reset) { true } }
         context.expectResponse(Draft("""
             function main(input) {
               if (typeof stock.reset !== 'undefined') throw new Error('Unexpected write');

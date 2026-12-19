@@ -1,5 +1,6 @@
 package com.embabel.agent.codemode.prototype.services.aop
 
+import com.embabel.agent.api.annotation.CodeModeRead
 import com.embabel.agent.api.codemode.DenialPhase
 import com.embabel.agent.api.codemode.Disposition
 import com.embabel.agent.api.codemode.Status
@@ -9,7 +10,6 @@ import com.embabel.agent.codemode.prototype.sandbox.spi.AttemptHandle
 import com.embabel.agent.codemode.prototype.sandbox.spi.HostPort
 import com.embabel.agent.codemode.prototype.sandbox.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
-import com.embabel.agent.codemode.prototype.services.api.CodeModeRead
 import com.embabel.agent.codemode.prototype.services.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.services.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.services.api.ServiceSandbox

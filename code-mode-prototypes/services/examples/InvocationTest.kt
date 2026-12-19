@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.examples
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.sandbox.api.Control
 import com.embabel.agent.codemode.prototype.sandbox.api.Draft

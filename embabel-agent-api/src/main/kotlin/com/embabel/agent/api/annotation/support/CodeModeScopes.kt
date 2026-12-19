@@ -49,8 +49,13 @@ internal class CodeModeScopes(
     private fun resolve(element: AnnotatedElement, parent: CodeModeSelection?): CodeModeSelection? {
         val declarations = MergedAnnotations.from(element, MergedAnnotations.SearchStrategy.TYPE_HIERARCHY)
             .stream(CodeModeScope::class.java)
-            .map { it.synthesize() }
-            .map { CodeModeSelection(it.value.toSet(), it.actions.toSet(), it.agents.toSet()) }
+            .map {
+                CodeModeSelection(
+                    it.getClassArray("value").toSet(),
+                    it.getStringArray("actions").toSet(),
+                    it.getStringArray("agents").toSet(),
+                )
+            }
             .toList()
         val selected = declarations.firstOrNull() ?: return parent
         // An override must also respect inherited declarations, including those on interfaces.

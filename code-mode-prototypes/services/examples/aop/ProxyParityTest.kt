@@ -75,7 +75,7 @@ class ProxyParityTest {
             val trace = spring.getBean(CallTrace::class.java)
             val jdbc = spring.getBean(JdbcTemplate::class.java)
             val outer = TransactionTemplate(spring.getBean(JdbcTransactionManager::class.java)).apply { name = "caller" }
-            val catalog = ServiceCatalog.of(service).allowWrite(APPLY) { it.path("customerId").asString() == request.customerId }
+            val catalog = ServiceCatalog.of(service).allowWrite(SecuredPricing::applyDiscount) { it.path("customerId").asString() == request.customerId }
             val env = ServiceEnvironment(catalog, Renewal::class.java, Int::class.javaObjectType)
                 .withAssessment { input, amount, calls ->
                     val write = calls.singleOrNull()

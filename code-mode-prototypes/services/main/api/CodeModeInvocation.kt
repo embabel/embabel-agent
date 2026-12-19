@@ -8,6 +8,7 @@ import com.embabel.agent.codemode.prototype.services.spi.JavaScript
 import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 import tools.jackson.databind.JsonNode
 import java.util.function.Predicate
+import kotlin.reflect.KFunction
 
 /** A configured environment sets the maximum visibility. Each selection returns a new invocation. */
 class CodeModeInvocation internal constructor(
@@ -46,7 +47,10 @@ class CodeModeInvocation internal constructor(
         return next(allApproved = true)
     }
 
-    override fun withOperations(vararg names: String) = select("operations") { it.operations(names.toSet()) }
+    /** Views and unbound method references narrow the same group. */
+    override fun withViews(vararg types: Class<*>) = select("operations") { it.views(types.toSet()) }
+
+    override fun withOperations(vararg methods: KFunction<*>) = select("operations") { it.operations(methods.toSet()) }
     override fun withActions(vararg actions: String) = metadata("actions", actions)
     override fun withAgents(vararg agents: String) = metadata("agents", agents)
 
@@ -78,10 +82,14 @@ class CodeModeInvocation internal constructor(
     /** Select the transaction boundary without expanding the set of available operations. */
     override fun transactional() = next(sandbox = sandbox.transactional())
 
-    fun allowWrite(operation: String, authorize: Predicate<JsonNode>): CodeModeInvocation {
+    fun allowWrite(operation: KFunction<*>, authorize: Predicate<JsonNode>) = grant { it.allowWrite(operation, authorize) }
+
+    fun allowWrite(view: Class<*>, authorize: Predicate<JsonNode>) = grant { it.allowWrite(view, authorize) }
+
+    private fun grant(allow: (ServiceCatalog) -> ServiceCatalog): CodeModeInvocation {
         require(!registered) { "Configure write grants on the programming environment" }
         require(selections.isEmpty()) { "Grant writes on the initial catalog before narrowing it" }
-        return next(catalog = requireNotNull(catalog) { "Select services before granting writes" }.allowWrite(operation, authorize))
+        return next(catalog = allow(requireNotNull(catalog) { "Select services before granting writes" }))
     }
 
     /** One attempt. Retain the program, status and host receipts even after worker loss. */

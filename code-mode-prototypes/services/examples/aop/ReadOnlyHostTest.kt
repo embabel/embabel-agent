@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.aop
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.sandbox.api.Draft
@@ -46,7 +48,7 @@ class ReadOnlyHostTest {
         val context = FakeOperationContext.create()
         context.expectResponse(Draft(draft))
         val result = ServicePrograms.using(context, SpringServiceSandbox(RhinoProvider(), manager))
-            .withServices(service).allowWrite("reservations.reserve") { true }
+            .withServices(service).allowWrite(Reservations::reserve) { true }
             .transactional().run<Int>("Reserve a unit") { n, _ -> Assessment.Supported(n) }
         assertEquals(Status.REFUSED, result.status, "remaining stock ${service.available()}")
         assertFalse(result.writeMayHaveRun)
@@ -54,7 +56,7 @@ class ReadOnlyHostTest {
     }
 
     @Test fun `a saved reservation cannot run in a read-only transaction with either Spring wrapper`() = stock { manager, service ->
-        val writable = ServiceCatalog.of(service).allowWrite("reservations.reserve") { true }
+        val writable = ServiceCatalog.of(service).allowWrite(Reservations::reserve) { true }
         val env = ServiceEnvironment(writable, Unit::class.java, Int::class.java)
             .withAssessment { _, n, _ -> Assessment.Supported(n) }
         val saved = env.program(draft)

@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.services.languages
 
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
@@ -25,7 +27,7 @@ class LanguageAdmissionTest {
 
     @Test fun `neither selection nor a write grant can silently change the requested language`() {
         val run = ServicePrograms.using(context, sandbox).withLanguage(different)
-            .withServices(Stock()).allowWrite("stock.reset") { true }
+            .withServices(Stock()).allowWrite(Stock::reset) { true }
         val result = run.run<Int>("Count") { count, _ -> Assessment.Supported(count) }
         assertEquals(Status.REFUSED, result.status)
         assertTrue(context.llmInvocations.isEmpty())

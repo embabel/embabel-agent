@@ -50,7 +50,7 @@ interface Action : DataFlowStep, ConditionAction, ActionRunner, DataDictionary, 
     val readOnly: Boolean get() = false
 
     /**
-     * Scope captured at registration, or null when code mode requires invocation-level selection.
+     * Scope captured at registration. With no declaration, use the provider's read default or select explicitly.
      * The annotation reader binds scoped methods to MultiTransformationAction. Custom method
      * managers must preserve that binding or registration fails.
      */

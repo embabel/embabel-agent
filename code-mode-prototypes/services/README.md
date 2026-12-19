@@ -12,6 +12,7 @@ you want to try.
 
 | Question | Example |
 | --- | --- |
+| Can Spring find all the reads? | [Opt in and describe the services](../docs/api-review.md#let-spring-find-the-reads) |
 | Can I set the scope once? | [An investigation and a smaller triage Action](#an-environment-for-each-action) |
 | Can I pass the beans I already have? | [Three renewal services](#select-services-inside-an-action) |
 | What happens if the worker dies after a write? | [Discounts, rollback and retries](transactions.md) |
@@ -21,6 +22,13 @@ you want to try.
 | Can I keep the program and run it tomorrow? | [Supplied and retained code in Kotlin and Java](#inspect-a-program-and-run-it-later) |
 
 ## An environment for each Action
+
+To opt into every annotated Spring read, use [`@EnableCodeModeServices`](../docs/api-review.md#let-spring-find-the-reads)
+and supply a sandbox. `@CodeModeService` describes the service. `@CodeModeRead` selects a method
+and can describe its result. `@CodeModeParam` explains the argument. The
+[stock example](examples/environment/ServiceIntentTest.kt) changes the descriptions and observes
+which method two fresh programs called. The manual provider below lets the application choose
+a different catalog per caller and authorize individual writes.
 
 The [investigation](examples/environment/InvestigationTest.kt) runs on the isolated
 Embabel test platform. [`OperationContext.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt)
@@ -33,7 +41,7 @@ The framework reads it when registering Actions. Here `ESCALATE` names the appro
 ```kotlin
 @Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
 @CodeModeScope(
-    "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
+    Blackboard::class, Services::class, Tools::class, Knowledge::class, Ai::class,
     actions = [ESCALATE], agents = ["support"],
 )
 class Investigator {
@@ -43,7 +51,7 @@ class Investigator {
         context.codeMode().createObject<Investigation>(request.text)
 
     @Action
-    @CodeModeScope("blackboard.caseFile", "services.accountTier", "tools.incident", actions = [ESCALATE], agents = ["support"])
+    @CodeModeScope(Blackboard::class, Services::class, Tools::class, actions = [ESCALATE], agents = ["support"])
     @AchievesGoal(description = "Return a triage summary")
     fun triage(request: UserRequest, context: OperationContext): Triage =
         context.codeMode().createObject<Triage>(request.text)
@@ -59,7 +67,7 @@ can see the stock count for a product. It can't see incoming shipments.
 
 ```java
 @Agent(name = "stock", description = "Report current stock", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
-@CodeModeScope("inventoryService.available")
+@CodeModeScope(InventoryLookup.class)
 public static class StockAgent {
     @Action
     @AchievesGoal(description = "Report the available units")
@@ -119,13 +127,13 @@ on a suggestion, validate it against current host metadata and permissions.
 The bound declaration limits every selector, including `withAllApproved()`.
 The [scope tests](examples/environment/DeclaredScopeTest.kt) check grants, metadata and
 sibling Actions. The executing Action must be uniquely registered in the current process.
-Without a declared scope, select at the call site or explicitly choose `withAllApproved()`.
+With a manually registered environment and no declaration, select at the call site or choose `withAllApproved()`.
 Repeat a selector only to reduce the set. Each chain leaves its source unchanged.
 
 ```kotlin
 val supportOnly = context.codeMode()
     .withServices(services)
-    .withOperations("blackboard.caseFile", "tools.incident")
+    .withOperations(Blackboard::caseFile, Tools::incident)
     .withActions(escalation)
     .withAgents("support")
 
@@ -135,16 +143,17 @@ val report = supportOnly.createObject<Triage>(request.text)
 | Selector | Pass in | What the program gets |
 | --- | --- | --- |
 | `withServices(pricingService, renewalLedger)` | Exact registered proxies | Their approved service methods |
-| `withOperations("blackboard.caseFile", "tools.incident")` | Exact names in the application catalog | Only these functions on the selected receivers |
+| `withViews(InventoryLookup.class)` | Exact registered declaring view | Only approved methods on that interface |
+| `withOperations(Blackboard::caseFile, Tools::incident)` | Unbound Kotlin method references | Only these functions on the selected receivers |
 | `withActions(escalation)` | Approved platform Action names | Filtered rows from `actions.list()` |
 | `withAgents("support")` | Approved agent names | Filtered rows from `agents.list()` |
 
 The application chooses what each function may read and which arguments it accepts.
 For example, a runbook function still owns the choice of searchable documents.
-The selectors operate on exposed names, without automatic access to private facts,
+The service selectors use receiver identity, declaring types or method references, without automatic access to private facts,
 arbitrary Spring beans or the underlying tool registry. An empty selection includes
-nothing from that group. Unknown entries fail before authoring. Exact operation
-names restrict a receiver even when it also appears in `withServices`. The two
+nothing from that group. Unknown entries fail before authoring. Exact method
+references restrict a receiver even when it also appears in `withServices`. The two
 platform metadata adapters require their own selectors. The application supplied
 `blackboard`, `tools`, `knowledge` and `ai` as ordinary views. `@LlmTool` alone
 never adds a method to the catalog. See the [tool discovery test](examples/ServiceOptInTest.kt).
@@ -268,9 +277,8 @@ var report = ServicePrograms.using(context, sandbox)
 - `@CodeModeRead` opts a method in. `@CodeModeWrite` needs a grant from
   the host. The registered provider owns grants on the native path. A write-only view contributes zero operations until a grant is added.
   Registration rejects unmarked views, conflicting markers and ambiguous bindings before the model call. The host also rejects calls absent from the catalog.
-- `@ScriptService` can name and describe a class or interface. Existing named views with
-  `@ScriptRead` still work. Only named views participate in explicit context discovery.
-  No annotation exports an entire implementation by default.
+- `@CodeModeService` supplies an optional description and script alias. `@CodeModeParam` explains a parameter.
+  A service description alone exposes no methods.
 - The invocation uses the same catalog for the prompt, JavaScript functions and host
   dispatch. In explicit setup a named interface can narrow the available operations with
   `withServices(ServiceCatalog.from(spring, Usage::class.java))`.
@@ -297,10 +305,10 @@ The [renewal example](examples/live/ServiceCodeModeTest.kt) registers three advi
 in a Spring context. Here is one public view.
 
 ```kotlin
-@ScriptService(name = "usage", description = "Product consumption")
+@CodeModeService(name = "usage", description = "Product consumption")
 fun interface Usage {
-    @ScriptRead(description = "Signed percentage change in usage. A decline is negative.")
-    fun change(@ScriptParam("ref") ref: String): Int
+    @CodeModeRead(description = "Signed percentage change in usage. A decline is negative.")
+    fun change(@CodeModeParam(name = "ref") ref: String): Int
 }
 ```
 
@@ -336,10 +344,10 @@ with the sandbox receipts and rejects a plausible list with no evidence.
 The service reads a search term and returns a list of typed matches.
 
 ```java
-@ScriptService(name = "places", description = "Search nearby places")
+@CodeModeService(name = "places", description = "Search nearby places")
 public interface Directory {
-    @ScriptRead(description = "Matches in walking order", maxCalls = 1)
-    List<Match> search(@ScriptParam(name = "term", description = "Requested category") String term);
+    @CodeModeRead(description = "Matches in walking order", maxCalls = 1)
+    List<Match> search(@CodeModeParam(name = "term", description = "Requested category") String term);
 }
 ```
 
@@ -365,7 +373,7 @@ a different environment is a new application decision to trust that binding.
 
 | Question | How the catalog works |
 |---|---|
-| Which services are available? | A `ProgrammingEnvironment` supplies the initial catalog. Otherwise start empty. `ServiceCatalog.discover(spring)` finds views marked `@ScriptService`. Use `from(spring, Usage::class.java)` to select exact public views, or `of(bean)` for annotated reads of selected instances. |
+| Which services are available? | A `ProgrammingEnvironment` supplies the initial catalog. Otherwise start empty. `ServiceCatalog.discover(spring)` finds views marked `@CodeModeService`. Use `from(spring, Usage::class.java)` to select exact public views, or `of(bean)` for annotated reads of selected instances. |
 | What can the model see? | `environment.describe()` renders input and result shapes, service and method descriptions, positional parameter names and types, parameter notes and call limits. `catalog.functions` exposes structured metadata. The current prompt includes the entire selected catalog. |
 | How do names become calls? | [ServiceSandbox](main/api/ServiceSandbox.kt) installs JavaScript functions at execution. They turn positional arguments into a JSON object. The sandbox carries the operation and arguments to the application and enforces the call count. [ServiceCatalog](main/api/ServiceCatalog.kt) validates and invokes the selected method on the retained receiver. |
 | Who decides access? | Selected reads are enabled by default. Writes require `allowWrite` and a host predicate. Use `withAccess` for an additional host check before dispatch and again before returning a value. Choose a narrower catalog when the model must not learn a signature. No authorization data is stored in a program. |
@@ -385,7 +393,7 @@ JVM and a remote container.
   implementation has side effects.
 - Use non-null strings, booleans, signed 32-bit integers, finite doubles, concrete lists in
   signatures and DTOs, Kotlin data classes and Java records. Use a concrete class for the
-  top-level input and output. Supply Java parameter names with `-parameters` or `@ScriptParam`.
+  top-level input and output. Supply Java parameter names with `-parameters` or `@CodeModeParam`.
   Overloaded methods, unsupported types and duplicate namespaces fail at registration.
 - Signatures are guidance for a JavaScript author. There is no static JavaScript type checker.
   The host checks requests, service responses and output independently. Errors throw in the

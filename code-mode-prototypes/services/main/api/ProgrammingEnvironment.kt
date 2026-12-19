@@ -20,7 +20,7 @@ class ProgrammingEnvironment @JvmOverloads constructor(
         val catalog = bindings.apply(context)
         // Project first so even withAllApproved() cannot recover excluded bindings.
         val selected = if (scope == null) catalog else ServiceCatalog.combine(listOf(
-            catalog.operations(scope.operations),
+            catalog.views(scope.serviceTypes),
             catalog.metadata("actions", scope.actions),
             catalog.metadata("agents", scope.agents),
         ))

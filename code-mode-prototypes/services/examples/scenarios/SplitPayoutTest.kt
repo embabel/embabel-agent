@@ -3,6 +3,8 @@ package com.embabel.agent.codemode.prototype.services.scenarios
 import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
+import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.api.annotation.CodeModeWrite
 import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.ServiceCall
 import com.embabel.agent.api.codemode.Status
@@ -69,7 +71,7 @@ class SplitPayoutTest {
         try {
             val jdbc = JdbcTemplate(db)
             val ledger = PayoutLedger(jdbc)
-            val catalog = ServiceCatalog.of(proof.proxy(ledger)).allowWrite("payoutLedger.post") {
+            val catalog = ServiceCatalog.of(proof.proxy(ledger)).allowWrite(PayoutLedger::post) {
                 val delta = it.path("delta").asInt()
                 when (it.path("account").asString()) {
                     "pool" -> delta in -1000..-1

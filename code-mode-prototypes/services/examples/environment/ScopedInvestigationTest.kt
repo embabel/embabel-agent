@@ -31,7 +31,7 @@ class TriageAgent(
     fun triage(request: UserRequest, context: OperationContext): Triage =
         context.codeMode()
             .withServices(services)
-            .withOperations("blackboard.caseFile", "tools.incident")
+            .withOperations(Blackboard::caseFile, Tools::incident)
             .withActions(escalation)
             .withAgents("support")
             .createObject<Triage>(request.text)
@@ -86,6 +86,7 @@ class ScopedInvestigationTest {
             val allowed = setOf("services.accountTier", "blackboard.caseFile", "tools.incident", "actions.list", "agents.list")
             val prompt = model.prompts.single()
             assertTrue(allowed.all { it in prompt })
+            assertTrue("Do not declare local variables named actions, agents" in prompt)
             assertFalse(listOf("knowledge.", "ai.", "billing", "C41", "relay", "WRITE ").any(prompt::contains))
             assertTrue(model.classifications.isEmpty())
             assertEquals("gold", result.tier)

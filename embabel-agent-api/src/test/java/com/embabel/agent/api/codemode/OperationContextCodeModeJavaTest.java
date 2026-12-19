@@ -34,8 +34,15 @@ public class OperationContextCodeModeJavaTest {
     public record Request(String text) {}
     public record Review(String decision) {}
 
+    public interface InventoryLookup {}
+
+    /** Same simple name as the approved view, but a different type. */
+    public static class Shadow {
+        public interface InventoryLookup {}
+    }
+
     @Agent(description = "Review a request", scan = false)
-    @CodeModeScope("catalog.find")
+    @CodeModeScope(InventoryLookup.class)
     public static class Reviewer {
         @Action
         @AchievesGoal(description = "Check the review")
@@ -49,6 +56,29 @@ public class OperationContextCodeModeJavaTest {
             assertEquals(Status.ACCEPTED, checked.getStatus());
             return checked.getValue();
         }
+    }
+
+    @Agent(description = "Select a view with the same simple name", scan = false)
+    @CodeModeScope(InventoryLookup.class)
+    public static class ShadowReviewer {
+        @Action
+        @CodeModeScope(Shadow.InventoryLookup.class)
+        @AchievesGoal(description = "Check the review")
+        public Review review(Request request) {
+            return new Review(request.text());
+        }
+    }
+
+    @Test
+    void javaScopeSelectsTheExactClassLiteral() {
+        var agent = (com.embabel.agent.core.Agent) new AgentMetadataReader().createAgentMetadata(new Reviewer());
+        var scope = agent.getActions().getFirst().getCodeModeScope();
+        assertEquals(java.util.Set.of(InventoryLookup.class), scope.getServiceTypes());
+        assertEquals(new CodeModeSelection(java.util.Set.of(InventoryLookup.class)), scope);
+        assertNotEquals(new CodeModeSelection(java.util.Set.of(Shadow.InventoryLookup.class)), scope);
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> new AgentMetadataReader().createAgentMetadata(new ShadowReviewer()));
+        assertTrue(error.getMessage().contains("exceeds"), error.getMessage());
     }
 
     @Test
