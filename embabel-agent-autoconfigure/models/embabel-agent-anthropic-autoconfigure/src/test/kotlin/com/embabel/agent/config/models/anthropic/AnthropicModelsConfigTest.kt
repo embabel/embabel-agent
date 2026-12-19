@@ -121,7 +121,7 @@ class AnthropicModelsConfigTest {
     fun `older model passes sampling through without warning`() {
         val built = build(
             AnthropicModelDefinition(
-                name = "sonnet45", modelId = "claude-sonnet-4-5", temperature = 0.3, topP = 0.9, topK = 40,
+                name = "sonnet46", modelId = "claude-sonnet-4-6", temperature = 0.3, topP = 0.9, topK = 40,
             )
         )
         assertEquals(0.3, built.options.temperature)
@@ -141,7 +141,7 @@ class AnthropicModelsConfigTest {
         val llm = build(
             AnthropicModelDefinition(
                 name = "custom",
-                modelId = "claude-sonnet-4-5",
+                modelId = "claude-sonnet-4-6",
                 pricingModel = PerTokenPricingModel(2.0, 10.0),
             )
         ).llm
@@ -241,7 +241,6 @@ class AnthropicModelsConfigTest {
             "claude_opus_48, 0.50, 6.25",
             "claude_opus_46, 0.50, 6.25",
             "claude_sonnet_46, 0.30, 3.75",
-            "claude_sonnet_45, 0.30, 3.75",
             "claude_haiku_45, 0.10, 1.25",
         )
         fun `carry Anthropic's published cache rates`(name: String, read: Double, write: Double) {
@@ -252,7 +251,7 @@ class AnthropicModelsConfigTest {
 
         @Test
         fun `every bundled model is covered by the published rates`() {
-            assertEquals(9, AnthropicModelLoader().loadAutoConfigMetadata().models.size)
+            assertEquals(8, AnthropicModelLoader().loadAutoConfigMetadata().models.size)
         }
 
         @Test

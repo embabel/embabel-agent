@@ -872,7 +872,7 @@ These tests are located in the autoconfiguration modules for each LLM provider a
 
 |LLMAnthropicGuardRailsIntegrationIT
 |Tests Anthropic integration with guardrails, validating that AssistantMessageGuardRail is correctly invoked for structured object responses
-|Anthropic (claude-sonnet-4-5)
+|Anthropic (claude-opus-4-8)
 
 |LLMGeminiGuardRailsIntegrationIT
 |Tests Gemini integration with guardrails, verifying guardrail functionality with structured output for Google's Gemini models

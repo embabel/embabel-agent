@@ -663,13 +663,15 @@ class LLMAnthropicThinkingIT {
                     thinkingBlocks.stream().filter(b -> b.getOrigin() == ThinkingOrigin.NATIVE).count());
         }
 
+        // Sonnet 4.6 uses budget-based thinking (thinking.budget_tokens), not adaptive thinking,
+        // so this test keeps the budget-based path covered.
         @Test
-        void sonnet45NativeThinking() {
+        void sonnet46BudgetThinking() {
             PromptRunner runner = ai.withLlm(
-                    LlmOptions.withModel("claude-sonnet-4-5")
+                    LlmOptions.withModel("claude-sonnet-4-6")
                             .withThinking(Thinking.withTokenBudget(5000))
             );
-            assertTrue(runner.supportsThinking(), "Expected claude-sonnet-4-5 to support thinking");
+            assertTrue(runner.supportsThinking(), "Expected claude-sonnet-4-6 to support thinking");
 
             ThinkingResponse<MonthItem> response = runner
                     .thinking()
@@ -683,7 +685,7 @@ class LLMAnthropicThinkingIT {
             assertTrue(
                     thinkingBlocks.stream().anyMatch(b -> b.getOrigin() == ThinkingOrigin.NATIVE),
                     "Should have NATIVE blocks");
-            logger.info("Native thinking test (sonnet-4-5): {} blocks", thinkingBlocks.size());
+            logger.info("Budget-based thinking test (sonnet-4-6): {} blocks", thinkingBlocks.size());
         }
 
         @Test
@@ -749,7 +751,7 @@ class LLMAnthropicThinkingIT {
         // stop_reason="refusal", category="reasoning_extraction" — it treats the combination as an
         // attempt to reverse-engineer internal model reasoning, in violation of their ToS.
         // Use NATIVE-only (no <reason> tags in prompt) OR prompt-extracted on a BudgetBased model
-        // (e.g. opus-4-8) — never both on a 5.x adaptive model.
+        // (e.g. sonnet-4-6) — never both on a 5.x adaptive model.
         @Test
         void sonnet55NativeThinkingOnly() {
             PromptRunner runner = ai.withLlm(

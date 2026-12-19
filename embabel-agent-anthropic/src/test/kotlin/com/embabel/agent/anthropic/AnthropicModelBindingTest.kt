@@ -34,7 +34,7 @@ class AnthropicModelBindingTest {
     @Test
     fun `convertOptions stamps configured model not AnthropicChatOptions haiku default`() {
         val service = SpringAiLlmService(
-            name = "claude-sonnet-4-5",
+            name = "claude-sonnet-4-6",
             provider = "Anthropic",
             chatModel = mockk(relaxed = true),
             optionsConverter = AnthropicOptionsConverter,
@@ -43,14 +43,14 @@ class AnthropicModelBindingTest {
         val result = service.convertOptions(LlmOptions())
 
         assertThat(result).isInstanceOf(AnthropicChatOptions::class.java)
-        assertThat(result.model).isEqualTo("claude-sonnet-4-5")
+        assertThat(result.model).isEqualTo("claude-sonnet-4-6")
         assertThat(result.model).isNotEqualTo(AnthropicChatOptions.DEFAULT_MODEL)
     }
 
     @Test
     fun `convertOptions preserves AnthropicChatOptions fields alongside model`() {
         val service = SpringAiLlmService(
-            name = "claude-sonnet-4-5",
+            name = "claude-sonnet-4-6",
             provider = "Anthropic",
             chatModel = mockk(relaxed = true),
             optionsConverter = AnthropicOptionsConverter,
@@ -59,7 +59,7 @@ class AnthropicModelBindingTest {
         val result = service.convertOptions(LlmOptions().withMaxTokens(500))
 
         assertThat(result).isInstanceOf(AnthropicChatOptions::class.java)
-        assertThat(result.model).isEqualTo("claude-sonnet-4-5")
+        assertThat(result.model).isEqualTo("claude-sonnet-4-6")
         assertThat(result.maxTokens).isEqualTo(500)
     }
 
