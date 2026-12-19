@@ -103,7 +103,7 @@ class OpenAiResponsesChatModelTest {
 
     private val model = OpenAiResponsesChatModel(
         client = client,
-        defaultOptions = OpenAiChatOptions.builder().model(OpenAiModels.GPT_5_PRO).build(),
+        defaultOptions = OpenAiChatOptions.builder().model(OpenAiModels.GPT_55_PRO).build(),
     )
 
     @AfterEach
@@ -193,7 +193,7 @@ class OpenAiResponsesChatModelTest {
                     every { statusCode() } returns 200
                     every { headers() } returns Headers.builder().put("Content-Type", "application/json").build()
                     every { body() } answers {
-                        """{"id":"resp_1","object":"response","model":"gpt-5-pro","status":"completed","output":[]}"""
+                        """{"id":"resp_1","object":"response","model":"gpt-5.5-pro","status":"completed","output":[]}"""
                             .byteInputStream()
                     }
                 }
@@ -209,7 +209,7 @@ class OpenAiResponsesChatModelTest {
                     .build()
             )
             try {
-                val defaults = OpenAiChatOptions.builder().model(OpenAiModels.GPT_5_PRO).build()
+                val defaults = OpenAiChatOptions.builder().model(OpenAiModels.GPT_55_PRO).build()
                 val chatModel = OpenAiResponsesChatModel(sdkClient, defaults)
                 val options = OpenAiChatOptions.builder()
                     .customHeaders(mapOf("x-route" to "request-route", "X-Trace-Id" to "trace-1")).build()
@@ -277,7 +277,7 @@ class OpenAiResponsesChatModelTest {
         @Test
         fun `store uses the configured default and honors request overrides`() {
             val defaults = OpenAiChatOptions.builder()
-                .model(OpenAiModels.GPT_5_PRO)
+                .model(OpenAiModels.GPT_55_PRO)
                 .extraBody(mapOf(OpenAiResponsesOptions.STORE to false))
                 .build()
             val chatModel = OpenAiResponsesChatModel(client, defaults)
@@ -298,11 +298,11 @@ class OpenAiResponsesChatModelTest {
         @Test
         fun `reasoning is omitted by default and forwarded for configured efforts`() {
             val converter = OpenAiReasoningEffortOptionsConverter(CapabilityAwareOpenAiOptionsConverter())
-            val absent = converter.convertOptions(LlmOptions(), OpenAiModels.GPT_5_PRO)
+            val absent = converter.convertOptions(LlmOptions(), OpenAiModels.GPT_55_PRO)
             assertTrue(capture(Prompt(listOf(UserMessage("Hi")), absent)).reasoning().isEmpty)
 
             for (effort in listOf("none", "low", "medium")) {
-                val options = converter.convertOptions(LlmOptions().withOpenAiReasoningEffort(effort), OpenAiModels.GPT_5_PRO)
+                val options = converter.convertOptions(LlmOptions().withOpenAiReasoningEffort(effort), OpenAiModels.GPT_55_PRO)
                 val params = capture(Prompt(listOf(UserMessage("Hi")), options))
                 assertEquals(effort, params.reasoning().orElseThrow().effort().orElseThrow().asString())
             }
@@ -314,7 +314,7 @@ class OpenAiResponsesChatModelTest {
                 Prompt(
                     listOf(UserMessage("Continue")),
                     OpenAiChatOptions.builder()
-                        .model("gpt-5-pro")
+                        .model("gpt-5.5-pro")
                         .extraBody(mapOf(OpenAiResponsesOptions.PREVIOUS_RESPONSE_ID to "resp_previous"))
                         .build(),
                 )
@@ -363,7 +363,7 @@ class OpenAiResponsesChatModelTest {
                             .responses(listOf(ToolResponseMessage.ToolResponse("call_42", "lookup", "found")))
                             .build(),
                     ),
-                    OpenAiChatOptions.builder().model(OpenAiModels.GPT_5_PRO).build(),
+                    OpenAiChatOptions.builder().model(OpenAiModels.GPT_55_PRO).build(),
                 )
             )
 
@@ -385,7 +385,7 @@ class OpenAiResponsesChatModelTest {
                 Prompt(
                     listOf(UserMessage("Hi")),
                     OpenAiChatOptions.builder()
-                        .model(OpenAiModels.GPT_5_PRO)
+                        .model(OpenAiModels.GPT_55_PRO)
                         .toolCallbacks(listOf(toolCallback("lookup", "Looks things up")))
                         .build(),
                 )
@@ -409,7 +409,7 @@ class OpenAiResponsesChatModelTest {
                 Prompt(
                     listOf(UserMessage("Hi")),
                     OpenAiChatOptions.builder()
-                        .model(OpenAiModels.GPT_5_PRO)
+                        .model(OpenAiModels.GPT_55_PRO)
                         .responseFormat(
                             OpenAiChatModel.ResponseFormat.builder()
                                 .type(OpenAiChatModel.ResponseFormat.Type.JSON_SCHEMA)
@@ -438,7 +438,7 @@ class OpenAiResponsesChatModelTest {
                 Prompt(
                     listOf(UserMessage("Hi")),
                     OpenAiChatOptions.builder()
-                        .model(OpenAiModels.GPT_5_PRO)
+                        .model(OpenAiModels.GPT_55_PRO)
                         .responseFormat(
                             OpenAiChatModel.ResponseFormat.builder()
                                 .type(OpenAiChatModel.ResponseFormat.Type.JSON_SCHEMA)
@@ -480,7 +480,7 @@ class OpenAiResponsesChatModelTest {
                 Prompt(
                     listOf(UserMessage("Hi")),
                     OpenAiChatOptions.builder()
-                        .model(OpenAiModels.GPT_5_PRO)
+                        .model(OpenAiModels.GPT_55_PRO)
                         .responseFormat(
                             OpenAiChatModel.ResponseFormat.builder()
                                 .type(OpenAiChatModel.ResponseFormat.Type.TEXT)
@@ -505,7 +505,7 @@ class OpenAiResponsesChatModelTest {
                 capture(
                     Prompt(
                         listOf(UserMessage("Hi")),
-                        OpenAiChatOptions.builder().model(OpenAiModels.GPT_5_PRO).maxCompletionTokens(256).build(),
+                        OpenAiChatOptions.builder().model(OpenAiModels.GPT_55_PRO).maxCompletionTokens(256).build(),
                     )
                 ).maxOutputTokens().orElse(null),
             )
@@ -515,7 +515,7 @@ class OpenAiResponsesChatModelTest {
                 capture(
                     Prompt(
                         listOf(UserMessage("Hi")),
-                        OpenAiChatOptions.builder().model(OpenAiModels.GPT_5_PRO).maxTokens(128).build(),
+                        OpenAiChatOptions.builder().model(OpenAiModels.GPT_55_PRO).maxTokens(128).build(),
                     )
                 ).maxOutputTokens().orElse(null),
                 "Options built elsewhere still use maxTokens",
@@ -535,7 +535,7 @@ class OpenAiResponsesChatModelTest {
                     Prompt(
                         listOf(UserMessage("Hi")),
                         OpenAiChatOptions.builder()
-                            .model(OpenAiModels.GPT_5_PRO)
+                            .model(OpenAiModels.GPT_55_PRO)
                             .responseFormat(
                                 OpenAiChatModel.ResponseFormat.builder()
                                     .type(OpenAiChatModel.ResponseFormat.Type.JSON_SCHEMA)
@@ -563,7 +563,7 @@ class OpenAiResponsesChatModelTest {
                     Prompt(
                         listOf(UserMessage("Hi")),
                         OpenAiChatOptions.builder()
-                            .model(OpenAiModels.GPT_5_PRO)
+                            .model(OpenAiModels.GPT_55_PRO)
                             .toolCallbacks(listOf(toolCallback("lookup", "Looks things up", "{ not json")))
                             .build(),
                     )
@@ -686,7 +686,7 @@ class OpenAiResponsesChatModelTest {
             )
 
             assertEquals(
-                OpenAiModels.GPT_5_PRO,
+                OpenAiModels.GPT_55_PRO,
                 capture(Prompt(listOf(UserMessage("Hi")))).model().orElseThrow().asString(),
             )
         }
@@ -781,7 +781,7 @@ class OpenAiResponsesChatModelTest {
         fun `model name is reported in the response metadata`() {
             respondWith(textResponse("ok"))
 
-            assertEquals(OpenAiModels.GPT_5_PRO, model.call(Prompt("Hi")).metadata.model)
+            assertEquals(OpenAiModels.GPT_55_PRO, model.call(Prompt("Hi")).metadata.model)
         }
     }
 
@@ -955,7 +955,7 @@ class OpenAiResponsesChatModelTest {
         @Test
         fun `the published constructors still link`() {
             val type = OpenAiResponsesChatModel::class.java
-            val options = OpenAiChatOptions.builder().model(OpenAiModels.GPT_5_PRO).build()
+            val options = OpenAiChatOptions.builder().model(OpenAiModels.GPT_55_PRO).build()
 
             type.getConstructor(
                 OpenAIClient::class.java, OpenAiChatOptions::class.java,
@@ -982,7 +982,7 @@ class OpenAiResponsesChatModelTest {
         fun `LlmService reports the Responses model as non-streaming after a single probe`() {
             val counting = ProbeCountingChatModel(model)
             val service = SpringAiLlmService(
-                name = OpenAiModels.GPT_5_PRO,
+                name = OpenAiModels.GPT_55_PRO,
                 provider = "openai",
                 chatModel = counting,
             )
@@ -994,7 +994,7 @@ class OpenAiResponsesChatModelTest {
 
         @Test
         fun `default options expose the configured model`() {
-            assertEquals(OpenAiModels.GPT_5_PRO, model.defaultOptions.model)
+            assertEquals(OpenAiModels.GPT_55_PRO, model.defaultOptions.model)
         }
 
         /**
@@ -1017,7 +1017,7 @@ class OpenAiResponsesChatModelTest {
             }
             val observedModel = OpenAiResponsesChatModel(
                 client = client,
-                defaultOptions = OpenAiChatOptions.builder().model(OpenAiModels.GPT_5_PRO).build(),
+                defaultOptions = OpenAiChatOptions.builder().model(OpenAiModels.GPT_55_PRO).build(),
                 observationRegistry = registry,
             )
             respondWith(textResponse("ok"))
@@ -1044,7 +1044,7 @@ class OpenAiResponsesChatModelTest {
             }
             val observedModel = OpenAiResponsesChatModel(
                 client = client,
-                defaultOptions = OpenAiChatOptions.builder().model(OpenAiModels.GPT_5_PRO).build(),
+                defaultOptions = OpenAiChatOptions.builder().model(OpenAiModels.GPT_55_PRO).build(),
                 observationRegistry = registry,
             )
             every { client.responses() } returns responseService
@@ -1112,7 +1112,7 @@ class OpenAiResponsesChatModelTest {
         Response.builder()
             .id(responseId)
             .createdAt(0.0)
-            .model(OpenAiModels.GPT_5_PRO)
+            .model(OpenAiModels.GPT_55_PRO)
             .output(output.toList())
             .parallelToolCalls(false)
             .toolChoice(com.openai.models.responses.ToolChoiceOptions.AUTO)
