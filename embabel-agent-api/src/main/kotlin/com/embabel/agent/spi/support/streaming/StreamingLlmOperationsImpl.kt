@@ -258,9 +258,12 @@ internal class StreamingLlmOperationsImpl(
             .filter { it.isNotEmpty() }
             .doOnNext { chunk -> logger.trace("RAW CHUNK: '${chunk.replace("\n", "\\n")}'") }
 
-        // Step 2: Transform raw chunks to complete newline-delimited lines
+        // Step 2: Transform raw chunks to complete newline-delimited lines.
+        // Deferred so each subscription gets its own line buffer: transform
+        // would apply rawChunksToLines once at assembly time and share its
+        // StringBuilder across subscriptions.
         val lineFlux: Flux<String> = rawChunkFlux
-            .transform { chunkFlux -> rawChunksToLines(chunkFlux) }
+            .transformDeferred { chunkFlux -> rawChunksToLines(chunkFlux) }
             .doOnNext { line -> logger.trace("COMPLETE LINE: '$line'") }
 
         // Step 3: Convert lines to StreamingEvent (thinking + objects)
