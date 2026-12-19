@@ -145,16 +145,16 @@ class OpenAiModels {
         @Suppress("kotlin:S1133")
         @Deprecated(
             "Retired by OpenAI on 2026-12-11 and no longer in the model catalog. " +
-                "Use GPT_62_SOL with reasoning mode pro, over the Responses API",
-            ReplaceWith("GPT_62_SOL"),
+                "For a pro model today, use GPT_55_PRO. OpenAI's replacement is GPT_62_SOL with " +
+                "reasoning mode pro, but Embabel does not send reasoning.mode yet.",
         )
         const val GPT_5_PRO = "gpt-5-pro"
 
         @Suppress("kotlin:S1133")
         @Deprecated(
             "Retired by OpenAI on 2026-12-11 and no longer in the model catalog. " +
-                "Use GPT_62_SOL with reasoning mode pro, over the Responses API",
-            ReplaceWith("GPT_62_SOL"),
+                "For a pro model today, use GPT_55_PRO. OpenAI's replacement is GPT_62_SOL with " +
+                "reasoning mode pro, but Embabel does not send reasoning.mode yet.",
         )
         const val GPT_5_PRO_2025_10_06 = "gpt-5-pro-2025-10-06"
 

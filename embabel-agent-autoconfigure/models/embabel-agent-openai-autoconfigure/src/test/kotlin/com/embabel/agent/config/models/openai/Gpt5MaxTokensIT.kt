@@ -47,7 +47,7 @@ class Gpt5MaxTokensTestConfig
  *  Use 'max_completion_tokens' instead.`
  *
  * Both transports are covered, because they read the limit from different option fields:
- * gpt-5.4-nano over Chat Completions, gpt-5.5-pro over the Responses API.
+ * gpt-5.5 over Chat Completions, gpt-6-luna over the Responses API.
  */
 @SpringBootTest(
     properties = [
@@ -69,14 +69,14 @@ class Gpt5MaxTokensIT(
 
     @Test
     fun `a GPT-5 model accepts a token limit over Chat Completions`() {
-        val response = replyWithLimit(OpenAiModels.GPT_54_NANO)
+        val response = replyWithLimit(OpenAiModels.GPT_55)
 
         assertTrue(response.contains("READY", ignoreCase = true), "Got: $response")
     }
 
     @Test
     fun `a GPT-5 model accepts a token limit over the Responses API`() {
-        val response = replyWithLimit(OpenAiModels.GPT_55_PRO)
+        val response = replyWithLimit(OpenAiModels.GPT_6_LUNA)
 
         assertTrue(response.contains("READY", ignoreCase = true), "Got: $response")
     }
