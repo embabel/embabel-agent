@@ -447,8 +447,8 @@ val outcome = sandbox.run(env, program, Request("tea"))
 
 Supplying source and reusing a retained `Program` both skip the author. Rebuild the environment with current receivers and permissions for each new caller. A compatible program reads fresh data and can repeat effects. The prototype provides no persistent approval store or automatic retry.
 
-See [what happens the second time someone asks](future-work.md) for feedback on saving
-an approved program, sharing it with another user and tracing later runs.
+The [seven proposed follow-on features](future-work.md) explore what this API would need
+to support saving, reviewing, sharing and scheduling a program.
 
 ## Apply host policy
 

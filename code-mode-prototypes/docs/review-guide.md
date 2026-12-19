@@ -25,8 +25,8 @@ For the wider lens, read the [framework comparison](framework-comparison.md) fir
 3. Read what the [developer still owns](what-changes.md#what-does-the-developer-still-own) and the
    [API review](api-review.md).
 4. Skim the [team review](team-review.md) decisions and the [open issues](native-review.md).
-5. [What happens the second time someone asks?](future-work.md) Tell us what the API
-   should expose for reuse, approvals and logging while the design is still open.
+5. Pick two of the [seven proposed follow-on features](future-work.md). What does the
+   initial API need to expose for your application to use them?
 
 See [Spring discovery and the stock experiment](api-review.md#let-spring-find-the-reads) for the short
 Action call, typed scope options and two live drafts that chose different methods after a description swap.

@@ -7,8 +7,8 @@ services. See the [comparison matrix](docs/framework-comparison.md) beside typed
 direct-return tools, and the [query and service demo](docs/query-and-services.md) for the main example.
 The [review guide](docs/review-guide.md) has the rest. The [team presentation (PDF)](docs/code-mode-review.pdf) covers the framework comparison and product review.
 
-[What happens the second time someone asks?](docs/future-work.md) We'd like feedback on
-saving and sharing approved programs, reusing service replies and tracing a run.
+[Seven follow-on features](docs/future-work.md) cover saving a program, tracing a run,
+sharing approved versions and recovering interrupted work. Which two would you use first?
 
 | Question | Short answer |
 | --- | --- |

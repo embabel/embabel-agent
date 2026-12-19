@@ -1,80 +1,104 @@
-# What happens the second time someone asks?
+# Seven follow-on features for code mode
 
-“Save this renewal report and run it for me every Monday.” That's a reasonable
-next request after someone gets a useful answer from code mode.
+If we ship the initial API, what will people ask for next? I'd start with **saving a
+program** and **tracing a run**. Both would help us use the examples on this branch
+in a real application. All seven are proposals for feedback, outside the
+[initial preview](delivery-and-release.md).
 
-**We're looking for feedback on the initial API.** These are possible extensions.
-The [preview plan](delivery-and-release.md) can proceed without choosing a store,
-an approval workflow or a logging backend.
+## 1. Save a program
 
-## What works today
+*“I ask for this renewal report every week. Can I save it?”*
 
-In the [renewal example](../services/examples/live/ServiceCodeModeTest.kt), the
-model wrote [one program](../services/flows/renewals.remote.js). We kept it in
-memory and ran it on [three remote workers](../services/flows/service-catalog_remote-live.txt).
+Let a user name a program, approve that version for repeat use and run it again
+after an application restart. When they ask the same question, offer to run the
+saved version with fresh data. Let them change the inputs or revoke approval.
 
-| What changed | Minimum drop in usage | Renewals to investigate |
+We already ran [one generated program](../services/flows/renewals.remote.js)
+on [three remote workers](../services/flows/service-catalog_remote-live.txt).
+The application kept the program in memory.
+
+| Run | Minimum drop in usage | Renewals to investigate |
 | --- | ---: | --- |
-| First run | 20% | R1 and R2 |
-| Raised the threshold | 30% | R1 |
-| Closed the incident on R1 and restored the original threshold | 20% | R2 |
+| First request | 20% | R1 and R2 |
+| Change the threshold | 30% | R1 |
+| Close the incident on R1 and repeat the first request | 20% | R2 |
 
-We skipped two model calls. The services still ran each time. Returning the first
-answer on the third run would have put R1 back on the list.
+The model wrote the program once. The services ran each time. Returning the
+first answer on the third run would have put R1 back on the list.
 
-The [service adapter](api-review.md#separate-authoring-from-execution) lets an
-application inspect a program before running it. The short Action call,
-`createObject`, returns the typed answer. `run` can also return the source, digest
-and [call receipts](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt).
-Neither call saves a program for the next session or records anyone's approval.
+## 2. Trace a run
 
-## What would we want to save?
+*“Why did this customer get an offer today? Yesterday we routed them to support.”*
 
-- **My report.** Let me name the program, approve it for repeat use, find it after
-  a restart and revoke that approval. If I ask the same question tomorrow, should
-  the application offer my saved version or run it automatically?
-- **A useful preview.** What could I review if I don't read JavaScript? Show me
-  the renewal rule, the services it can call and sample results at 20% and 30%.
-  One successful run only shows the branches it took.
-- **A report my team can use.** Let an owner review and publish a specific version.
-  Check the source for private data and assumptions about the original caller.
-  The [query example](../services/flows/follow-up/program.js) embeds the region
-  `west` and two thresholds. Which should become typed inputs before sharing?
-  Each run would use the current caller's data, permissions and budget, even
-  for the original author. Sharing a program would never transfer a write grant.
-- **A change to an approved report.** Show what changed before asking for approval
-  again. The [compatibility check](architecture.md#program-identity-and-reuse)
-  can reject a program when an unused service is added. A change in the meaning
-  of a service can also leave its signature intact. Which changes should retire
-  a saved version? Who decides whether to generate a replacement?
+Follow one Action from the model request or saved program through the sandbox,
+Spring callbacks and result assessment. In the [follow-up demo](query-and-services.md),
+one pending order took a customer's net spend from 1,000 to 750 cents. The program
+skipped the incident lookup altogether.
 
-## What else could we reuse?
+Connect the program version, approval, caller, attempts, timings, cost and
+[call receipts](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt)
+to the application's logs, metrics and traces. Keep prompts, source, arguments
+and results out of routine logs. Let the application choose which business
+details an authorized reviewer can inspect.
 
-| Request | Decision we still need |
-| --- | --- |
-| “You already looked up that customer.” | Could a service opt into reusing a read within one run? Would it be stale after a write? A cache hit could skip Spring advice, including authorization. |
-| “Show me yesterday's report.” | Should the application keep a dated result? Who can still see it if access to the underlying records changes? |
-| “The worker died. Finish applying the discounts.” | Which writes committed? [A lost reply can leave a write behind](../services/transactions.md). We need a way to reconcile it before repeating any work. Approval to reuse a program alone cannot answer that question. |
+## 3. Preview and compare program versions
 
-## What should an operator be able to see?
+*“What would change if we used this version instead?”*
 
-The examples have [traces](../services/flows/follow-up/remote.txt) and the host
-has receipts. We'd like to follow one Action through generation or reuse, worker
-execution, host callbacks and result assessment, even when no answer comes back.
+Show the rule, the services it can call and the differences in results on
+representative test cases before anyone approves a replacement. Use simulated
+services for writes. In the [SQL example](sample-comparison.md), a bad join
+could turn 750 cents into 1,500. Both fit the return type. A test with two
+line items and two refunds would catch the mistake.
 
-- Which program version ran, who approved it and who ran it? Was the source
-  generated, supplied or retrieved? Did a retry start another attempt?
-- Where did the time and cost go? How many calls ran, were denied or used a
-  saved reply? Did the application accept the result? Is a write still in doubt?
-- Can we answer those questions using the application's existing logs, metrics
-  and tracing, with prompts, source, arguments and results excluded by default?
+## 4. Share an approved program
 
-## Feedback we'd like now
+*“Can the East team use the report we built for the West team?”*
 
-1. Should an Action be able to request a program for review before the first
-   execution and later run an approved version without a model call?
-2. If Embabel exposes the program and its contract, would you keep persistence,
-   sharing, scheduling and approvals in your application? What would you need
-   the framework to own?
-3. What evidence would you need to explain a run or investigate a failure
-   while keeping the one-line `createObject` call?
+Publish a reviewed version with typed inputs. The [follow-up program](../services/flows/follow-up/program.js)
+embeds the region and two thresholds. The [ranking program](../services/flows/sql-leaders.js)
+already takes region and minimum spend as inputs. Check for embedded customer data
+and caller-specific assumptions before sharing. Run under each caller's current permissions,
+service scope and budget. Sharing the program would never transfer a write grant.
+
+## 5. Schedule a saved program
+
+*“Run the watchlist every Monday and show me what's changed.”*
+
+Let an application scheduler run the approved version without another model call.
+Keep dated results for comparison where the application permits it. If approval
+expires, access changes or the [service contract changes](architecture.md#program-identity-and-reuse),
+stop and tell the owner what needs review. Don't silently generate a replacement.
+
+## 6. Reuse a service read
+
+*“We've already checked this entrance. Do we need to look it up again?”*
+
+If two itineraries include the same venue, let the service owner decide whether
+the second lookup can reuse the first reply within a run. In [Tripper](../services/workflows.md#tripper-and-an-unverified-entrance),
+a later check confirmed that an entrance was step-free. Reusing yesterday's
+answer would hide that change. A cached read must still respect current
+authorization, including checks normally enforced by the Spring proxy.
+
+## 7. Recover an interrupted run
+
+*“The worker died. Which discounts still need to be applied?”*
+
+Show the operator what committed, what failed and what remains unknown.
+In the [discount example](../services/transactions.md), C41 already had the
+discount when the worker disappeared. On a fresh run the application returned
+the original receipt for C41 and applied the discount to C73. The application
+knew how to check its ledger. A general recovery feature would need that
+business evidence before offering to repeat any write.
+
+## What should the initial API leave room for?
+
+The [service adapter](api-review.md#separate-authoring-from-execution) already
+separates authoring from execution. In an Action, `createObject` returns the typed
+answer and `run` can also return the program and receipts.
+
+- Should an Action be able to ask for a program to review before the first run,
+  then execute an approved version later without invoking a model?
+- What should Embabel expose so applications can plug in their own storage,
+  approvals and tracing while keeping the one-line Action call?
+- Which two features would you use first, and in which application?
