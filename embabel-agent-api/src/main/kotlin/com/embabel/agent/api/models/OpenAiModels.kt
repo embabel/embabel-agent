@@ -97,18 +97,65 @@ class OpenAiModels {
 
         // =====================================================================
         // GPT-5 FAMILY (August 2025)
+        // Retired by OpenAI on 2026-12-11. Replacements per OpenAI's deprecations page.
         // =====================================================================
 
+        @Suppress("kotlin:S1133")
+        @Deprecated(
+            "Retired by OpenAI on 2026-12-11 and no longer in the model catalog",
+            ReplaceWith("GPT_62_SOL"),
+        )
         const val GPT_5 = "gpt-5"
+
+        @Suppress("kotlin:S1133")
+        @Deprecated(
+            "Retired by OpenAI on 2026-12-11 and no longer in the model catalog",
+            ReplaceWith("GPT_62_SOL"),
+        )
         const val GPT_5_2025_08_07 = "gpt-5-2025-08-07"
 
+        @Suppress("kotlin:S1133")
+        @Deprecated(
+            "Retired by OpenAI on 2026-12-11 and no longer in the model catalog",
+            ReplaceWith("GPT_61_TERRA"),
+        )
         const val GPT_5_MINI = "gpt-5-mini"
+
+        @Suppress("kotlin:S1133")
+        @Deprecated(
+            "Retired by OpenAI on 2026-12-11 and no longer in the model catalog",
+            ReplaceWith("GPT_61_TERRA"),
+        )
         const val GPT_5_MINI_2025_08_07 = "gpt-5-mini-2025-08-07"
 
+        @Suppress("kotlin:S1133")
+        @Deprecated(
+            "Retired by OpenAI on 2026-12-11 and no longer in the model catalog",
+            ReplaceWith("GPT_6_LUNA"),
+        )
         const val GPT_5_NANO = "gpt-5-nano"
+
+        @Suppress("kotlin:S1133")
+        @Deprecated(
+            "Retired by OpenAI on 2026-12-11 and no longer in the model catalog",
+            ReplaceWith("GPT_6_LUNA"),
+        )
         const val GPT_5_NANO_2025_08_07 = "gpt-5-nano-2025-08-07"
 
+        @Suppress("kotlin:S1133")
+        @Deprecated(
+            "Retired by OpenAI on 2026-12-11 and no longer in the model catalog. " +
+                "For a pro model today, use GPT_55_PRO. OpenAI's replacement is GPT_62_SOL with " +
+                "reasoning mode pro, but Embabel does not send reasoning.mode yet.",
+        )
         const val GPT_5_PRO = "gpt-5-pro"
+
+        @Suppress("kotlin:S1133")
+        @Deprecated(
+            "Retired by OpenAI on 2026-12-11 and no longer in the model catalog. " +
+                "For a pro model today, use GPT_55_PRO. OpenAI's replacement is GPT_62_SOL with " +
+                "reasoning mode pro, but Embabel does not send reasoning.mode yet.",
+        )
         const val GPT_5_PRO_2025_10_06 = "gpt-5-pro-2025-10-06"
 
         // =====================================================================

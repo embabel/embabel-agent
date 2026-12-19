@@ -131,7 +131,7 @@ class CapabilityAwareOpenAiOptionsConverterTest {
         @Test
         fun `maps token limit to maxCompletionTokens and leaves maxTokens unset`() {
             val options = LlmOptions().withMaxTokens(500)
-            val result = (converter.convertOptions(options, "gpt-5") as OpenAiChatOptions)
+            val result = (converter.convertOptions(options, "gpt-5.5") as OpenAiChatOptions)
 
             assertEquals(500, result.maxCompletionTokens)
             val maxTokens: Int? = result.maxTokens
@@ -141,7 +141,7 @@ class CapabilityAwareOpenAiOptionsConverterTest {
         @Test
         fun `sends neither token field when no limit was asked for`() {
             val options = LlmOptions()
-            val result = (converter.convertOptions(options, "gpt-5") as OpenAiChatOptions)
+            val result = (converter.convertOptions(options, "gpt-5.5") as OpenAiChatOptions)
 
             val maxCompletionTokens: Int? = result.maxCompletionTokens
             val maxTokens: Int? = result.maxTokens
