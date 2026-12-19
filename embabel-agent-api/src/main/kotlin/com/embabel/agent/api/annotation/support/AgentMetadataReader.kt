@@ -16,10 +16,10 @@
 package com.embabel.agent.api.annotation.support
 
 import com.embabel.agent.api.annotation.*
+import com.embabel.agent.api.codemode.CodeModeSelection
 import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.api.common.PlannerType
 import com.embabel.agent.api.common.StuckHandler
-import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolObject
 import com.embabel.agent.api.validation.AgentValidationManager
 import com.embabel.agent.core.*
@@ -182,6 +182,7 @@ class AgentMetadataReader(
                 AchievableGoalValidator(agenticInfo.agentName(), targetType, instance, requireInterfaceDeserializationAnnotations)))
         val getterGoals = findGoalGetters(targetType).map { getGoal(it, instance) }
         val actionMethods = findActionMethods(targetType)
+        val scopes = CodeModeScopes(targetType, actionMethods)
         val conditionMethods = findConditionMethods(targetType)
         val costMethods = findCostMethods(targetType, instance)
 
@@ -197,6 +198,7 @@ class AgentMetadataReader(
         // Process top-level action methods
         for (actionMethod in actionMethods) {
             val action = actionMethodManager.createAction(actionMethod, instance, toolsOnInstance, costMethods)
+            scopes.bind(actionMethod, action)
             allActions.add(action)
             createGoalFromActionMethod(actionMethod, action, instance)?.let { allGoals.add(it) }
 
@@ -204,12 +206,17 @@ class AgentMetadataReader(
             val returnType = actionMethod.returnType
             unrollStateType(
                 stateType = returnType,
-                agentInstance = instance,
-                toolsOnInstance = toolsOnInstance,
+                agentScope = scopes.ceiling,
                 allActions = allActions,
                 allGoals = allGoals,
                 processedStateTypes = processedStateTypes,
             )
+        }
+
+        for ((name, matches) in allActions.groupBy { it.name }) {
+            require(matches.size == 1 || matches.none { it.codeModeScope != null }) {
+                "Ambiguous code mode Action $name"
+            }
         }
 
         val goals = buildSet {
@@ -334,8 +341,7 @@ class AgentMetadataReader(
      */
     private fun unrollStateType(
         stateType: Class<*>,
-        agentInstance: Any,
-        toolsOnInstance: List<Tool>,
+        agentScope: CodeModeSelection?,
         allActions: MutableList<CoreAction>,
         allGoals: MutableList<AgentCoreGoal>,
         processedStateTypes: MutableSet<Class<*>>,
@@ -349,11 +355,13 @@ class AgentMetadataReader(
             processedStateTypes.add(stateClass)
             // Find action methods in the state class
             val stateActionMethods = findActionMethods(stateClass)
+            val scopes = CodeModeScopes(stateClass, stateActionMethods, agentScope)
             for (actionMethod in stateActionMethods) {
                 val action = createActionFromStateMethod(
                     actionMethod,
                     stateClass,
                 )
+                scopes.bind(actionMethod, action)
                 allActions.add(action)
                 createGoalFromStateActionMethod(actionMethod, action, stateClass)?.let {
                     allGoals.add(it)
@@ -361,8 +369,7 @@ class AgentMetadataReader(
                 // Recursively unroll if this action also returns a @State type
                 unrollStateType(
                     stateType = actionMethod.returnType,
-                    agentInstance = agentInstance,
-                    toolsOnInstance = toolsOnInstance,
+                    agentScope = agentScope,
                     allActions = allActions,
                     allGoals = allGoals,
                     processedStateTypes = processedStateTypes,

@@ -1,8 +1,8 @@
 package com.embabel.agent.codemode.prototype.g.aop
 
-import com.embabel.agent.codemode.prototype.f.api.DenialPhase
-import com.embabel.agent.codemode.prototype.f.api.Disposition
-import com.embabel.agent.codemode.prototype.f.api.Status
+import com.embabel.agent.api.codemode.DenialPhase
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.spi.Attempt
 import com.embabel.agent.codemode.prototype.f.spi.AttemptEnd
 import com.embabel.agent.codemode.prototype.f.spi.AttemptHandle

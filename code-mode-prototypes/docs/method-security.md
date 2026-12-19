@@ -25,16 +25,22 @@ The Spring comparisons cover direct invocation, local JavaScript in a child JVM 
 
 ## Wiring and dispatch
 
-Use the managed bean as the receiver. The same developer API works with the local and remote providers.
+Use the managed bean as the receiver. For a native Action, register a `ProgrammingEnvironment` bean as the application's `CodeModeProvider`. The sandbox provider selects where to run the program. Switching workers leaves the Action unchanged. The following wiring uses the [personal statement fixture](../alternative-g-service-catalog/examples/aop/ArgumentSecurityTest.kt) and assumes an application-configured worker.
 
 ```kotlin
 @Configuration(proxyBeanMethods = false)
-@EnableMethodSecurity
+@EnableMethodSecurity(proxyTargetClass = true)
 @Import(CodeModeMethodSecurity::class)
-class MethodSecurityConfig
-
-val sandbox = ServiceSandbox(provider)
+class MethodSecurityConfig {
+    @Bean
+    fun environment(provider: SandboxProvider, statements: PersonalStatements) =
+        ProgrammingEnvironment(ServiceSandbox(provider)) {
+            ServiceCatalog.of(statements)
+        }
+}
 ```
+
+An Action declaring `@CodeModeScope("personalStatements.read")` can use `context.codeMode()` without repeating the selection. Scope controls which methods appear. Spring still decides whether the authenticated caller may read the requested owner's data.
 
 [ServiceSandbox](../alternative-g-service-catalog/main/api/ServiceSandbox.kt) uses the waiting caller for every selected receiver, including plain objects. Narrowing a mixed catalog or changing its language cannot change that default. `ServiceSandbox(provider, CallbackThread.PROVIDER)` explicitly dispatches on the provider thread. See the [dispatch controls](../alternative-g-service-catalog/examples/ServiceCatalogTest.kt).
 
@@ -59,7 +65,7 @@ The allowed case returned `ACCEPTED` and 1,000 cents. Every other case returned 
 
 ## Host contract
 
-The [scope and receipt API](../alternative-f-typed-sandbox/main/api/ProgramContract.kt) adds `Reply.AuthorizationDenied(phase)` for trusted host bindings. A receipt retains `Disposition.DENIED` and a nullable `denialPhase`. A null phase means no authorization decision was reported. Invalid arguments and exhausted call budgets remain distinct. An explicit refusal from `.withAccess` or `.allowWrite` has known timing before invocation or after return.
+The [host callback contract](../alternative-f-typed-sandbox/main/api/ProgramContract.kt) defines `Reply.AuthorizationDenied(phase)` for trusted host bindings. The framework's [receipt and status types](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/) are shared with the sandbox. A receipt retains `Disposition.DENIED` and a nullable `denialPhase`. A null phase means no authorization decision was reported. Invalid arguments and exhausted call budgets remain distinct. An explicit refusal from `.withAccess` or `.allowWrite` has known timing before invocation or after return.
 
 ```kotlin
 if (outcome.status == Status.AUTHORIZATION_DENIED) {
@@ -88,7 +94,7 @@ The import adds timing evidence. Spring enforces method security independently. 
 
 ## Verification record
 
-On JDK 21 with Spring Security 7.1.1, the focused run below passed 68 tests with no skips. Local Rhino and a separate Linux x64 host running Node.js 26.11.1 exercised the same host application. A fresh model request wrote the renewal program once for 16 remote executions. The separate six-case write comparison used fixed JavaScript so that only the caller's authority, transaction boundary or host behavior changed. An additional Java invoice check passed with Spring Security removed from the runtime classpath.
+This record covers the original service sandbox checks before native Action registration. On JDK 21 with Spring Security 7.1.1, the focused run passed 68 tests with no skips. Local Rhino and a separate Linux x64 host running Node.js 26.11.1 exercised the same host application. A fresh model request wrote the renewal program once for 16 remote executions. The separate six-case write comparison used fixed JavaScript so that only the caller's authority, transaction boundary or host behavior changed. An additional Java invoice check passed with Spring Security removed from the runtime classpath.
 
 ## Reproduce
 

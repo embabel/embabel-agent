@@ -4,6 +4,10 @@ import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.DenialPhase
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.codemode.prototype.f.api.*
 import com.embabel.agent.codemode.prototype.f.live.LiveAuthor

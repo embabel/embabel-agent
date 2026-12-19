@@ -13,7 +13,7 @@
 An Action can ask a model to write a small program against selected application services.
 The program runs in a worker. The host checks each call against the current catalog, invokes
 the managed receiver, and checks the result before handing a typed value back to the Action.
-The module is isolated from the reactor and has installation and deployment disabled.
+The [framework API](../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode) now builds in the reactor. The example adapters and workers in this directory still build separately with deployment disabled.
 
 Start with [the Action API](alternative-g-service-catalog/README.md) or the
 [standalone execution contract](alternative-f-typed-sandbox/README.md).
@@ -32,16 +32,17 @@ language ID. Selecting a different language requires a matching provider.
 This branch combines the three experiments. Review the [shared runtime and JavaScript](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-runtime/code-mode-prototypes) first.
 The [SpEL change](https://github.com/embabel/embabel-agent/compare/james/feat/code-mode-runtime...james/feat/code-mode-spel)
 and [SCI change](https://github.com/embabel/embabel-agent/compare/james/feat/code-mode-runtime...james/feat/code-mode-sci)
-each build on that base. All changes live under `code-mode-prototypes/`.
+each build on that earlier base. For native integration use this branch and its matching Agent API.
 
 ## Build and run
 
 Use the repository's Maven setup and JDK 21 or 25. The optional JavaScript isolate needs JDK 25. First build the framework dependencies from
-the repository root if the snapshot artifacts are unavailable locally. The prototype POM
+the repository root on this branch, even if you have an earlier snapshot with the same version. The prototype POM
 also uses the published 1.5.5 skills interfaces. It inherits the build parent from the root POM.
 
 ```sh
 mvn -pl embabel-agent-api -am -DskipTests install
+mvn -pl embabel-agent-api -Dtest=CodeModeScopeRegistrationTest,SpringCodeModeProviderTest test
 cd code-mode-prototypes
 mvn test
 ```

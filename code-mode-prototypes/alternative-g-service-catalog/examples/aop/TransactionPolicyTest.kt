@@ -1,17 +1,17 @@
 package com.embabel.agent.codemode.prototype.g.aop
 
-import com.embabel.agent.codemode.prototype.f.api.Assessment
-import com.embabel.agent.codemode.prototype.f.api.Draft
-import com.embabel.agent.codemode.prototype.f.api.Status
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.Boundary
+import com.embabel.agent.codemode.prototype.f.api.Draft
 import com.embabel.agent.codemode.prototype.f.api.SandboxPolicy
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
-import com.embabel.agent.codemode.prototype.g.remote.RemoteProvider
-import com.embabel.agent.codemode.prototype.g.spring.SpringServiceSandbox
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.CodeMode
 import com.embabel.agent.codemode.prototype.g.api.ServiceAssessment
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
+import com.embabel.agent.codemode.prototype.g.remote.RemoteProvider
+import com.embabel.agent.codemode.prototype.g.spring.SpringServiceSandbox
 import com.embabel.agent.codemode.prototype.g.spring.TransactionalServiceSandbox
 import com.embabel.agent.test.unit.FakeOperationContext
 import org.junit.jupiter.api.AfterEach

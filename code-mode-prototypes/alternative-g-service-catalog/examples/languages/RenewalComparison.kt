@@ -49,11 +49,10 @@ internal abstract class RenewalLanguage : ServiceLanguage {
 /** No business algorithm or expected IDs are supplied to the author. */
 @Agent(description = "Review renewing customers", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
 class RenewalReview(
-    environment: ProgrammingEnvironment,
     private val customers: CustomerService,
     private val orders: OrderService,
     private val pricing: PricingService,
-) : CodeModeSupport by environment {
+) {
     @Action
     @AchievesGoal(description = "Produce a renewal report")
     fun review(request: UserInput, context: OperationContext): RenewalReport =
@@ -107,7 +106,7 @@ internal abstract class RenewalComparison(
             spring.register(RenewalReview::class.java)
             spring.refresh()
             val agent = AgentMetadataReader().createAgentMetadata(spring.getBean(RenewalReview::class.java)) as CoreAgent
-            val process = IntegrationTestUtils.dummyAgentPlatform(author)
+            val process = IntegrationTestUtils.dummyAgentPlatform(author, spring)
                 .createAgentProcess(agent, ProcessOptions.DEFAULT, mapOf("request" to UserInput(task)))
             val run = runCatching { process.run().resultOfType(RenewalReport::class.java) }
             val session = remote.sessions.singleOrNull()

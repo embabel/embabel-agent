@@ -3,16 +3,15 @@ package com.embabel.agent.codemode.prototype.g.examples;
 import com.embabel.agent.api.annotation.AchievesGoal;
 import com.embabel.agent.api.annotation.Action;
 import com.embabel.agent.api.annotation.Agent;
+import com.embabel.agent.api.annotation.CodeModeScope;
 import com.embabel.agent.api.annotation.support.AgentMetadataReader;
+import com.embabel.agent.api.codemode.Assessment;
+import com.embabel.agent.api.codemode.Status;
 import com.embabel.agent.api.common.OperationContext;
-import com.embabel.agent.codemode.prototype.f.api.Assessment;
 import com.embabel.agent.codemode.prototype.f.api.Draft;
-import com.embabel.agent.codemode.prototype.f.api.Status;
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider;
 import com.embabel.agent.codemode.prototype.g.api.CodeMode;
 import com.embabel.agent.codemode.prototype.g.api.CodeModeRead;
-import com.embabel.agent.codemode.prototype.g.api.CodeModeScope;
-import com.embabel.agent.codemode.prototype.g.api.CodeModeSupport;
 import com.embabel.agent.codemode.prototype.g.api.CodeModeWrite;
 import com.embabel.agent.codemode.prototype.g.api.ProgrammingEnvironment;
 import com.embabel.agent.codemode.prototype.g.api.ScriptParam;
@@ -26,6 +25,7 @@ import com.embabel.agent.test.unit.FakeOperationContext;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.support.GenericApplicationContext;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
@@ -66,16 +66,10 @@ public class JavaInvocationTest {
     @Agent(name = "stock", description = "Report current stock", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @CodeModeScope("inventoryService.available")
     public static class StockAgent {
-        private final CodeModeSupport support;
-
-        public StockAgent(ProgrammingEnvironment environment) {
-            this.support = environment.forAgent(StockAgent.class);
-        }
-
         @Action
         @AchievesGoal(description = "Report the available units")
         public StockReport check(StockRequest request, OperationContext context) {
-            return support.codeMode(context).createObject(request.text(), StockReport.class);
+            return context.codeMode().createObject(request.text(), StockReport.class);
         }
     }
 
@@ -87,14 +81,17 @@ public class JavaInvocationTest {
                   return {available: inventoryService.available('tea')};
                 }
                 """));
-        var environment = new ProgrammingEnvironment(new ServiceSandbox(new RhinoProvider()),
-                ignored -> ServiceCatalog.of(new InventoryService()));
-        var agent = (com.embabel.agent.core.Agent) new AgentMetadataReader()
-                .createAgentMetadata(new StockAgent(environment));
-        var process = IntegrationTestUtils.dummyAgentPlatform(model)
-                .createAgentProcessFrom(agent, ProcessOptions.DEFAULT, new StockRequest("Check tea stock"));
+        try (var spring = new GenericApplicationContext()) {
+            spring.registerBean(ProgrammingEnvironment.class, () -> new ProgrammingEnvironment(
+                    new ServiceSandbox(new RhinoProvider()), ignored -> ServiceCatalog.of(new InventoryService())));
+            spring.refresh();
+            var agent = (com.embabel.agent.core.Agent) new AgentMetadataReader()
+                    .createAgentMetadata(new StockAgent());
+            var process = IntegrationTestUtils.dummyAgentPlatformWithContext(model, spring)
+                    .createAgentProcessFrom(agent, ProcessOptions.DEFAULT, new StockRequest("Check tea stock"));
 
-        assertEquals(new StockReport(12), process.run().resultOfType(StockReport.class));
+            assertEquals(new StockReport(12), process.run().resultOfType(StockReport.class));
+        }
         assertEquals(1, model.getPromptsReceived().size());
         var prompt = model.getPromptsReceived().getFirst();
         assertTrue(prompt.contains("inventoryService.available"));

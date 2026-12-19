@@ -40,8 +40,7 @@ class DiscountAgent(
     private val customerService: CustomerService,
     private val orderService: OrderService,
     private val pricingService: PricingService,
-    sandbox: ServiceSandbox,
-) : CodeModeSupport by CodeModeSupport.using(sandbox) {
+) {
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Identify customers eligible for a renewal discount")
     fun review(request: UserInput, context: OperationContext): RenewalReport =
@@ -146,12 +145,16 @@ class DiscountActionTest {
             val orders = OrderService()
             register("orderService", orders)
             register("pricingService", PricingService(orders, DiscountStore(database)))
-            spring.beanFactory.registerSingleton("sandbox", ServiceSandbox(provider))
+            val environment = ProgrammingEnvironment(ServiceSandbox(provider)) {
+                ServiceCatalog.of(spring.getBean(CustomerService::class.java), spring.getBean(OrderService::class.java),
+                    spring.getBean(PricingService::class.java), spring.getBean(PaymentService::class.java))
+            }
+            spring.beanFactory.registerSingleton("environment", environment)
             spring.register(PaymentService::class.java, DiscountAgent::class.java)
             spring.refresh()
             val action = spring.getBean(DiscountAgent::class.java)
             val agent = AgentMetadataReader().createAgentMetadata(action) as CoreAgent
-            val platform = IntegrationTestUtils.dummyAgentPlatform(author)
+            val platform = IntegrationTestUtils.dummyAgentPlatform(author, spring)
             val request = UserInput("Identify customers eligible for a renewal discount")
             val process = platform.createAgentProcess(agent, ProcessOptions.DEFAULT, mapOf("request" to request))
             val report = process.run().resultOfType(RenewalReport::class.java)

@@ -1,8 +1,8 @@
 package com.embabel.agent.codemode.prototype.g.aop
 
-import com.embabel.agent.codemode.prototype.f.api.Assessment
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.Draft
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.*
 import com.embabel.agent.codemode.prototype.g.spring.SpringServiceSandbox

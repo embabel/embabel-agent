@@ -1,6 +1,28 @@
 # Code mode qualification report
 
-**Release recommendation** — Start the read-only preview work in the [delivery plan](delivery-and-release.md). Keep general write access off. The most important failure survived a successful transaction and an accepted result.
+**Release recommendation.** Start the read-only preview work in the [delivery plan](delivery-and-release.md). Keep general write access off. The most important failure survived a successful transaction and an accepted result.
+
+## Native Action API verification
+
+These runs used JDK 21 with the framework snapshot built from this branch. The suites overlap. Counts are per run and exclude skipped cases.
+
+| Run | Passed | Skipped | What ran |
+| --- | ---: | ---: | --- |
+| Framework integration | 134 | 6 | Selected metadata, context, Spring platform and routing tests, including [registration](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) and [provider lookup](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/spi/support/SpringCodeModeProviderTest.kt) |
+| Local prototype | 226 | 50 | Clean build, 66 suites, local qualification gate |
+| Remote-enabled selection | 94 | 1 | 22 suites, including 11 off-machine tests. The remaining tests ran on the host. |
+| [Refund SQL](../alternative-g-service-catalog/examples/scenarios/RefundInvestigationTest.kt) | 2 | 0 | Reran the skipped scenario with a live author, alongside the local control. Both returned C17 and C39 in order. |
+| Independent integer provider | 10 | 0 | Provider packaged separately against the updated contract |
+
+A model wrote JavaScript separately for the [agent default](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt) and both [triage paths](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt). The investigation used seven functions. The triage prompts were byte-identical. Two different drafts executed on separate Linux workers and made the same five host calls in order. Both returned gold tier, degraded status and the support handoff only. The delegated classification inside the full investigation used a scripted response.
+
+The [transactional Action](../alternative-g-service-catalog/examples/environment/FluentTransactionTest.kt) used native `context.codeMode()`, a live author outside the transaction and the host's Spring proxies. The outer rollback left zero discount, ledger and marker rows. The [worker-loss controls](../alternative-g-service-catalog/examples/aop/TransactionalRenewalTest.kt) exercise the execution adapter separately. These fixtures do not establish isolation or rollback for arbitrary providers.
+
+For a repeat, use the [current build instructions](../README.md#build-and-run) and [remote worker setup](../alternative-g-service-catalog/README.md#reproduce-on-another-machine). Set `G_ENV_AUTHOR` for the environment examples and `G_SCENARIO_AUTHOR` for the SQL example. Compare the two live triage prompts under `target/live-g-triage/` and `target/live-g-declared-triage/`. Future drafts can differ.
+
+## Earlier sandbox evidence
+
+**Scope of the evidence.** The results below predate the [native Action API](api-review.md). They describe the revisions listed in [Builds and scope](#builds-and-scope). Treat the Agent 1.5.5 run as historical evidence. The new examples require the matching `embabel-agent-api` from this branch.
 
 ## One Action history entry, two commits
 
@@ -68,7 +90,7 @@ All successful runs had zero errors and failures. The live lane's 20 skips were 
 
 ## Reproduce and reject incomplete evidence
 
-From the repository root, with JDK 21 and the project's Maven repositories available, run the commands below. Use a scratch Maven repository for staging. Use `-Dmaven.gitcommitid.skip=true` when the metadata plugin cannot read a linked worktree.
+Start with JDK 21 and the project's Maven repositories. Build the framework from the same checkout, even if another snapshot with the same version is already installed. The prototype report checker reads only the prototype's Surefire reports. Run the framework tests separately to check registration and [Spring provider selection](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/spi/support/SpringCodeModeProviderTest.kt). Use a scratch Maven repository for staging and `-Dmaven.gitcommitid.skip=true` when the metadata plugin cannot read a linked worktree.
 
 ```sh
 mvn -pl embabel-agent-api -am -DskipTests install
@@ -84,7 +106,13 @@ mvn clean test && python3 tools/check-qualification.py remote
 mvn clean test && python3 tools/check-qualification.py live
 ```
 
-To repeat the final focused integration run with both remote variables set, use the following selection.
+For a focused check of the current native call path, run the following cases. `G_SANDBOX_SSH` enables the remote cases. `G_ENV_AUTHOR` selects a live author for the remote environment examples. Without that executable the same examples use scripted drafts.
+
+```sh
+mvn -Dtest=JavaInvocationTest,DeclaredScopeTest,InvestigationTest,ScopedInvestigationTest,FluentTransactionTest test
+```
+
+The earlier focused integration run used this selection with `G_SANDBOX_SSH` and `G_SCENARIO_AUTHOR` set.
 
 ```sh
 mvn clean -Dtest=ServiceDisconnectTest,JavaProjectionFailureTest,ServiceOptInTest,SplitPayoutTest,ServicePolicyParityTest,TransactionPolicyTest,ProgrammingEnvironmentPolicyTest,RemoteProviderTest test

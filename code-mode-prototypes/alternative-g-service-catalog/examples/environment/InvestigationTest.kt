@@ -3,8 +3,10 @@ package com.embabel.agent.codemode.prototype.g.environment
 import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
+import com.embabel.agent.api.annotation.CodeModeScope
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.api.common.OperationContext
+import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.aop.PricingConfig
 import com.embabel.agent.codemode.prototype.g.api.*
@@ -23,6 +25,7 @@ import org.springframework.aop.support.AopUtils
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.jdbc.support.JdbcTransactionManager
 import java.nio.file.Path
+import java.util.function.Supplier
 import com.embabel.agent.core.Agent as CoreAgent
 
 data class UserRequest(val text: String)
@@ -38,7 +41,7 @@ private const val ESCALATE = "com.embabel.agent.codemode.prototype.g.environment
     "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
     actions = [ESCALATE], agents = ["support"],
 )
-class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by environment.forAgent<Investigator>() {
+class Investigator {
     @Action
     @AchievesGoal(description = "Return an investigation with a suggested handoff")
     fun investigate(request: UserRequest, context: OperationContext): Investigation =
@@ -66,6 +69,27 @@ internal fun Investigator.forResult(type: Class<*>): CoreAgent = metadata(this).
     withSingleGoal(goals.single { it.outputType == JvmType(type) })
 }
 
+internal fun AnnotationConfigApplicationContext.configureInvestigation(
+    provider: SandboxProvider,
+    actions: Set<String>,
+    agents: Set<String>,
+) {
+    register(PricingConfig::class.java, Services::class.java, Investigator::class.java)
+    registerBean(ProgrammingEnvironment::class.java, Supplier {
+        val services = getBean(Services::class.java)
+        assertTrue(AopUtils.isCglibProxy(services))
+        val sandbox = SpringServiceSandbox(provider, getBean(JdbcTransactionManager::class.java))
+        ProgrammingEnvironment(sandbox) { context ->
+            val actionView = ActionCatalog(context, actions)
+            val agentView = AgentCatalog(context, agents)
+            assertEquals(actions, actionView.list().map { it.name }.toSet())
+            assertEquals(agents, agentView.list().map { it.name }.toSet())
+            ServiceCatalog.of(services, Blackboard(context), Tools(), actionView, agentView, Knowledge(), Ai(context))
+        }
+    })
+    refresh()
+}
+
 class InvestigationTest {
     @Test fun local() = investigate(null)
 
@@ -86,22 +110,13 @@ class InvestigationTest {
         val remote = scratch?.let { RemoteProvider() }
         val support = metadata(SupportDesk())
         val operation = support.actions.single()
-        val platform = IntegrationTestUtils.dummyAgentPlatform(model).deploy(support)
         val request = UserRequest("Investigate the current case. Look up the account tier and incident status, " +
             "classify that status, and find the product's routing instruction. Include the first listed Action " +
             "and first agent as complete objects. Do not initiate the handoff.")
-        AnnotationConfigApplicationContext(PricingConfig::class.java, Services::class.java).use { spring ->
-            val services = spring.getBean(Services::class.java)
-            assertTrue(AopUtils.isCglibProxy(services))
-            val sandbox = SpringServiceSandbox(remote ?: RhinoProvider(), spring.getBean(JdbcTransactionManager::class.java))
-            val environment = ProgrammingEnvironment(sandbox) { context ->
-                ServiceCatalog.of(
-                    services, Blackboard(context),
-                    ActionCatalog(context, setOf(operation.name)), AgentCatalog(context, setOf(support.name)),
-                    Tools(), Knowledge(), Ai(context),
-                )
-            }
-            val agent = Investigator(environment).forResult(Investigation::class.java)
+        AnnotationConfigApplicationContext().use { spring ->
+            spring.configureInvestigation(remote ?: RhinoProvider(), setOf(operation.name), setOf(support.name))
+            val platform = IntegrationTestUtils.dummyAgentPlatform(model, spring).deploy(support)
+            val agent = spring.getBean(Investigator::class.java).forResult(Investigation::class.java)
             val process = platform.createAgentProcess(agent, ProcessOptions.DEFAULT, mapOf(
                 "request" to request, "caseFile" to CaseFile("C41", "relay"), "privateNote" to "unshared-91",
             ))

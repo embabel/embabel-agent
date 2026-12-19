@@ -1,7 +1,7 @@
 package com.embabel.agent.codemode.prototype.g.api
 
+import com.embabel.agent.api.codemode.DenialPhase
 import com.embabel.agent.codemode.prototype.f.api.Reply
-import com.embabel.agent.codemode.prototype.f.api.DenialPhase
 import com.embabel.agent.codemode.prototype.g.spring.SpringAuthorization
 import org.springframework.aop.support.AopUtils
 import org.springframework.context.ApplicationContext

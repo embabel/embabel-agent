@@ -10,7 +10,8 @@ import com.embabel.agent.codemode.prototype.f.api.Draft
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.CodeModeRead
-import com.embabel.agent.codemode.prototype.g.api.CodeModeSupport
+import com.embabel.agent.codemode.prototype.g.api.ProgrammingEnvironment
+import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
 import com.embabel.agent.codemode.prototype.g.remote.RemoteProvider
 import com.embabel.agent.codemode.prototype.usecases.FlowLog
@@ -23,6 +24,7 @@ import com.embabel.agent.test.integration.ScriptedLlmOperations
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
+import org.springframework.context.support.GenericApplicationContext
 import java.util.concurrent.CopyOnWriteArrayList
 import com.embabel.agent.core.Agent as CoreAgent
 
@@ -40,8 +42,7 @@ class ProcessWitness {
 data class WitnessResult(val samples: Int)
 
 @Agent(description = "Observe the current process inside a code mode Action")
-class WitnessAgent(private val witness: ProcessWitness, sandbox: ServiceSandbox) :
-    CodeModeSupport by CodeModeSupport.using(sandbox) {
+class WitnessAgent(private val witness: ProcessWitness) {
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Return the number of host observations")
     fun compare(task: UserInput, context: OperationContext): WitnessResult {
@@ -65,14 +66,21 @@ class CallerActionTest {
                 CallbackThread.CALLER -> ServiceSandbox(provider)
                 CallbackThread.PROVIDER -> ServiceSandbox(provider, mode)
             }
-            val agent = WitnessAgent(witness, sandbox)
+            val agent = WitnessAgent(witness)
             assertFalse(agent.javaClass.methods.any { it.name == "getSandbox" })
             val metadata = AgentMetadataReader().createAgentMetadata(agent) as CoreAgent
             val draft = Draft("function main(input) { processWitness.sample(); return processWitness.sample(); }")
-            val platform = IntegrationTestUtils.dummyAgentPlatform(ScriptedLlmOperations().returnObject(draft))
-            val process = platform.createAgentProcess(metadata, ProcessOptions.DEFAULT,
-                mapOf("task" to UserInput("Record two observations")))
-            assertEquals(3, process.run().resultOfType(WitnessResult::class.java).samples)
+            val process = GenericApplicationContext().use { spring ->
+                val environment = ProgrammingEnvironment(sandbox) { ServiceCatalog.of(witness) }
+                spring.beanFactory.registerSingleton("environment", environment)
+                spring.refresh()
+                val model = ScriptedLlmOperations().returnObject(draft)
+                val platform = IntegrationTestUtils.dummyAgentPlatform(model, spring)
+                platform.createAgentProcess(metadata, ProcessOptions.DEFAULT,
+                    mapOf("task" to UserInput("Record two observations"))).also {
+                    assertEquals(3, it.run().resultOfType(WitnessResult::class.java).samples)
+                }
+            }
             val (owner, direct) = witness.samples.first()
             assertSame(process, direct)
             assertEquals(3, witness.samples.size)

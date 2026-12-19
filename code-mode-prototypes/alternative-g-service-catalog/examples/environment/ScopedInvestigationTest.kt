@@ -5,10 +5,9 @@ import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
 import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
-import com.embabel.agent.codemode.prototype.g.aop.PricingConfig
-import com.embabel.agent.codemode.prototype.g.api.*
+import com.embabel.agent.codemode.prototype.g.api.ActionInfo
+import com.embabel.agent.codemode.prototype.g.api.AgentInfo
 import com.embabel.agent.codemode.prototype.g.remote.RemoteProvider
-import com.embabel.agent.codemode.prototype.g.spring.SpringServiceSandbox
 import com.embabel.agent.codemode.prototype.usecases.FlowLog
 import com.embabel.agent.core.ActionRetryPolicy
 import com.embabel.agent.core.ProcessOptions
@@ -18,17 +17,15 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.junit.jupiter.api.io.TempDir
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
-import org.springframework.jdbc.support.JdbcTransactionManager
 import java.nio.file.Path
 
 data class Triage(val tier: String, val status: String, val actions: List<ActionInfo>, val agents: List<AgentInfo>)
 
 @Agent(description = "Triage one case", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
 class TriageAgent(
-    environment: ProgrammingEnvironment,
     private val services: Services,
     private val escalation: String,
-) : CodeModeSupport by environment {
+) {
     @Action
     @AchievesGoal(description = "Return a triage summary")
     fun triage(request: UserRequest, context: OperationContext): Triage =
@@ -72,24 +69,16 @@ class ScopedInvestigationTest {
         val remote = scratch?.let { RemoteProvider() }
         val support = metadata(SupportDesk())
         val billing = metadata(BillingDesk())
-        val platform = IntegrationTestUtils.dummyAgentPlatform(model).deploy(support).deploy(billing)
         val escalation = support.actions.single().name
         val actions = setOf(escalation, billing.actions.single().name)
         val agents = setOf(support.name, billing.name)
         val request = UserRequest("Read the current case, look up its account tier and incident status, " +
             "and return both with the complete unmodified lists of visible actions and agents.")
-        AnnotationConfigApplicationContext(PricingConfig::class.java, Services::class.java).use { spring ->
-            val services = spring.getBean(Services::class.java)
-            val sandbox = SpringServiceSandbox(remote ?: RhinoProvider(), spring.getBean(JdbcTransactionManager::class.java))
-            val environment = ProgrammingEnvironment(sandbox) { context ->
-                val actionView = ActionCatalog(context, actions)
-                val agentView = AgentCatalog(context, agents)
-                assertEquals(actions, actionView.list().map { it.name }.toSet())
-                assertEquals(agents, agentView.list().map { it.name }.toSet())
-                ServiceCatalog.of(services, Blackboard(context), Tools(), actionView, agentView, Knowledge(), Ai(context))
-            }
-            val agent = if (declared) Investigator(environment).forResult(Triage::class.java)
-                else metadata(TriageAgent(environment, services, escalation))
+        AnnotationConfigApplicationContext().use { spring ->
+            spring.configureInvestigation(remote ?: RhinoProvider(), actions, agents)
+            val platform = IntegrationTestUtils.dummyAgentPlatform(model, spring).deploy(support).deploy(billing)
+            val agent = if (declared) spring.getBean(Investigator::class.java).forResult(Triage::class.java)
+                else metadata(TriageAgent(spring.getBean(Services::class.java), escalation))
             val process = platform.createAgentProcess(agent, ProcessOptions.DEFAULT, mapOf(
                 "request" to request, "caseFile" to CaseFile("C41", "relay"),
             ))

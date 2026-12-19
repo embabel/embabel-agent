@@ -1,8 +1,8 @@
 package com.embabel.agent.codemode.prototype.g.examples
 
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.Control
 import com.embabel.agent.codemode.prototype.f.api.Draft
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.*
 import com.embabel.agent.test.unit.FakeOperationContext
@@ -12,7 +12,8 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-class InvocationTest : CodeModeSupport by CodeModeSupport.using(ServiceSandbox(RhinoProvider())) {
+class InvocationTest {
+    private val sandbox = ServiceSandbox(RhinoProvider())
     private val context = FakeOperationContext.create()
 
     class Stock {
@@ -27,11 +28,11 @@ class InvocationTest : CodeModeSupport by CodeModeSupport.using(ServiceSandbox(R
 
     @Test
     fun `a selection is immutable and scoped to one invocation`() {
-        val stock = context.codeMode().withServices(Stock())
+        val stock = CodeMode.using(context, sandbox).withServices(Stock())
         val rateService = Rates()
         assertThrows(IllegalArgumentException::class.java) { stock.withServices(rateService) }
         assertThrows(IllegalArgumentException::class.java) { stock.withServices(ServiceCatalog.of(rateService)) }
-        val rates = context.codeMode().withServices(listOf(rateService))
+        val rates = CodeMode.using(context, sandbox).withServices(listOf(rateService))
         context.expectResponse(Draft("""
             function main(input) {
               if (typeof stock !== 'undefined') throw new Error('Prior scope');
@@ -56,7 +57,7 @@ class InvocationTest : CodeModeSupport by CodeModeSupport.using(ServiceSandbox(R
 
     @Test
     fun `a service without opted in methods fails before authoring`() {
-        assertThrows(IllegalArgumentException::class.java) { context.codeMode().withServices(Any()) }
+        assertThrows(IllegalArgumentException::class.java) { CodeMode.using(context, sandbox).withServices(Any()) }
         assertTrue(context.llmInvocations.isEmpty())
     }
 
@@ -65,7 +66,7 @@ class InvocationTest : CodeModeSupport by CodeModeSupport.using(ServiceSandbox(R
         val js = "function main(input) { stock.count(); return 'wrong'; }"
         context.expectResponse(Draft(js))
         val failure = assertThrows(CodeModeException::class.java) {
-            context.codeMode().withServices(ServiceCatalog.of(Stock())).createObject<Int>("Read the count")
+            CodeMode.using(context, sandbox).withServices(ServiceCatalog.of(Stock())).createObject<Int>("Read the count")
         }
         assertEquals(Status.REJECTED, failure.outcome.status)
         assertEquals(js, failure.outcome.program?.source)

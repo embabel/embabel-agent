@@ -19,6 +19,7 @@ import org.aopalliance.intercept.MethodInterceptor
 import org.junit.jupiter.api.Assertions.*
 import org.springframework.aop.framework.ProxyFactory
 import org.springframework.aop.support.AopUtils
+import org.springframework.context.ApplicationContext
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
@@ -54,9 +55,10 @@ internal class ScenarioProof(name: String, directory: Path?, replayRemote: Boole
         return service.javaClass.cast(factory.proxy).also { assertTrue(AopUtils.isCglibProxy(it)) }
     }
 
-    fun <R : Any> action(instance: Any, request: Any, result: Class<R>): R {
+    fun <R : Any> action(instance: Any, request: Any, result: Class<R>, spring: ApplicationContext? = null): R {
         val agent = AgentMetadataReader().createAgentMetadata(instance) as Agent
-        val platform = IntegrationTestUtils.dummyAgentPlatform(author)
+        val platform = if (spring == null) IntegrationTestUtils.dummyAgentPlatform(author)
+            else IntegrationTestUtils.dummyAgentPlatform(author, spring)
         val process = platform.createAgentProcess(agent, ProcessOptions.DEFAULT, mapOf("request" to request))
         val output = process.run().resultOfType(result)
         assertEquals(1, process.history.size)

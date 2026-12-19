@@ -1,7 +1,7 @@
 package com.embabel.agent.codemode.prototype.g.api
 
-import com.embabel.agent.codemode.prototype.f.api.DenialPhase
-import com.embabel.agent.codemode.prototype.f.api.Assessment
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.DenialPhase
 import com.embabel.agent.codemode.prototype.f.api.Reply
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows

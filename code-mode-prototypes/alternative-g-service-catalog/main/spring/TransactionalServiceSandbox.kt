@@ -1,10 +1,10 @@
 package com.embabel.agent.codemode.prototype.g.spring
 
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.CallbackThread
 import com.embabel.agent.codemode.prototype.f.api.Control
 import com.embabel.agent.codemode.prototype.f.api.Outcome
 import com.embabel.agent.codemode.prototype.f.api.Program
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.api.SandboxPolicy
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment

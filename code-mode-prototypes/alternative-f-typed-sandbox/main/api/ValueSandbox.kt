@@ -1,5 +1,7 @@
 package com.embabel.agent.codemode.prototype.f.api
 
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.spi.ValueEvaluator
 import tools.jackson.databind.JsonNode
 import java.util.function.BiFunction

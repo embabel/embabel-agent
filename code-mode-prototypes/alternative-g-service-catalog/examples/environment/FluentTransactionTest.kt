@@ -3,9 +3,10 @@ package com.embabel.agent.codemode.prototype.g.environment
 import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
+import com.embabel.agent.api.annotation.CodeModeScope
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.api.common.OperationContext
-import com.embabel.agent.codemode.prototype.f.api.Assessment
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.aop.*
 import com.embabel.agent.codemode.prototype.g.api.*
@@ -37,19 +38,19 @@ data class Posting(val cents: Int)
 
 @Agent(description = "Post a renewal", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
 class PostRenewal(
-    environment: ProgrammingEnvironment,
     private val pricingService: SecuredPricing,
     private val renewalLedger: RenewalLedger,
     private val trace: CallTrace,
-) : CodeModeSupport by environment {
+) {
     @Action
+    @CodeModeScope(APPLY, POST)
     @AchievesGoal(description = "Post the approved discount")
     fun post(request: UserRequest, context: OperationContext): Posting {
         trace.record("action")
         val result = context.codeMode()
             .withServices(pricingService, renewalLedger)
             .transactional()
-            .run<Int>(request.text) { _, amount, calls ->
+            .run<Int>(request.text) { amount, calls ->
                 trace.record("assess")
                 if (amount == 1_000 && calls.map { it.operation } == listOf(APPLY, POST) &&
                     calls.all { it.isWrite && it.value.asInt() == amount }) Assessment.Supported(amount)
@@ -99,8 +100,9 @@ class FluentTransactionTest {
                     check(!Transactions.isActualTransactionActive())
                     check(!Transactions.hasResource(requireNotNull(jdbc.dataSource)))
                 }
-                val agent = metadata(PostRenewal(environment, pricing, ledger, trace))
-                val process = IntegrationTestUtils.dummyAgentPlatform(model)
+                spring.beanFactory.registerSingleton("codeModeEnvironment", environment)
+                val agent = metadata(PostRenewal(pricing, ledger, trace))
+                val process = IntegrationTestUtils.dummyAgentPlatform(model, spring)
                     .createAgentProcess(agent, ProcessOptions.DEFAULT, mapOf("request" to UserRequest(TASK)))
                 fun rows() = listOf("discount", "renewal_ledger", "caller_marker").map {
                     jdbc.queryForObject("select count(*) from $it", Int::class.javaObjectType)

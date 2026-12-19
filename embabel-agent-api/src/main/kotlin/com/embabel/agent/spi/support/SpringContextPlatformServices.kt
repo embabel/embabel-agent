@@ -31,6 +31,7 @@ import com.embabel.agent.core.AgentProcessRepository
 import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.internal.LlmOperations
 import com.embabel.agent.spi.OperationScheduler
+import com.embabel.agent.spi.codemode.CodeModeProvider
 import com.embabel.agent.spi.config.spring.AgentPlatformProperties
 import com.embabel.agent.spi.expression.spel.SpelLogicalExpressionParser
 import com.embabel.chat.ConversationFactoryProvider
@@ -101,6 +102,10 @@ data class SpringContextPlatformServices(
     }
 
     override fun decisionServices(): DecisionServiceRegistry = decisionServiceRegistry
+
+    // Resolve on each invocation to honor Spring scopes and propagate ambiguous configuration.
+    override fun codeModeProvider(): CodeModeProvider? =
+        applicationContext?.getBeanProvider<CodeModeProvider>()?.getIfAvailable()
 
     override fun withEventListener(agenticEventListener: AgenticEventListener): PlatformServices {
         return copy(

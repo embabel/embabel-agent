@@ -1,8 +1,8 @@
 package com.embabel.agent.codemode.prototype.g.scenarios
 
-import com.embabel.agent.codemode.prototype.f.api.DenialPhase
-import com.embabel.agent.codemode.prototype.f.api.Disposition
-import com.embabel.agent.codemode.prototype.f.api.Status
+import com.embabel.agent.api.codemode.DenialPhase
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog

@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.api.common
 
+import com.embabel.agent.api.codemode.CodeMode
 import com.embabel.agent.api.common.support.DelegatingStreamingPromptRunner
 import com.embabel.agent.api.common.support.OperationContextDelegate
 import com.embabel.agent.api.dsl.TypedAgentScopeBuilder
@@ -64,6 +65,22 @@ interface OperationContext : Blackboard, ToolGroupConsumer {
      * Action or operation that is being executed.
      */
     val operation: Operation
+
+    /**
+     * Open the programming environment for this registered Action. Scope comes from
+     * the Action itself, including when the platform uses a custom operation name.
+     */
+    @org.jetbrains.annotations.ApiStatus.Experimental
+    fun codeMode(): CodeMode {
+        val provider = checkNotNull(processContext.platformServices.codeModeProvider()) {
+            "No CodeModeProvider configured on this agent platform"
+        }
+        val action = operation
+        require(action is Action && agentProcess.agent.actions.singleOrNull { it.name == action.name } === action) {
+            "Code mode requires the current agent's registered Action"
+        }
+        return provider.invocation(this, action.codeModeScope)
+    }
 
     /**
      * Any agents known to the present platform that can handle the given object and return the given result type.

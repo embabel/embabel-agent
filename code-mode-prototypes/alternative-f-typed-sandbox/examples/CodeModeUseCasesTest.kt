@@ -1,12 +1,12 @@
 package com.embabel.agent.codemode.prototype.f.examples
 
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.CodeMode
 import com.embabel.agent.codemode.prototype.f.api.Control
-import com.embabel.agent.codemode.prototype.f.api.Disposition
 import com.embabel.agent.codemode.prototype.f.api.Draft
 import com.embabel.agent.codemode.prototype.f.api.Program
 import com.embabel.agent.codemode.prototype.f.api.Sandbox
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.mock.LoggingProvider
 import com.embabel.agent.codemode.prototype.f.spi.AttemptEnd
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider

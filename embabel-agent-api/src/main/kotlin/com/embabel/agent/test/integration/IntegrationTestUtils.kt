@@ -31,6 +31,7 @@ import com.embabel.agent.spi.config.spring.AgentPlatformProperties.ProcessType
 import com.embabel.agent.spi.support.*
 import com.embabel.agent.test.common.EventSavingAgenticEventListener
 import com.embabel.common.textio.template.JinjavaTemplateRenderer
+import org.springframework.context.ApplicationContext
 import java.util.concurrent.Executors
 
 object IntegrationTestUtils {
@@ -45,6 +46,22 @@ object IntegrationTestUtils {
         listener: AgenticEventListener? = null,
         toolGroupResolver: ToolGroupResolver? = null,
         logicalExpressionParser: LogicalExpressionParser = LogicalExpressionParser.EMPTY,
+    ): AgentPlatform = createDummyPlatform(llmOperations, listener, toolGroupResolver, logicalExpressionParser, null)
+
+    /** Use the application's Spring services with a controllable test LLM. */
+    @JvmStatic
+    @JvmName("dummyAgentPlatformWithContext")
+    fun dummyAgentPlatform(
+        llmOperations: LlmOperations,
+        applicationContext: ApplicationContext,
+    ): AgentPlatform = createDummyPlatform(llmOperations, null, null, LogicalExpressionParser.EMPTY, applicationContext)
+
+    private fun createDummyPlatform(
+        llmOperations: LlmOperations?,
+        listener: AgenticEventListener?,
+        toolGroupResolver: ToolGroupResolver?,
+        logicalExpressionParser: LogicalExpressionParser,
+        applicationContext: ApplicationContext?,
     ): AgentPlatform {
         return DefaultAgentPlatform(
             llmOperations = llmOperations ?: DummyObjectCreatingLlmOperations.LoremIpsum,
@@ -63,6 +80,7 @@ object IntegrationTestUtils {
             outputChannel = DevNullOutputChannel,
             templateRenderer = JinjavaTemplateRenderer(),
             customLogicalExpressionParser = logicalExpressionParser,
+            applicationContext = applicationContext,
         )
     }
 

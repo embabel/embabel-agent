@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.core
 
+import com.embabel.agent.api.codemode.CodeModeSelection
 import com.embabel.common.util.indent
 import com.embabel.common.util.indentLines
 import com.embabel.common.util.loggerFor
@@ -47,6 +48,9 @@ interface Action : DataFlowStep, ConditionAction, ActionRunner, DataDictionary, 
      * data without triggering mutations.
      */
     val readOnly: Boolean get() = false
+
+    /** Scope captured at registration, or null when code mode requires invocation-level selection. */
+    val codeModeScope: CodeModeSelection? get() = null
 
     /**
      * Quality of Service for this action.

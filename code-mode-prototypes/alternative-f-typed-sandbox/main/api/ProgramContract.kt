@@ -1,5 +1,11 @@
 package com.embabel.agent.codemode.prototype.f.api
 
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.AuthoredProgram
+import com.embabel.agent.api.codemode.CodeModeOutcome
+import com.embabel.agent.api.codemode.DenialPhase
+import com.embabel.agent.api.codemode.Receipt
+import com.embabel.agent.api.codemode.Status
 import tools.jackson.databind.JsonNode
 import java.security.MessageDigest
 import java.time.Duration
@@ -81,17 +87,11 @@ sealed interface Reply {
     data object Denied : Reply
 }
 
-/** A value can be supported but incomplete. Invalid claims have no usable value. */
-sealed interface Assessment<out O> {
-    data class Supported<O> @JvmOverloads constructor(val value: O, val gaps: List<String> = emptyList()) : Assessment<O>
-    data class Rejected<O>(val reason: String) : Assessment<O>
-}
-
 data class Draft(val source: String)
 
 /** Saving the exact artifact preserves its original binding requirements, never the old grants. */
-class Program private constructor(val source: String, internal val fingerprint: String) {
-    val digest: String = digest(listOf(fingerprint, source))
+class Program private constructor(override val source: String, internal val fingerprint: String) : AuthoredProgram {
+    override val digest: String = digest(listOf(fingerprint, source))
 
     companion object {
         internal fun valueOnly(binding: String, source: String) = Program(source, binding)
@@ -111,36 +111,16 @@ internal fun digest(parts: List<String>): String {
     return HexFormat.of().formatHex(sha.digest())
 }
 
-enum class Disposition { RELEASED, WITHHELD, DENIED, FAILED, IN_FLIGHT }
-/** Timing relative to the bound method, independent of transaction completion. */
-enum class DenialPhase { BEFORE_INVOCATION, AFTER_INVOCATION, UNKNOWN }
-/** A host decision about a reply. Delivery and the business transaction are separate facts. */
-data class Receipt @JvmOverloads constructor(
-    val operation: String, val disposition: Disposition, val isWrite: Boolean = false,
-    val writeMayHaveRun: Boolean = isWrite,
-    /** Null for non-authorization outcomes, including a malformed call or exhausted budget. */
-    val denialPhase: DenialPhase? = null,
-) {
-    init {
-        require(if (isWrite) writeMayHaveRun || disposition == Disposition.DENIED else !writeMayHaveRun)
-        if (denialPhase != null) {
-            require(disposition == Disposition.DENIED)
-            require(writeMayHaveRun == (isWrite && denialPhase != DenialPhase.BEFORE_INVOCATION))
-        }
-    }
-}
-enum class Status { ACCEPTED, PARTIAL, REJECTED, REFUSED, FAILED, TIMED_OUT, CANCELLED, INDETERMINATE, AUTHORIZATION_DENIED }
-
 /** Only ACCEPTED and PARTIAL have a value. A preflight refusal can precede authoring. */
 class Outcome<O : Any> internal constructor(
-    val status: Status,
-    val program: Program?,
-    val value: O?,
+    override val status: Status,
+    override val program: Program?,
+    override val value: O?,
     gaps: List<String>,
     receipts: List<Receipt>,
-) {
-    val gaps: List<String> = java.util.List.copyOf(gaps)
-    val receipts: List<Receipt> = java.util.List.copyOf(receipts)
+) : CodeModeOutcome<O> {
+    override val gaps: List<String> = java.util.List.copyOf(gaps)
+    override val receipts: List<Receipt> = java.util.List.copyOf(receipts)
     /** Conservative, attempt-local evidence. Even a rolled-back or unacknowledged write may have run. */
-    val writeMayHaveRun: Boolean = this.receipts.any { it.writeMayHaveRun }
+    override val writeMayHaveRun: Boolean = this.receipts.any { it.writeMayHaveRun }
 }

@@ -1,28 +1,13 @@
 package com.embabel.agent.codemode.prototype.g.api
 
-import com.embabel.agent.api.common.OperationContext
-import com.embabel.agent.codemode.prototype.f.api.Assessment
+import com.embabel.agent.api.codemode.CodeMode as NativeCodeMode
+import com.embabel.agent.api.codemode.ResultAssessment
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.Outcome
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.g.spi.JavaScript
 import com.embabel.agent.codemode.prototype.g.spi.ServiceLanguage
 import tools.jackson.databind.JsonNode
 import java.util.function.Predicate
-
-/** Delegation adds only the invocation entry point to an Action's public API. */
-fun interface CodeModeSupport {
-    fun OperationContext.codeMode(): CodeModeInvocation
-
-    companion object {
-        @JvmStatic
-        fun using(sandbox: ServiceSandbox) = CodeModeSupport { CodeMode.using(this, sandbox) }
-    }
-}
-
-/** Fluent calls have no separate input DTO. Java callers can assess just the candidate and its evidence. */
-fun interface ResultAssessment<O : Any> {
-    fun assess(result: O, calls: List<ServiceCall>): Assessment<O>
-}
 
 /** A configured environment sets the maximum visibility. Each selection returns a new invocation. */
 class CodeModeInvocation internal constructor(
@@ -33,7 +18,7 @@ class CodeModeInvocation internal constructor(
     private val registered: Boolean = false,
     private val selections: Map<String, ServiceCatalog> = emptyMap(),
     private val allApproved: Boolean = false,
-) {
+) : NativeCodeMode() {
     private fun next(
         sandbox: ServiceSandbox = this.sandbox,
         catalog: ServiceCatalog? = this.catalog,
@@ -43,10 +28,10 @@ class CodeModeInvocation internal constructor(
     ) = CodeModeInvocation(author, sandbox, catalog, language, registered, selections, allApproved)
 
     /** The explicit path can install receivers once. Further selections reuse the original bindings and grants. */
-    fun withServices(vararg services: Any) = if (catalog == null) withServices(ServiceCatalog.of(*services))
+    override fun withServices(vararg services: Any) = if (catalog == null) withServices(ServiceCatalog.of(*services))
         else select("services") { it.select(services) }
 
-    fun withServices(services: Iterable<Any>) = withServices(*services.toList().toTypedArray())
+    override fun withServices(services: Iterable<Any>) = withServices(*services.toList().toTypedArray())
 
     fun withServices(catalog: ServiceCatalog): CodeModeInvocation {
         require(this.catalog == null) { "The catalog is already bound. Select receivers or start a new invocation" }
@@ -56,14 +41,14 @@ class CodeModeInvocation internal constructor(
     fun withLanguage(language: ServiceLanguage) = next(language = language)
 
     /** Opt into the factory's entire current view. A prior restriction cannot be undone. */
-    fun withAllApproved(): CodeModeInvocation {
+    override fun withAllApproved(): CodeModeInvocation {
         require(registered && selections.isEmpty()) { "Choose the full registered catalog before selecting a subset" }
         return next(allApproved = true)
     }
 
-    fun withOperations(vararg names: String) = select("operations") { it.operations(names.toSet()) }
-    fun withActions(vararg actions: String) = metadata("actions", actions)
-    fun withAgents(vararg agents: String) = metadata("agents", agents)
+    override fun withOperations(vararg names: String) = select("operations") { it.operations(names.toSet()) }
+    override fun withActions(vararg actions: String) = metadata("actions", actions)
+    override fun withAgents(vararg agents: String) = metadata("agents", agents)
 
     private fun metadata(namespace: String, names: Array<out String>): CodeModeInvocation {
         require(registered) { "Configure a programming environment for platform metadata" }
@@ -91,7 +76,7 @@ class CodeModeInvocation internal constructor(
     }
 
     /** Select the transaction boundary without expanding the set of available operations. */
-    fun transactional() = next(sandbox = sandbox.transactional())
+    override fun transactional() = next(sandbox = sandbox.transactional())
 
     fun allowWrite(operation: String, authorize: Predicate<JsonNode>): CodeModeInvocation {
         require(!registered) { "Configure write grants on the programming environment" }
@@ -102,17 +87,15 @@ class CodeModeInvocation internal constructor(
     inline fun <reified O : Any> run(task: String, assessment: ServiceAssessment<Unit, O>): Outcome<O> =
         run(task, O::class.java, assessment)
 
-    fun <O : Any> run(task: String, output: Class<O>, assessment: ResultAssessment<O>): Outcome<O> =
+    override fun <O : Any> run(task: String, output: Class<O>, assessment: ResultAssessment<O>): Outcome<O> =
         run(task, output) { _, candidate, calls -> assessment.assess(candidate, calls) }
 
     /** One attempt. The caller keeps the program, status and host receipts even after worker loss. */
     fun <O : Any> run(task: String, output: Class<O>, assessment: ServiceAssessment<Unit, O>): Outcome<O> =
         execute(task, ServiceEnvironment(selectedCatalog(), Unit::class.java, output).withLanguage(language).withAssessment(assessment))
 
-    inline fun <reified O : Any> createObject(task: String): O = createObject(task, O::class.java)
-
     /** Both entry points expose reads only here. Assessed run is the fluent write boundary. */
-    fun <O : Any> createObject(task: String, output: Class<O>): O {
+    override fun <O : Any> createObject(task: String, output: Class<O>): O {
         val reads = selectedCatalog().readOnly()
         val outcome = execute(task, ServiceEnvironment(reads, Unit::class.java, output).withLanguage(language))
         if (outcome.status != Status.ACCEPTED) throw CodeModeException(outcome)

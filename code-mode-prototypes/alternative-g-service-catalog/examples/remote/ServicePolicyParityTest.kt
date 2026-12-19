@@ -1,5 +1,10 @@
 package com.embabel.agent.codemode.prototype.g.remote
 
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.DenialPhase
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.Receipt
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.*
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.*

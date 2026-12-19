@@ -1,14 +1,18 @@
 package com.embabel.agent.codemode.prototype.f
 
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.Receipt
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.*
 import com.embabel.agent.codemode.prototype.f.api.CodeMode
 import com.embabel.agent.codemode.prototype.f.spi.*
 import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
+import com.embabel.agent.codemode.prototype.g.api.ServiceFunction
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox
 import com.embabel.agent.codemode.prototype.g.spi.JavaScript
 import com.embabel.agent.codemode.prototype.g.spi.ServiceLanguage
-import com.embabel.agent.codemode.prototype.g.api.ServiceFunction
 import com.embabel.agent.test.unit.FakeOperationContext
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test

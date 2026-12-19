@@ -1,8 +1,8 @@
 # Team review of Embabel code mode and the sandbox
 
-For the next team review, start with the [delivery plan](delivery-and-release.md) and
-[qualification results](qualification.md). The retry experiment committed two labels
-for one Action history entry. It is the strongest reason to stage write support separately.
+**Experimental framework API.** A Kotlin or Java Action can call [`context.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt) directly. [`@CodeModeScope`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeScope.kt) is resolved during agent registration. An application provides a [`CodeModeProvider`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) on its platform. No agent constructor parameter, delegation clause or default worker is required.
+
+Start with the [working agent](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt), [Java example](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) and [API decisions](api-review.md#decisions-for-maintainers). The [delivery plan](delivery-and-release.md) and [native verification results](qualification.md#native-action-api-verification) explain why writes still have a separate release gate. The retry experiment committed two labels for one Action history entry.
 
 **Decision requested** — Keep the application API, provider contracts, host enforcement and
 framework integrations in Embabel. Release execution providers independently. Offer a
@@ -14,9 +14,7 @@ order count tomorrow. One Action can support both questions. The model chooses a
 over three approved reads. The host decides which calls may run and which answers it will use.
 For a fixed rule, ordinary application code is easier to test.
 
-The [worker baseline at `cc8a7883`][baseline] and these new examples are outside the main build.
-The provider builds are independent Maven projects in this checkout. The separate repositories
-and starter distribution below are proposals.
+The [worker baseline at `cc8a7883`][baseline] predates the native API. On this branch, the Agent API and method registration build in the framework reactor. The execution adapter and provider examples still build separately. The independent repositories and starters below are proposals.
 
 **Five-minute demo** — Run the [local JavaScript example](local-execution.md#reproduce) on JDK 25.
 No model or Docker is required for its nine tests. The [live median run](local-execution.md)
@@ -51,29 +49,36 @@ ambient SpEL, SCI or JVM interpreter.
 
 ### Ask for a program inside an Action
 
-This is the [renewal Action][action] in an agent delegating `CodeModeSupport` to an injected
-`ProgrammingEnvironment`. The planner can select this Action as usual. The model writes the
-calculation inside that step.
+The [investigation agent](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt)
+uses an agent default for the investigation and a smaller Action scope for triage.
+`ESCALATE` names the support Action. The application registers the [provider bean](api-review.md#start-with-a-registered-environment) once.
 
 ```kotlin
-@Action
-@AchievesGoal(description = "Produce a renewal report")
-fun review(request: UserInput, context: OperationContext): RenewalReport =
-    context.codeMode()
-        .withServices(customers, orders, pricing)
-        .createObject<RenewalReport>(request.content)
+@Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
+@CodeModeScope(
+    "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
+    actions = [ESCALATE], agents = ["support"],
+)
+class Investigator {
+    @Action
+    @AchievesGoal(description = "Return an investigation with a suggested handoff")
+    fun investigate(request: UserRequest, context: OperationContext): Investigation =
+        context.codeMode().createObject<Investigation>(request.text)
+
+    @Action
+    @CodeModeScope("blackboard.caseFile", "services.accountTier", "tools.incident", actions = [ESCALATE], agents = ["support"])
+    @AchievesGoal(description = "Return a triage summary")
+    fun triage(request: UserRequest, context: OperationContext): Triage =
+        context.codeMode().createObject<Triage>(request.text)
+}
 ```
 
-You can also [declare the scope once](api-review.md#declare-a-scope-once) with
-`@CodeModeScope` and bind the agent type with `environment.forAgent<Investigator>()`.
-The investigation Action then calls `context.codeMode().createObject<Investigation>(request.text)`.
-Its sibling selects a smaller scope with an Action annotation. Without a declaration,
-choose the scope at the call site. `withAllApproved()` stays within any bound scope.
-Both setup paths limit `createObject` to reads. The
-[triage example](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt)
-selects two application methods with `withOperations("blackboard.caseFile", "tools.incident")` and lists approved Actions and agents without executing them.
-[Java callers](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java)
-pass the result class explicitly.
+Compare [triage with per-call selectors](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt).
+Both paths give the author and worker five functions. Only the full investigation
+gets `knowledge.search` and `ai.classify`. A declaration selects from the current
+caller's catalog. It never grants a write. Without a declaration, use explicit
+selectors or `withAllApproved()` inside the Action. The [renewal example](../alternative-g-service-catalog/examples/languages/RenewalComparison.kt)
+uses `withServices(customers, orders, pricing)` for all three requests.
 
 Follow the median request from [prompt](../alternative-g-service-catalog/flows/renewals/js/median/prompt.txt)
 to [generated JavaScript](../alternative-g-service-catalog/flows/renewals/js/median/program.js)
@@ -119,7 +124,7 @@ Use a Spring Data-style split. Applications depend on stable contracts and expli
 a compatible provider. Providers can patch workers on their own schedule. Maintainers must track
 compatible versions and run the shared suite against every supported combination.
 
-1. **Embabel framework** — Extract the standalone API, host policy and evidence, plus both
+1. **Embabel framework**. The native entry point, registration, provider lookup and evidence types are in the Agent API. Extract the remaining standalone API, host policy and both
    worker SPIs. The [`ValueEvaluator`](../alternative-f-typed-sandbox/main/spi/ValueEvaluator.kt)
    SPI takes source and projected JSON with no host port. [`ServiceLanguage`][language] validates the contract, describes the calling convention
    and links source. [`SandboxProvider`][provider] advertises a versioned language and controls,
@@ -146,15 +151,14 @@ examples use scripted drafts or supplied programs.
 
 ```sh
 cd code-mode-prototypes
-mvn -Dtest=ScopedInvestigationTest,JavaInvocationTest,CodeModeUseCasesTest,JavaCodeModeTest,ServicePolicyParityTest,TransactionPolicyTest,LanguageAdmissionTest test
+mvn -Dtest=InvestigationTest,ScopedInvestigationTest,DeclaredScopeTest,JavaInvocationTest,CodeModeUseCasesTest,JavaCodeModeTest,ServicePolicyParityTest,TransactionPolicyTest,LanguageAdmissionTest test
 ```
 
-- **Action** — Look for `G.triage/local`, five signatures and only the support handoff.
+- **Action** — Compare `G.triage/local` and `G.declared-triage/local`. Both expose five signatures and only the support handoff.
 - **Standalone** — Compare Ghent's three supported places out of five with Antwerp's two
   accepted places from the same source. Removing a required operation refuses reuse.
 - **Safety** — Inspect the denied writes and commit tests above. A language mismatch also
-  refuses the request before generation. At the reviewed revision, 29 local tests passed
-  and three remote tests skipped.
+  refuses the request before generation. See [qualification](qualification.md) for the scope of each test run.
 
 For an optional remote demo, follow the [Docker setup](../alternative-g-service-catalog/README.md#reproduce-on-another-machine).
 Run `G_RENEWAL_REPLAY=true mvn -Dtest=JavaScriptMedianReplayTest test` from the module.

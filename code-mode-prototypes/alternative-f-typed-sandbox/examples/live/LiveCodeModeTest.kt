@@ -4,14 +4,14 @@ import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.api.common.PlannerType
 import com.embabel.agent.codemode.prototype.f.api.CodeMode
-import com.embabel.agent.codemode.prototype.f.api.Disposition
 import com.embabel.agent.codemode.prototype.f.api.Draft
 import com.embabel.agent.codemode.prototype.f.api.Outcome
 import com.embabel.agent.codemode.prototype.f.api.Sandbox
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.examples.Contracts
 import com.embabel.agent.codemode.prototype.f.examples.Scripts
 import com.embabel.agent.codemode.prototype.f.worker.RecordingProvider

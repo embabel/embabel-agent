@@ -3,10 +3,11 @@ package com.embabel.agent.codemode.prototype.g.scenarios
 import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.ServiceCall
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.api.common.OperationContext
-import com.embabel.agent.codemode.prototype.f.api.Assessment
 import com.embabel.agent.codemode.prototype.f.api.Program
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.g.api.*
 import com.embabel.agent.codemode.prototype.g.spring.TransactionalServiceSandbox
 import com.embabel.agent.core.ActionRetryPolicy

@@ -1,6 +1,6 @@
 package com.embabel.agent.codemode.prototype.f.examples
 
-import com.embabel.agent.codemode.prototype.f.api.Assessment
+import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.codemode.prototype.f.api.Operation
 import com.embabel.agent.codemode.prototype.f.api.ProgramContract
 import com.embabel.agent.codemode.prototype.f.api.Reply

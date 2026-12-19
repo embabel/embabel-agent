@@ -2,10 +2,13 @@
 
 The host owns permission to run, call a service, send data back to the worker and accept a result. Keep the grant and the identity that issued it on the host. Each decision can change while a program runs.
 
-[The latest checks](qualification.md) include disconnects during application grants, read-only
-Spring callers, Java assessment failures, typed value conversion and Action retry behavior.
+The [qualification record](qualification.md) covers disconnects during application grants, read-only Spring callers, Java assessment failures, typed value conversion and Action retry behavior.
 
 ## Application API
+
+The native [`OperationContext.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt) uses the current platform's `CodeModeProvider`. Spring resolves the provider on each call. Register the [`ProgrammingEnvironment`](../alternative-g-service-catalog/main/api/ProgrammingEnvironment.kt) below as a bean to supply the example implementation. Without a provider, the framework cannot author or run a program. Ambiguous providers fail lookup.
+
+An agent's `@CodeModeScope` sets a default and an upper bound. An Action declaration may narrow it or stand alone. The framework records the effective selection on the registered Action. The example provider applies it to the current caller's catalog before describing or linking any services. Missing operations fail before authoring. An undeclared Action must choose a selection explicitly. Test [scope enforcement](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt) separately from [Spring method authorization](method-security.md). Each provider implementation is responsible for honoring the selection.
 
 Configure a [SandboxPolicy](../alternative-f-typed-sandbox/main/api/SandboxPolicy.kt) when constructing the sandbox. The examples assume an application-owned `grant` for one request. A singleton must resolve the current grant correctly every time. Use caller dispatch for thread-bound identity or capture an explicit request-scoped authority.
 
@@ -42,7 +45,7 @@ Checks must tolerate repetition. A throwing predicate fails closed. Use the serv
 
 ## What can be retried?
 
-A denied guest request does not establish whether a write occurred. Consult the [receipt](../alternative-f-typed-sandbox/main/api/ProgramContract.kt) and reconcile with the business service. Both service calls below return a denied guest reply.
+A denied guest request does not establish whether a write occurred. Consult the [receipt](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/) and reconcile with the business service. Both service calls below return a denied guest reply.
 
 | Observation | `isWrite` | `writeMayHaveRun` |
 | --- | --- | --- |
@@ -81,4 +84,6 @@ The [standalone tests](../alternative-g-service-catalog/examples/remote/SandboxP
 
 ## Compatibility for prototype adopters
 
-Existing Action syntax and constructor calls still work. `Profile` and `ServiceCall` protect their snapshots and lose Kotlin data-class helpers. Update exhaustive matches for `Reply.NotDispatched` and `Disposition.IN_FLIGHT`. Older traces can show a late reply as released. The current host records a reply withheld by the deadline as `WITHHELD`.
+Remove the previous delegation clause and per-agent environment constructor argument when adopting the [native API](api-review.md). Register a provider on the platform, retain existing scope declarations and call `context.codeMode()`. Java callers pass the result class. The native `run` assessment receives the candidate and released calls. Import `Assessment`, `ServiceCall`, `Status`, `Receipt`, `Disposition` and `DenialPhase` from `com.embabel.agent.api.codemode`. Recompile against the matching framework build.
+
+Update exhaustive matches for `Reply.NotDispatched`, `Reply.AuthorizationDenied`, `Status.AUTHORIZATION_DENIED` and `Disposition.IN_FLIGHT`. Older traces can show a late reply as released. The current host records a reply withheld by the deadline as `WITHHELD`.

@@ -1,6 +1,9 @@
 package com.embabel.agent.codemode.prototype.g.aop
 
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.*
 import com.embabel.agent.codemode.prototype.f.live.LiveAuthor
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider

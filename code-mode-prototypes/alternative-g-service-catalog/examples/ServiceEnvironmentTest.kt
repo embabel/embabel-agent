@@ -1,11 +1,11 @@
 package com.embabel.agent.codemode.prototype.g.api
 
-import com.embabel.agent.codemode.prototype.f.api.DenialPhase
-import com.embabel.agent.codemode.prototype.f.api.Assessment
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.DenialPhase
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.Control
-import com.embabel.agent.codemode.prototype.f.api.Disposition
 import com.embabel.agent.codemode.prototype.f.api.Draft
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.test.unit.FakeOperationContext
 import org.junit.jupiter.api.Assertions.*

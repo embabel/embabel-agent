@@ -15,9 +15,9 @@
  */
 package com.embabel.agent.codemode.prototype.f.examples;
 
-import com.embabel.agent.codemode.prototype.f.api.Assessment;
+import com.embabel.agent.api.codemode.Assessment;
+import com.embabel.agent.api.codemode.Status;
 import com.embabel.agent.codemode.prototype.f.api.SandboxPolicy;
-import com.embabel.agent.codemode.prototype.f.api.Status;
 import com.embabel.agent.codemode.prototype.f.api.ValueProjection;
 import com.embabel.agent.codemode.prototype.f.api.ValueSandbox;
 import org.junit.jupiter.api.Test;

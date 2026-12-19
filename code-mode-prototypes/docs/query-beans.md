@@ -9,7 +9,9 @@ fun investigate(request: UserInput, context: OperationContext): Report =
     context.codeMode().withServices(reports).createObject<Report>(request.content)
 ```
 
-[The runnable Action](../alternative-g-service-catalog/examples/scenarios/RefundInvestigationTest.kt) implements `CodeModeSupport`. Spring injects a `SalesReports` proxy and the selected sandbox. The model writes JavaScript during the Action. A fresh Linux container runs it on a different machine. The worker sends one call over the existing bridge. The Spring bean runs the query on the host and returns typed rows. Neither JDBC nor database credentials enter the worker.
+[The runnable Action](../alternative-g-service-catalog/examples/scenarios/RefundInvestigationTest.kt) calls the framework's `OperationContext.codeMode()` method. Spring injects the `SalesReports` proxy into the agent. The host registers a `ProgrammingEnvironment` bean whose catalog includes that same proxy. The Action selects it by identity. The [declarative alternative](api-review.md) is to annotate the Action with `@CodeModeScope("salesReports.sql")` and omit `withServices(reports)`.
+
+In the live case, the model writes JavaScript during the Action. A fresh Linux container runs it on a different machine. The worker sends one call over the existing bridge. The Spring bean runs the query on the host and returns typed rows. Neither JDBC nor database credentials enter the worker.
 
 The [actual generated refund program](../alternative-g-service-catalog/flows/sql-refunds.js) joined customers, orders and refunds, grouped by customer and used `HAVING SUM(r.cents) >= :minimum`. The worker called `salesReports.sql(statement, 'west', 100)`. The report contained **C17 with 150 cents** and **C39 with 100 cents**. The test checks one Action, one draft, one proxy invocation and the expected report. No query template or list of customer IDs was in the prompt.
 
@@ -79,7 +81,7 @@ One model request produced eight executions in distinct off-machine Linux x64 No
 
 ## Verification record
 
-I used the Agent prototype at `ac805a1246699317a7410ac999f780ae08788ebc` plus the query example in this worktree. A fresh Codex CLI invocation read each synthetic prompt. The model never received fixture rows. The host used JDK 21, Spring, SQLite JDBC 3.53.4.0 and a disposable Neo4j 5.26.21 database. JavaScript ran off-machine. The host owned the database connections and the virtual provider.
+The measurements below predate the native Action API. I used the Agent prototype at `ac805a1246699317a7410ac999f780ae08788ebc` plus the query example in this worktree. A fresh Codex CLI invocation read each synthetic prompt. The model never received fixture rows. The host used JDK 21, Spring, SQLite JDBC 3.53.4.0 and a disposable Neo4j 5.26.21 database. JavaScript ran off-machine. The host owned the database connections and the virtual provider.
 
 | Successful remote runs | Model requests | Distinct workers |
 | --- | ---: | ---: |

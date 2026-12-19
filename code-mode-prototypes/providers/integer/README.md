@@ -72,12 +72,14 @@ authoring from execution here. The JavaScript author in F cannot generate this l
 This example has its own [Maven build](pom.xml), Kotlin sources and [tests](src/test/kotlin/org/example/codemode/integer/).
 It sits outside both the root reactor and the prototype source directories. Only the provider
 depends on the prototype. It compiles against the public prototype JAR with `provided` scope and
-excludes its transitive dependencies. The host supplies the sandbox API at runtime. Jackson and
-Kotlin reflection support the sandbox integration tests. The evaluator itself needs the Kotlin
-standard library.
+excludes its transitive dependencies. The host supplies the sandbox API at runtime. The
+sandbox integration tests also depend on the matching `embabel-agent-api` for shared
+assessment and status types, plus Jackson and Kotlin reflection. The evaluator itself needs
+the Kotlin standard library.
 
-Use JDK 25, Maven 3.9.11 and [cached dependencies](../../README.md#build-and-run). Run from
-`code-mode-prototypes/`. The first command overrides installation only for the prototype in a
+Use JDK 25 and Maven 3.9.11. [Install the matching framework snapshot](../../README.md#build-and-run)
+from this checkout before using the offline commands. Run from `code-mode-prototypes/`.
+The first Maven command overrides installation only for the prototype in a
 temporary repository. The second invocation builds the provider as a separate project and runs
 its tests. Neither command deploys artifacts. If your cached dependencies span several local
 repositories, set `cache` to their comma-separated paths.

@@ -1,10 +1,17 @@
 # Code mode architecture
 
-**Design under review** — let a model write the body of a computation at runtime while the host retains control over service access, result acceptance and effects. See the [developer API](api-review.md) for examples and open decisions.
+**Experimental framework integration.** The Agent API owns registration, the operation context entry point, selection and evidence contracts, and provider lookup. Alternative G implements the provider using the standalone sandbox. See the [developer API](api-review.md) for examples and open decisions.
 
 A developer declares an Embabel Action with typed inputs and outputs. The planner can select that Action as usual. Inside it, the application supplies a task and an approved programming environment. A model writes a program that chooses which functions to call, in what order and how to combine their results. The Action decides what to publish to the agent process. Listing an Action or agent in the guest does not cause the planner to run it.
 
 Use this approach when the computation varies with the request. Prefer an ordinary implementation for a known rule, especially when a complete result is mandatory or the cost of a wrong answer is high.
+
+## Registration and invocation
+
+1. [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) binds declarations while it has the target class and the reflective method. A method may supply its own scope or narrow its enclosing declaration. An invalid or wider declaration stops registration. A method manager that cannot carry scope must refuse it.
+2. [PlatformServices](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/PlatformServices.kt) defaults to no provider. [Spring](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/support/SpringContextPlatformServices.kt) resolves a unique candidate on every call, respecting its bean scope. A missing provider fails when code mode is requested. No worker is auto-installed.
+3. The [service adapter](../alternative-g-service-catalog/main/api/ProgrammingEnvironment.kt) resolves live bindings from the current context. It projects the catalog to the registered names before building a fluent invocation. The provider is trusted to enforce this contract. The framework alone cannot constrain an arbitrary provider implementation.
+4. Scope follows the Action instance, including custom names. A platform wrapping or replacing Actions must preserve that identity. This branch does not establish compatibility with every supervisor, adapter or DSL. The native method rejects ambiguous and unregistered contexts before authoring.
 
 ## One execution
 
@@ -50,7 +57,9 @@ Alternative **F** supplies the typed contract, host port and sandbox. Its origin
 | Component | Responsibility |
 | --- | --- |
 | [`ProgrammingEnvironment`](../alternative-g-service-catalog/main/api/ProgrammingEnvironment.kt) | Resolve the maximum approved catalog for the current caller and process on each `codeMode()` request. Use the bound declaration, invocation selectors or an explicit `withAllApproved()` before authoring. |
-| [`CodeModeScope`](../alternative-g-service-catalog/main/api/CodeModeScope.kt) | Bind a trusted agent class with `forAgent`. Validate each Action's subset once. Check the running agent's name, the qualified Action name and the unique registered Action instance on each call. Project the current catalog to the resulting operations and metadata rows before constructing an invocation. |
+| [`@CodeModeScope`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeScope.kt) | [Registration](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopes.kt) resolves class, method and state declarations into immutable name sets on the actual Action. No program or live grant is cached. |
+| [`OperationContext.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt) | Require the exact Action instance to be uniquely registered in this process. Ask the platform for its [provider](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt). Pass the context and registered scope to it. |
+| [`CodeMode`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) | Select operations and metadata, request a transaction, then use a typed read or an assessed run. [Outcomes and receipts](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt) preserve uncertainty after possible effects. |
 | [`ServiceCatalog`](../alternative-g-service-catalog/main/api/ServiceCatalog.kt) | Build descriptions from opt-in methods and retain their actual receivers, including Spring proxies. Apply narrower selections before constructing the program contract. |
 | [`ServiceEnvironment`](../alternative-g-service-catalog/main/api/ServiceEnvironment.kt) | Describe one input and result contract, bind a fresh scope for each execution, track released calls and run the optional domain assessment. |
 | [`ServiceLanguage`](../alternative-g-service-catalog/main/spi/ServiceLanguage.kt) | Define a versioned `id`, check the supported contract in `validate(functions, input, result)`, guide authoring with `instructions(functions, input, result)` and prepare the worker source via `link(source, functions)`. |

@@ -16,6 +16,7 @@
 package com.embabel.agent.api.common.support
 
 import com.embabel.agent.api.annotation.support.isStateType
+import com.embabel.agent.api.codemode.CodeModeSelection
 import com.embabel.agent.api.common.SomeOf
 import com.embabel.agent.api.common.Transformation
 import com.embabel.agent.api.common.TransformationActionContext
@@ -64,6 +65,16 @@ class MultiTransformationAction<O : Any>(
     clearBlackboard = clearBlackboard,
     qos = qos,
 ) {
+
+    final override var codeModeScope: CodeModeSelection? = null
+        private set
+
+    // The metadata reader binds this once before publication, preserving the public constructor.
+    @JvmSynthetic
+    internal fun bindCodeModeScope(scope: CodeModeSelection) {
+        check(codeModeScope == null) { "Code mode scope already registered for $name" }
+        codeModeScope = scope
+    }
 
     override val domainTypes: Collection<JvmType>
         get() = JvmType.fromClasses(inputClasses + outputClass)

@@ -28,6 +28,7 @@ import com.embabel.agent.core.AgentProcessRepository
 import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.internal.LlmOperations
 import com.embabel.agent.spi.OperationScheduler
+import com.embabel.agent.spi.codemode.CodeModeProvider
 import com.embabel.agent.spi.config.spring.AgentPlatformProperties
 import com.embabel.chat.ConversationFactoryProvider
 import com.embabel.common.ai.model.DecisionServiceRegistry
@@ -97,6 +98,10 @@ interface PlatformServices {
      */
     @ApiStatus.Experimental
     fun decisionServices(): DecisionServiceRegistry = DecisionServiceRegistry.empty()
+
+    /** Resolve the current platform's code mode provider. Code mode is disabled by default. */
+    @ApiStatus.Experimental
+    fun codeModeProvider(): CodeModeProvider? = null
 
     /**
      * Get the conversation factory provider for resolving conversation factories by type.

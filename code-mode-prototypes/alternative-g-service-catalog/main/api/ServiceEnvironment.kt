@@ -1,27 +1,19 @@
 package com.embabel.agent.codemode.prototype.g.api
 
-import com.embabel.agent.codemode.prototype.g.spi.ServiceLanguage
-import com.embabel.agent.codemode.prototype.g.spi.JavaScript
-import com.embabel.agent.codemode.prototype.g.spring.SpringAuthorization
-import com.embabel.agent.codemode.prototype.f.api.Assessment
-import com.embabel.agent.codemode.prototype.f.api.DenialPhase
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.DenialPhase
+import com.embabel.agent.api.codemode.ServiceCall
 import com.embabel.agent.codemode.prototype.f.api.GuardedDispatch
 import com.embabel.agent.codemode.prototype.f.api.Operation
 import com.embabel.agent.codemode.prototype.f.api.Program
 import com.embabel.agent.codemode.prototype.f.api.ProgramContract
 import com.embabel.agent.codemode.prototype.f.api.Reply
 import com.embabel.agent.codemode.prototype.f.api.Scope
+import com.embabel.agent.codemode.prototype.g.spi.JavaScript
+import com.embabel.agent.codemode.prototype.g.spi.ServiceLanguage
+import com.embabel.agent.codemode.prototype.g.spring.SpringAuthorization
 import tools.jackson.databind.JsonNode
 import java.util.function.BiPredicate
-
-/** Host-only evidence for a released result. Callers can inspect or edit their own copies. */
-class ServiceCall(val operation: String, arguments: JsonNode, value: JsonNode, val isWrite: Boolean = false) {
-    private val originalArguments = arguments.deepCopy()
-    private val originalValue = value.deepCopy()
-
-    val arguments: JsonNode get() = originalArguments.deepCopy()
-    val value: JsonNode get() = originalValue.deepCopy()
-}
 
 fun interface ServiceAssessment<I : Any, O : Any> {
     /** The input is reconstructed from the projection bound for this attempt. */

@@ -1,12 +1,12 @@
 # Code mode API for review
 
-**This is an experimental prototype.** It builds separately from the main Embabel modules. The examples use the service API in Alternative G. The last section proposes decisions for a supported API.
+**Experimental on this branch.** [`OperationContext.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt), [`@CodeModeScope`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeScope.kt) and the [provider SPI](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) are part of `embabel-agent-api`. The service catalog, Spring execution adapter and example workers build separately. Install the matching [framework snapshot](../README.md#build-and-run) first.
 
 A renewal service can look up completed orders. The next request might ask for customers below the median order count. The application can give the model a small set of functions, let it write that computation at runtime, then validate its proposed answer. The developer still defines the Action, the output type and the authority available to each invocation.
 
 ## Start with a registered environment
 
-The application supplies a [`ProgrammingEnvironment`](../alternative-g-service-catalog/main/api/ProgrammingEnvironment.kt). Its factory receives the current `OperationContext` on each call to `codeMode()`. For example, a service owner can expose one inventory method.
+Register one [`ProgrammingEnvironment`](../alternative-g-service-catalog/main/api/ProgrammingEnvironment.kt) as a Spring bean. The platform resolves the provider on each call. The provider factory receives the current `OperationContext`, so facts, permissions and service receivers can differ by caller. For example, a service owner can expose one inventory method.
 
 ```kotlin
 @Service
@@ -22,18 +22,24 @@ Pass the managed receiver to the catalog with `ServiceCatalog.of(inventoryServic
 An environment can also include views bound to the current process. In this [investigation example](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt), the application defines the fact, tool, knowledge and AI views. The framework adapters project approved Action and agent metadata.
 
 ```kotlin
-val environment = ProgrammingEnvironment(sandbox) { context ->
+@Bean
+fun programmingEnvironment(
+    sandbox: ServiceSandbox,
+    services: Services,
+): ProgrammingEnvironment = ProgrammingEnvironment(sandbox) { context ->
     ServiceCatalog.of(
         services, Blackboard(context), Tools(), Knowledge(), Ai(context),
-        ActionCatalog(context, approvedActions),
-        AgentCatalog(context, approvedAgents),
+        ActionCatalog(context, setOf(ESCALATE)),
+        AgentCatalog(context, setOf("support")),
     )
 }
 ```
 
+The host chooses a sandbox bean and its worker. The views in the example are application code. Registering an agent alone never starts a worker or exposes other Spring beans. A platform without a provider can run ordinary Actions. Calling `codeMode()` then fails before authoring. Multiple Spring providers need a unique candidate, for example an explicit primary.
+
 ## Declare a scope once
 
-An agent can choose its operations once and use `context.codeMode().createObject<Investigation>(request.text)` in an Action. Delegate to `environment.forAgent<Investigator>()` to enable [declarations](../alternative-g-service-catalog/main/api/CodeModeScope.kt). The [working example](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt) uses `ESCALATE` for the fully qualified name of the support Action.
+The [investigation agent](../alternative-g-service-catalog/examples/environment/InvestigationTest.kt) needs only the operation context. Registration reads the class and method annotations. `ESCALATE` is the registered name of the support Action.
 
 ```kotlin
 @Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
@@ -41,7 +47,7 @@ An agent can choose its operations once and use `context.codeMode().createObject
     "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
     actions = [ESCALATE], agents = ["support"],
 )
-class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by environment.forAgent<Investigator>() {
+class Investigator {
     @Action
     @AchievesGoal(description = "Return an investigation with a suggested handoff")
     fun investigate(request: UserRequest, context: OperationContext): Investigation =
@@ -64,41 +70,36 @@ The class supplies the default and the upper bound. The `investigate` Action see
 | Both | The Action's selection. A wider declaration fails when binding the agent. |
 | Neither | No implicit access. Select at the call site before authoring. |
 
-The [Java example](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) binds the agent class once in the constructor.
+The [Java example](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) uses the same context member with a class token.
 
 ```java
 @Agent(name = "stock", description = "Report current stock", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
 @CodeModeScope("inventoryService.available")
 public static class StockAgent {
-    private final CodeModeSupport support;
-
-    public StockAgent(ProgrammingEnvironment environment) {
-        this.support = environment.forAgent(StockAgent.class);
-    }
-
     @Action
     @AchievesGoal(description = "Report the available units")
     public StockReport check(StockRequest request, OperationContext context) {
-        return support.codeMode(context).createObject(request.text(), StockReport.class);
+        return context.codeMode().createObject(request.text(), StockReport.class);
     }
 }
 ```
 
 The host rebuilds the catalog for the current caller on each call. A declaration cannot grant a write, recover a revoked binding or make `createObject` writable. A missing requested operation fails before the model runs. A selector on the invocation can narrow the declared scope further. Even `withAllApproved()` stays inside it. See the [scope tests](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt).
 
-**Binding limits.** This prototype supports directly declared `@Action` methods on an `@Agent` with Embabel's default operation names. It checks the agent name and the identity of the registered Action at runtime. Custom operation names, inherited Actions and synthetic contexts without the registered Action need the explicit path below. Plain `by environment` does not discover annotations. The application must bind the agent type with `forAgent` to apply them.
+**Registration and execution.** [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) attaches an immutable [selection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeSelection.kt) to the Action it creates. Registration checks the hierarchy, including state Actions. It does not derive the class from an operation name. The current process must contain exactly one Action with that name and it must be the executing instance. Unregistered contexts and ambiguous matches are refused. See the [registration tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) for custom names and proxy behavior.
+
+**Migrating an earlier example.** Remove `CodeModeSupport`, `environment.forAgent(...)` and the environment constructor parameter. Import `com.embabel.agent.api.annotation.CodeModeScope`. Register the provider once on the platform. Recompile consumers against this branch. The assessment, call and receipt types now live in `com.embabel.agent.api.codemode`. The [native API](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) takes a two-argument assessment in Kotlin and Java.
 
 ## Select at the call site
 
-The [triage Action](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt) picks five functions from that catalog. It leaves knowledge retrieval and delegated AI out of this request. Kotlin delegation adds the invocation entry point without publishing a sandbox property. The core `OperationContext` interface stays unchanged.
+The [triage Action](../alternative-g-service-catalog/examples/environment/ScopedInvestigationTest.kt) picks five functions from that catalog. It leaves knowledge retrieval and delegated AI out of this request.
 
 ```kotlin
 @Agent(description = "Triage one case", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
 class TriageAgent(
-    environment: ProgrammingEnvironment,
     private val services: Services,
     private val escalation: String,
-) : CodeModeSupport by environment {
+) {
     @Action
     @AchievesGoal(description = "Return a triage summary")
     fun triage(request: UserRequest, context: OperationContext): Triage =
@@ -114,7 +115,7 @@ class TriageAgent(
 The equivalent Java call uses a class token.
 
 ```java
-var triage = environment.codeMode(context)
+var triage = context.codeMode()
         .withServices(services)
         .withOperations("blackboard.caseFile", "tools.incident")
         .withActions(escalation)
@@ -138,7 +139,7 @@ Pass all exact names in **one** `withOperations` call. Different selectors compo
 
 ### Explicit setup and grants
 
-With `CodeMode.using(context, sandbox)`, the first `withServices` installs a catalog from receivers or accepts a prepared `ServiceCatalog`. Grant eligible writes on that initial catalog, then narrow. The registered path gets its catalog and any write grants from the application factory. Neither path allows replacing an installed catalog.
+The service adapter also has a lower-level API for application-owned setup. With `com.embabel.agent.codemode.prototype.g.api.CodeMode.using(context, sandbox)`, the first `withServices` installs a catalog from receivers or accepts a prepared `ServiceCatalog`. Grant eligible writes on that initial catalog, then narrow. The registered path gets its catalog and any write grants from the application factory. Neither path allows replacing an installed catalog.
 
 ```kotlin
 val scoped = CodeMode.using(context, sandbox)
@@ -177,7 +178,7 @@ val report = context.codeMode()
     .createObject<RenewalReport>(request.content)
 ```
 
-To override the default, call `withLanguage(language)` on the invocation. The provider advertises one language ID. Choosing a language leaves the provider and existing permissions in place. A mismatch refuses the fluent request before authoring. For separate execution, call `withLanguage(language)` on the `ServiceEnvironment` used to author or supply the program.
+The provider advertises one language ID. Configure the language on the environment. The native invocation is language independent. The adapter-specific API also supports `withLanguage(language)` on an explicit invocation or a `ServiceEnvironment`. A mismatch refuses the request before authoring.
 
 ### Which customers qualify for a renewal discount?
 
@@ -241,7 +242,7 @@ The [renewal Action](../alternative-g-service-catalog/examples/environment/Fluen
 val result = context.codeMode()
     .withServices(pricingService, renewalLedger)
     .transactional()
-    .run<Int>(request.text) { _, amount, calls ->
+    .run<Int>(request.text) { amount, calls ->
         val expected = listOf("securedPricing.applyDiscount", "renewalLedger.post")
         if (amount == 1_000 && calls.map { it.operation } == expected &&
             calls.all { it.isWrite && it.value.asInt() == amount }) {
@@ -252,10 +253,10 @@ val result = context.codeMode()
     }
 ```
 
-In Java the [two-argument overload](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) accepts a `ResultAssessment<Integer>`. Here `verifyPosting` is an application function that checks both released calls and returns an `Assessment<Integer>`.
+In Java the [assessment callback](../alternative-g-service-catalog/examples/java/JavaInvocationTest.java) accepts a `ResultAssessment<Integer>`. Here `verifyPosting` is an application function that checks both released calls and returns an `Assessment<Integer>`.
 
 ```java
-var outcome = environment.codeMode(context)
+var outcome = context.codeMode()
         .withServices(pricingService, renewalLedger)
         .transactional()
         .run(task, Integer.class, (amount, calls) -> verifyPosting(amount, calls));
@@ -293,7 +294,7 @@ An application can bind a [sandbox policy](hardening.md) to a trusted request sc
 
 | Question | Prototype choice | Trade-off |
 | --- | --- | --- |
-| How should an Action get code mode? | Delegate `CodeModeSupport` to `environment.forAgent<T>()` for declarations, the plain environment for invocation selection, or `CodeModeSupport.using(sandbox)` for explicit setup. The public member is the invocation entry point. | Kotlin adds a delegation clause. The sandbox stays private. |
+| How should an Action get code mode? | Use the native `OperationContext.codeMode()` member. Bind a provider on the platform. | The framework owns the fluent API and SPI. An application still chooses the execution backend. |
 | How should an Action specialize the agent's scope? | Select a complete subset of the class declaration. Reject additions before authoring. | An Action must repeat the names it keeps. Omitted methods and metadata rows stay hidden. |
 | What does a name select? | Use `withOperations` for exact application methods. Keep `withActions` and `withAgents` for metadata rows. | Application views need explicit code. A typo fails before authoring. |
 | Which thread handles callbacks? | Default service dispatch to the caller. Keep the standalone sandbox on the provider thread by default. | Synchronous Spring calls see the caller's authority, MDC and any ambient transaction. A blocking method can hold the caller. |

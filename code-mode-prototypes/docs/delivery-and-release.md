@@ -1,8 +1,10 @@
 # Getting code mode into Embabel Agent
 
-**Recommendation for the maintainers** — Begin extracting the contracts. Target an opt-in preview of bounded calculations and read-only service programs. Hold write-enabled execution for a separate decision. Keep the existing Agent starter unchanged. This branch is a design and test vehicle with publication disabled.
+**Current status.** This branch adds an experimental `OperationContext.codeMode()` API and `CodeModeProvider` SPI to [embabel-agent-api](../../embabel-agent-api/). The [service integration](../alternative-g-service-catalog/) and [standalone sandbox](../alternative-f-typed-sandbox/) still build outside the reactor, with installation and deployment disabled by default. Neither the native API nor those implementations have been released.
 
-The [evidence and reproduction guide](qualification.md) covers the release checks. The [application walkthrough](api-review.md) shows Java and Kotlin. The [working branch](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-release-checks/code-mode-prototypes) builds on the [team review](https://github.com/embabel/embabel-agent/tree/james/docs/code-mode-team-guide/code-mode-prototypes).
+**Recommendation.** Target an opt-in preview of bounded calculations and read-only service programs. Keep the existing Agent starter unchanged. Decide separately whether to support writes.
+
+The [evidence and reproduction guide](qualification.md) covers release checks. The [application walkthrough](api-review.md) shows Java and Kotlin. The [team review](team-review.md) summarizes the decisions.
 
 ## What a user should get
 
@@ -15,23 +17,23 @@ A developer can ask an Action to compute something the developer did not preprog
 | Standalone sandbox | Supply or retain an exact program, bind fresh input and authority for each run | No right to reuse an old grant. Recheck language, contract, current policy, limits and result. Changing business semantics requires a new contract version. |
 | Later previews | Transactional writes, JavaScript isolates, additional languages | Version and qualify each separately. The JDK 25 isolate is data-only. SpEL and SCI have narrower experimental contracts. |
 
-Keep `context.codeMode()` as the Kotlin entry point through injected support. Offer the equivalent Java entry via the registered environment. Omitting selectors uses the current application's registered projection. Explicit selectors may narrow it. Only explicitly opted-in methods are candidates. Action and agent catalogs describe work. Invoking them, publishing facts and changing planner history require their own host decisions.
+Java and Kotlin Actions call `context.codeMode()` directly. At registration, the framework records the effective `@CodeModeScope` on each Action. A class declaration supplies the default and the maximum. An Action may select a subset or declare its own scope when the class has none. With the example provider, an undeclared Action must select its operations explicitly or opt into `withAllApproved()`. The provider resolves current permissions for every invocation. Selecting operations cannot grant a write or execute an Action from the metadata lists.
 
 **Decisions for the first review**
 
 1. Approve separate data-only and callback-capable execution contracts. Decide whether the bounded formula provider should be an explicit dependency or bundled in a dedicated formula starter. Recommend an explicit dependency until its compatibility tests are published.
-2. Keep `createObject` for accepted reads. Require `run` and a host assessment for consequential answers and every write. Decide whether to remove standalone replacement semantics on repeated `withServices` calls before freezing the API. Registered selectors already narrow.
+2. Keep `createObject` for accepted reads. Require `run` and a host assessment for consequential answers and every write. Preserve the existing narrowing behavior of repeated `withServices` calls, including the grants on selected receivers.
 3. Approve the first two consumer fixtures, a plain-JVM Java application and a Kotlin Spring Action. Use the [Tripper scenario](../alternative-g-service-catalog/examples/scenarios/TripperTest.kt) as a candidate for a downstream integration test. The fixture alone cannot establish compatibility with the Tripper application.
 
 ## Packaging and dependency direction
 
-Names below are proposals under `com.embabel.agent`. The actual build still compiles both alternatives into [one prototype JAR](../pom.xml). Preserve the dependency direction in **separate Maven compilations** before designating a public API as stable.
+The branch places the entry point, scope metadata, assessment and receipt types, and provider SPI in `embabel-agent-api`. Agent API has no dependency on a sandbox engine. The example implementations compile into [one prototype JAR](../pom.xml) against the matching Agent API. The packaging below is a proposal. Verify the intended dependency direction in separate Maven builds before designating a public API as stable.
 
 | Proposed deliverable in Agent | Depends on | Owner and responsibility |
 | --- | --- | --- |
 | `embabel-agent-sandbox-spi` | JDK 21 and minimal language runtime only | Runtime maintainers own shared control types, language identifiers, provider profiles, attempts, host port, handle, terminal outcomes and the separate value evaluator. Exclude Agent, Spring, Jackson, logging fixtures and engines. |
 | `embabel-agent-sandbox` | SPI and host codecs | Runtime maintainers own the public program, contracts, policies, outcome, receipts, data projection, call scheduling and result assessment. The provider may request calls. Only the host binds them. |
-| `embabel-agent-code-mode` | Sandbox and existing Agent API | Agent maintainers own OperationContext authoring, Java and Kotlin entry points, per-invocation programming environments and service descriptions. Keep the dependency from code mode toward Agent API. Keep the older script adapter in an optional integration where it cannot create a dependency cycle. |
+| `embabel-agent-code-mode` | Sandbox and Agent API | Implement the framework's `CodeModeProvider` SPI. Own runtime authoring, per-invocation programming environments, catalog projection and service descriptions. Keep the older script adapter in an optional integration to avoid a dependency cycle. |
 | `embabel-agent-code-mode-spring`, auto-configuration and dedicated starter | Code mode plus the selected Spring facilities | Spring integration maintainers own proxy discovery, transaction coordination, explicit configuration and application overrides. Follow the [JDBC starter precedent](../../embabel-agent-starters/embabel-agent-starter-jdbc/pom.xml). No automatic selection by classpath order. |
 | Sandbox contract tests and Agent test support | Published public APIs and test fixtures | Runtime and provider maintainers share a versioned provider test kit. Keep model stubs, H2, runtime authors and example workers outside production JARs. |
 
@@ -42,7 +44,7 @@ Names below are proposals under `com.embabel.agent`. The actual build still comp
 - The current [service catalog](../alternative-g-service-catalog/main/api/ServiceCatalog.kt) uses Spring even for explicit instances. Split method description from Spring proxy resolution and context discovery. A plain-JVM consumer must start without Spring on its classpath.
 - Kotlin `internal` currently connects admission, linking, authoring, guarded dispatch and [Spring completion](../alternative-g-service-catalog/main/spring/TransactionalServiceSandbox.kt). Replace those cross-module calls with narrowly scoped composition or keep inseparable host logic in one module. Preserve the last dispatch check and receipts. Do not make arbitrary successful outcomes constructible just to compile.
 - Keep `FlowLog`, example worker classes and the pinned Skills 1.5.5 bridge out of the published core. Verify the [architecture rules](../../embabel-agent-api/src/test/kotlin/architecture/ArchitectureRules.kt) deliberately. The [API build](../../embabel-agent-api/pom.xml) excludes architecture checks by default.
-- The two prototypes both declare a type named `CodeMode`. A Kotlin consumer using both wildcard imports hit a compilation error in the payout example. Publish one obvious authoring entry and explicit standalone execution names. Compile consumer examples in isolated projects.
+- The standalone sandbox currently uses shared assessment and receipt types from Agent API. Before promising a standalone artifact without Agent dependencies, move those shared contracts to an independently consumable module and verify a clean consumer build. Keep the framework entry point distinct from the prototypes' lower-level authoring helpers when naming public classes.
 
 ## Delivery sequence
 
@@ -52,7 +54,7 @@ These are proposed review windows beginning after scope approval. Each row can s
 | --- | --- | --- |
 | Days 1–2 | Agent API lead records API decisions and supported job boundaries. Runtime lead records provider and language versioning. | Signed-off examples in both languages. Agree on status meanings, payload limits, selector rules, version changes, privacy requirements and unsupported contexts. Record who will maintain the first provider. |
 | Week 1 | Runtime lead extracts SPI, standalone host and test kit into the [reactor](../../pom.xml) and [BOM](../../embabel-agent-dependencies/pom.xml). | Build with Temurin 21 on Ubuntu and Windows. Compile a provider from a separate project against the staged SPI only. Compile a plain consumer without transitive Agent, Spring, model, engine or test dependencies. Compare public signatures and run an older compiled consumer. |
-| Week 2 | Agent and Spring leads extract the authoring integration, Spring adapter, starter and documentation. Provider lead separately packages the integer implementation and one read-only worker. | Spring context with no starter remains unchanged. With the starter, missing or ambiguous provider selection fails closed. Run Java records, Kotlin data classes, AOP, authorization, cancellation, retained programs, read-only callers and deterministic local/remote parity. |
+| Week 2 | Agent and Spring leads package the authoring integration, Spring adapter, starter and documentation. Provider lead separately packages the integer implementation and one read-only worker. | Verify registration, scope inheritance and narrowing, provider isolation and absence, ambiguous configuration, Java records, Kotlin data classes, AOP, authorization, cancellation, retained programs, read-only callers and deterministic local/remote parity. |
 | Week 3 | Release manager stages an opt-in preview. Two app owners try a calculation and an investigation in sample apps. | Resolve each artifact from the staging repository in an empty Maven cache. Exercise the downstream guide, examples and a Tripper integration. Capture cost, model calls, latency, queue saturation, refusal and unknown-effect rates. Demonstrate disablement and return to the previous BOM. |
 | Week 4 or later | Agent, runtime and provider owners review the read-only candidate with the security reviewer. | Publish the supported matrix, migration notes and operational runbook. Require successful mandatory lanes on the exact candidate, a clean upgrade and rollback rehearsal, and an owner for incident response. Defer any provider that fails its own checks. |
 | Separate track | Spring and application owners propose write support after a review of the effects model. | Pass the additional write gates below, including a real target database and a crash/restart rehearsal. Do not delay the read-only delivery to include writes. |

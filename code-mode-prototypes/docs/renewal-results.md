@@ -6,7 +6,7 @@ All four profiles ran on a different Linux machine and called the application's 
 
 ## What ran
 
-The [same Embabel Action](../alternative-g-service-catalog/examples/languages/RenewalComparison.kt) ran through the isolated test platform. Only the environment's language adapter and worker configuration changed across profiles.
+The [same Embabel Action](../alternative-g-service-catalog/examples/languages/RenewalComparison.kt) ran through the isolated test platform. Only the environment's language adapter and worker configuration changed across profiles. The recorded drafts and traces predate native registration. The current fixture registers the environment as a `CodeModeProvider` bean. The Action uses the framework's `context.codeMode()` entry point and selects the same three proxies.
 
 ```kotlin
 context.codeMode()

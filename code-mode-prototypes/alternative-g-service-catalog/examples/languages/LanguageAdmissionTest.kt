@@ -1,7 +1,7 @@
 package com.embabel.agent.codemode.prototype.g.languages
 
-import com.embabel.agent.codemode.prototype.f.api.Assessment
-import com.embabel.agent.codemode.prototype.f.api.Status
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.*
 import com.embabel.agent.codemode.prototype.g.spi.JavaScript
@@ -34,7 +34,7 @@ class LanguageAdmissionTest {
         val stock = Stock()
         val env = ProgrammingEnvironment(sandbox, different) { ServiceCatalog.of(stock) }
         val rejected = assertThrows(CodeModeException::class.java) {
-            with(env) { context.codeMode().withServices(stock).createObject<Int>("Count") }
+            env.codeMode(context).withServices(stock).createObject<Int>("Count")
         }
         assertEquals(Status.REFUSED, rejected.outcome.status)
         assertTrue(context.llmInvocations.isEmpty())

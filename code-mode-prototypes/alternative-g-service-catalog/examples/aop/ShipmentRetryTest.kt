@@ -4,10 +4,10 @@ import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.api.common.OperationContext
-import com.embabel.agent.codemode.prototype.f.api.Assessment
 import com.embabel.agent.codemode.prototype.f.api.Draft
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.*
@@ -48,14 +48,13 @@ class LabelPrinter(private val jdbc: JdbcTemplate, private val reuse: Boolean) {
 }
 
 @Agent(description = "Issue a shipping label")
-internal class ShippingAgent(private val printer: LabelPrinter, sandbox: ServiceSandbox) :
-    CodeModeSupport by CodeModeSupport.using(sandbox) {
+internal class ShippingAgent(private val printer: LabelPrinter, private val sandbox: ServiceSandbox) {
     val accepted = mutableListOf<Int>()
 
     @Action
     @AchievesGoal(description = "Return the issued label")
     fun ship(request: Shipment, context: OperationContext): Label {
-        val result = context.codeMode().withServices(printer)
+        val result = CodeMode.using(context, sandbox).withServices(printer)
             .allowWrite("labelPrinter.issue") { it.path("shipment").asString() == request.id }
             .transactional().run<Int>("Issue one label for shipment ${request.id}") { _, value, calls ->
                 val receipt = calls.singleOrNull()

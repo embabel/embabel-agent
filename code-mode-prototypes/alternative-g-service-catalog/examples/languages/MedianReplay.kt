@@ -1,6 +1,6 @@
 package com.embabel.agent.codemode.prototype.g.languages
 
-import com.embabel.agent.codemode.prototype.f.api.Status
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
 import com.embabel.agent.codemode.prototype.g.api.ServiceSandbox

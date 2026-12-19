@@ -1,16 +1,16 @@
 package com.embabel.agent.codemode.prototype.g.remote
 
-import com.embabel.agent.codemode.prototype.f.api.Assessment
-import com.embabel.agent.codemode.prototype.f.api.Disposition
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.Receipt
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.f.api.Operation
 import com.embabel.agent.codemode.prototype.f.api.Outcome
 import com.embabel.agent.codemode.prototype.f.api.Program
 import com.embabel.agent.codemode.prototype.f.api.ProgramContract
-import com.embabel.agent.codemode.prototype.f.api.Receipt
 import com.embabel.agent.codemode.prototype.f.api.Reply
 import com.embabel.agent.codemode.prototype.f.api.Sandbox
 import com.embabel.agent.codemode.prototype.f.api.Scope
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull

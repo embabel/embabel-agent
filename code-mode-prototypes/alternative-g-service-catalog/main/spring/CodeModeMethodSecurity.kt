@@ -1,6 +1,6 @@
 package com.embabel.agent.codemode.prototype.g.spring
 
-import com.embabel.agent.codemode.prototype.f.api.DenialPhase
+import com.embabel.agent.api.codemode.DenialPhase
 import com.embabel.agent.codemode.prototype.f.api.Reply
 import org.aopalliance.intercept.MethodInterceptor
 import org.aopalliance.intercept.MethodInvocation

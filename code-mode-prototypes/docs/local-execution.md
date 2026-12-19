@@ -17,9 +17,9 @@ We asked for the number of customers whose order count is strictly below the med
 
 ## The narrow interface
 
-[ValueEvaluator](../alternative-f-typed-sandbox/main/spi/ValueEvaluator.kt) has one operation. The application selects trusted engine code. It receives a program and projected JSON and returns one JSON value. There is no host port. The [sandbox](../alternative-f-typed-sandbox/main/api/ValueSandbox.kt) checks the binding, byte limits and current admission, parses JSON strictly, calls the host assessment and checks release. The caller owns the language/version identifier and the engine binding. Change the identifier if the semantics change. There is no automatic provider discovery.
+[ValueEvaluator](../alternative-f-typed-sandbox/main/spi/ValueEvaluator.kt) has one operation. The application selects trusted engine code. It receives a program and projected JSON and returns one JSON value. There is no host port. The [sandbox](../alternative-f-typed-sandbox/main/api/ValueSandbox.kt) checks the binding, byte limits and current admission, parses JSON strictly, calls the host assessment and checks release. The caller owns the language/version identifier and the engine binding. Change the identifier if the semantics change. This standalone value route has no automatic evaluator discovery. The [native service route](api-review.md) resolves a separate `CodeModeProvider` from platform services. Registering a provider there gives this evaluator no service access.
 
-A Kotlin application can bind the JavaScript provider once and use it without a model.
+A Kotlin application can bind the JavaScript provider once and use it without a model. The sandbox uses the framework's `com.embabel.agent.api.codemode.Assessment`.
 
 ```kotlin
 val counts = ValueSandbox<Int>(

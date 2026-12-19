@@ -4,12 +4,13 @@ import com.embabel.agent.api.annotation.AchievesGoal
 import com.embabel.agent.api.annotation.Action
 import com.embabel.agent.api.annotation.Agent
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.Disposition
+import com.embabel.agent.api.codemode.ServiceCall
+import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.api.common.OperationContext
-import com.embabel.agent.codemode.prototype.f.api.Assessment
-import com.embabel.agent.codemode.prototype.f.api.Disposition
 import com.embabel.agent.codemode.prototype.f.api.Draft
 import com.embabel.agent.codemode.prototype.f.api.Outcome
-import com.embabel.agent.codemode.prototype.f.api.Status
 import com.embabel.agent.codemode.prototype.f.live.LiveAuthor
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.g.api.*
@@ -67,12 +68,12 @@ internal class ApplyDiscountAgent(
     private val orders: OrderService,
     private val pricing: PricingService,
     private val approval: Approval,
-    sandbox: ServiceSandbox,
-) : CodeModeSupport by CodeModeSupport.using(sandbox) {
+    private val sandbox: ServiceSandbox,
+) {
     @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
     @AchievesGoal(description = "Record the outcome of one attempt")
     fun apply(request: UserInput, context: OperationContext): DiscountAttempt {
-        val outcome = context.codeMode()
+        val outcome = CodeMode.using(context, sandbox)
             .withServices(customers, orders, pricing)
             .allowWrite(APPLY, approval::allows)
             .run<AppliedDiscounts>(request.content, approval::confirm)

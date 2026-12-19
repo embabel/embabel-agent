@@ -1,6 +1,6 @@
 package com.embabel.agent.codemode.prototype.g.examples;
 
-import com.embabel.agent.codemode.prototype.f.api.Status;
+import com.embabel.agent.api.codemode.Status;
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider;
 import com.embabel.agent.codemode.prototype.g.api.*;
 import org.aopalliance.intercept.MethodInterceptor;

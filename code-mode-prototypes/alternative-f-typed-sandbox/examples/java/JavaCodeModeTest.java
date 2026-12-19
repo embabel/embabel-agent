@@ -15,14 +15,14 @@
  */
 package com.embabel.agent.codemode.prototype.f.examples;
 
-import com.embabel.agent.codemode.prototype.f.api.Assessment;
+import com.embabel.agent.api.codemode.Assessment;
+import com.embabel.agent.api.codemode.Status;
 import com.embabel.agent.codemode.prototype.f.api.CodeMode;
 import com.embabel.agent.codemode.prototype.f.api.Draft;
 import com.embabel.agent.codemode.prototype.f.api.Program;
 import com.embabel.agent.codemode.prototype.f.api.ProgramContract;
 import com.embabel.agent.codemode.prototype.f.api.Sandbox;
 import com.embabel.agent.codemode.prototype.f.api.Scope;
-import com.embabel.agent.codemode.prototype.f.api.Status;
 import com.embabel.agent.codemode.prototype.f.worker.RhinoProvider;
 import com.embabel.agent.codemode.prototype.usecases.RankedPlace;
 import com.embabel.agent.codemode.prototype.usecases.TripRequest;

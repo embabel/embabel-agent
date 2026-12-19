@@ -8,12 +8,12 @@ This prototype uses F's sandbox and keeps Spring proxies in the host application
 ## An environment for each Action
 
 The [investigation](examples/environment/InvestigationTest.kt) runs on the isolated
-Embabel test platform. The agent delegates a Kotlin extension to an injected
-[ProgrammingEnvironment](main/api/ProgrammingEnvironment.kt). The core
-`OperationContext` interface stays unchanged.
+Embabel test platform. [`OperationContext.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt)
+is a native member. The Spring platform resolves the [programming environment](main/api/ProgrammingEnvironment.kt)
+as a provider bean. Neither Kotlin nor Java agents need to inject it.
 
-Declare [`@CodeModeScope`](main/api/CodeModeScope.kt) on the agent, an Action, or both.
-Bind the type once with `forAgent`. Here `ESCALATE` names the approved support Action.
+Declare [`@CodeModeScope`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeScope.kt) on the agent, an Action, or both.
+The framework reads it when registering Actions. Here `ESCALATE` names the approved support Action.
 
 ```kotlin
 @Agent(description = "Investigate a customer incident", actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
@@ -21,7 +21,7 @@ Bind the type once with `forAgent`. Here `ESCALATE` names the approved support A
     "blackboard.caseFile", "services.accountTier", "tools.incident", "knowledge.search", "ai.classify",
     actions = [ESCALATE], agents = ["support"],
 )
-class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by environment.forAgent<Investigator>() {
+class Investigator {
     @Action
     @AchievesGoal(description = "Return an investigation with a suggested handoff")
     fun investigate(request: UserRequest, context: OperationContext): Investigation =
@@ -35,14 +35,12 @@ class Investigator(environment: ProgrammingEnvironment) : CodeModeSupport by env
 }
 ```
 
-The agent's seven functions are the default. The triage Action keeps five.
-An Action declaration is a complete subset. A wider one fails at binding.
-Without a class declaration, a method's selection applies only to that Action.
-[Java callers](examples/java/JavaInvocationTest.java) bind the type in the constructor.
+The agent's seven functions are the default. Triage keeps five. A wider
+declaration fails at registration. Without a class declaration, only the annotated
+method has a default. [Java callers](examples/java/JavaInvocationTest.java) pass the result class.
 
 ```java
-var support = environment.forAgent(StockAgent.class);
-var result = support.codeMode(context).createObject(request.text(), StockReport.class);
+return context.codeMode().createObject(request.text(), StockReport.class);
 ```
 
 Register the factory once. It receives the live `OperationContext` on every
@@ -88,9 +86,8 @@ on a suggestion, validate it against current host metadata and permissions.
 
 The bound declaration limits every selector, including `withAllApproved()`.
 The [scope tests](examples/environment/DeclaredScopeTest.kt) check grants, metadata and
-sibling Actions. Only directly declared Actions with default Embabel names are supported
-by `forAgent`. Plain `by environment` uses invocation selectors and ignores annotations.
-Without a bound scope, select at the call site or explicitly choose `withAllApproved()`.
+sibling Actions. The executing Action must be uniquely registered in the current process.
+Without a declared scope, select at the call site or explicitly choose `withAllApproved()`.
 Repeat a selector only to reduce the set. Each chain leaves its source unchanged.
 
 ```kotlin
@@ -140,7 +137,7 @@ calls, their order and amounts against the result.
 val result = context.codeMode()
     .withServices(pricingService, renewalLedger)
     .transactional()
-    .run<Int>(request.text) { _, amount, calls ->
+    .run<Int>(request.text) { amount, calls ->
         val expected = listOf("securedPricing.applyDiscount", "renewalLedger.post")
         if (amount == 1_000 && calls.map { it.operation } == expected &&
             calls.all { it.isWrite && it.value.asInt() == amount }) Assessment.Supported(amount)
@@ -175,19 +172,17 @@ independent commits and external effects fall outside this authoring guarantee.
 
 ### Reproduce the environment tests
 
-Run `mvn -o -Dtest=InvestigationTest,ScopedInvestigationTest,FluentTransactionTest,ProgrammingEnvironmentPolicyTest test`
+Run `mvn -o -Dtest=InvestigationTest,ScopedInvestigationTest,FluentTransactionTest,ProgrammingEnvironmentPolicyTest,DeclaredScopeTest,JavaInvocationTest test`
 in the prototype module with cached dependencies. Local runs use scripted drafts.
 For remote runs, set the [Docker variables](#reproduce-on-another-machine) and
 point `G_ENV_AUTHOR` at a trusted author executable that reads the prompt on stdin and returns only the source on stdout.
-Inspect `target/live-g-investigation/`, `target/live-g-triage/`, `target/live-g-fluent/` and `target/flows/`.
+Inspect `target/live-g-investigation/`, `target/live-g-triage/`, `target/live-g-declared-triage/`, `target/live-g-fluent/` and `target/flows/`.
 
 ## Select services inside an Action
 
-The [Kotlin example](examples/live/DiscountActionTest.kt) injects three services and a
-`ServiceSandbox` into an agent that implements [CodeModeSupport](main/api/CodeModeInvocation.kt).
-Delegating to `CodeModeSupport.using(sandbox)` supplies the Kotlin member extension
-`context.codeMode()` without a public sandbox getter. The prototype leaves
-Embabel's `OperationContext` unchanged.
+The [Kotlin example](examples/live/DiscountActionTest.kt) selects three injected
+services. The application registers a provider on the platform. The Action uses
+the same context API as the annotated examples above.
 
 ```kotlin
 @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
@@ -268,11 +263,11 @@ fun applyDiscount(customerId: String): DiscountReceipt {
 }
 ```
 
-The [Action](examples/writes/RenewalWriteTest.kt) chooses when to make this method visible.
+The [explicit adapter example](examples/writes/RenewalWriteTest.kt) chooses when to make this method visible. On the native path the provider factory owns `allowWrite`. An Action cannot add grants to that catalog.
 It runs once with `ActionRetryPolicy.FIRE_ONCE` and retains the whole outcome.
 
 ```kotlin
-val outcome = context.codeMode()
+val outcome = CodeMode.using(context, sandbox)
     .withServices(customers, orders, pricing)
     .allowWrite("pricingService.applyDiscount", approval::allows)
     .run<AppliedDiscounts>(request.content, approval::confirm)
@@ -413,7 +408,7 @@ discount. An Embabel Action authored the [program](flows/aop.js) once from the
 All cases used the same H2 database, cleared before each invocation.
 
 Choose the dispatch policy when wiring the sandbox. Application code keeps using
-`context.codeMode().withServices(...)` and explicit write grants.
+`context.codeMode().withServices(...)`. The provider supplies any explicit write grants.
 
 ```kotlin
 val sandbox = ServiceSandbox(provider)
@@ -815,7 +810,7 @@ G_WRITE_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=RenewalWriteTest test
 G_SCENARIO_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=TripperTest,FulfillmentTest,SplitPayoutTest test
 G_AOP_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=ProxyParityTest test
 G_TX_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=TransactionalRenewalTest,TransactionPolicyTest test
-G_ENV_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=InvestigationTest,ScopedInvestigationTest,FluentTransactionTest,ProgrammingEnvironmentPolicyTest test
+G_ENV_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=InvestigationTest,ScopedInvestigationTest,FluentTransactionTest,ProgrammingEnvironmentPolicyTest,DeclaredScopeTest,JavaInvocationTest test
 G_REMOTE_AUTHOR="/absolute/path/to/author" mvn -o -Dtest=ServiceCodeModeTest test
 ```
 

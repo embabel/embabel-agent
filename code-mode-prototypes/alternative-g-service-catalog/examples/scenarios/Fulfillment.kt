@@ -1,9 +1,9 @@
 package com.embabel.agent.codemode.prototype.g.scenarios
 
-import com.embabel.agent.codemode.prototype.f.api.Assessment
+import com.embabel.agent.api.codemode.Assessment
+import com.embabel.agent.api.codemode.ServiceCall
 import com.embabel.agent.codemode.prototype.g.api.CodeModeRead
 import com.embabel.agent.codemode.prototype.g.api.CodeModeWrite
-import com.embabel.agent.codemode.prototype.g.api.ServiceCall
 import com.embabel.agent.codemode.prototype.g.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.g.api.ServiceEnvironment
 import org.springframework.stereotype.Service
