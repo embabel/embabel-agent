@@ -25,7 +25,10 @@ import com.embabel.agent.core.ProcessOptions
 import com.embabel.agent.core.support.InMemoryBlackboard
 import com.embabel.agent.core.support.SimpleAgentProcess
 import com.embabel.agent.domain.io.UserInput
+import com.embabel.agent.api.tool.config.ToolLoopConfiguration.ParallelModeProperties
 import com.embabel.agent.spi.loop.support.DefaultToolLoop
+import com.embabel.agent.spi.loop.support.ParallelToolLoop
+import com.embabel.agent.spi.support.ExecutorAsyncer
 import com.embabel.agent.spi.support.DefaultPlannerFactory
 import com.embabel.agent.test.integration.IntegrationTestUtils.dummyPlatformServices
 import com.embabel.chat.AssistantMessageWithToolCalls
@@ -39,6 +42,7 @@ import org.junit.jupiter.api.assertThrows
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -182,6 +186,49 @@ class ToolLoopKillTest {
             assertFalse(runner.isAlive, "The model call should have been interrupted")
             assertNull(runFailure.get())
             assertTrue(callInterrupted.get())
+            assertEquals(AgentProcessStatusCode.KILLED, process.status)
+            assertNull(process.lastResult() as? KillTestReply)
+        }
+
+        @Test
+        fun `a parallel tool loop starts none of the tools from a model call that returns after a kill`() {
+            val toolsCalled = CopyOnWriteArrayList<String>()
+            lateinit var process: SimpleAgentProcess
+            // As a client that ignores the interrupt: the call returns normally after the kill
+            val sender = object : LlmMessageSender {
+                override fun call(messages: List<Message>, tools: List<Tool>): LlmMessageResponse {
+                    process.kill()
+                    return twoToolCalls()
+                }
+            }
+            val first = MockTool("first", "Must not run") {
+                toolsCalled += "first"
+                Tool.Result.text("done")
+            }
+            val second = MockTool("second", "Must not run") {
+                toolsCalled += "second"
+                Tool.Result.text("done")
+            }
+            val executor = Executors.newFixedThreadPool(2)
+            try {
+                process = processRunning {
+                    ParallelToolLoop(
+                        llmMessageSender = sender,
+                        objectMapper = objectMapper,
+                        injectionStrategy = ToolInjectionStrategy.NONE,
+                        maxIterations = 5,
+                        toolDecorator = null,
+                        asyncer = ExecutorAsyncer(executor),
+                        parallelConfig = ParallelModeProperties(),
+                    ).execute(listOf(UserMessage("hello")), listOf(first, second)) { it }.result
+                }
+
+                process.run()
+            } finally {
+                executor.shutdownNow()
+            }
+
+            assertEquals(emptyList(), toolsCalled)
             assertEquals(AgentProcessStatusCode.KILLED, process.status)
             assertNull(process.lastResult() as? KillTestReply)
         }
