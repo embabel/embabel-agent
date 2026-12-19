@@ -59,6 +59,10 @@ These are proposed review windows beginning after scope approval. Each row can s
 | Week 4 or later | Agent, runtime and provider owners review the read-only candidate with the security reviewer. | Publish the supported matrix, migration notes and operational runbook. Require successful mandatory lanes on the exact candidate, a clean upgrade and rollback rehearsal, and an owner for incident response. Defer any provider that fails its own checks. |
 | Separate track | Spring and application owners propose write support after a review of the effects model. | Pass the additional write gates below, including a real target database and a crash/restart rehearsal. Do not delay the read-only delivery to include writes. |
 
+### Provider conformance
+
+Before qualifying a second `CodeModeProvider`, publish a reusable test suite for authoring and dispatch. Use the [service catalog scope tests](../alternative-g-service-catalog/examples/environment/DeclaredScopeTest.kt) as a starting point. Check that a narrower Action hides excluded operations from the model and the worker, that the host refuses calls to them, that `withAllApproved()` cannot restore them and that a declared write still needs current approval. Run a deliberately nonconforming provider as a negative control. The recording provider in the framework tests verifies dispatch only.
+
 ## How to cut a release
 
 1. **Pull requests.** Extend the existing [Build workflow](../../.github/workflows/maven.yml) with deterministic module tests, a consumer matrix, a dependency check and source/binary compatibility checks. Require ordinary reactor tests and explicit sandbox checks. No remote credentials or live model required in PR jobs. Never run unreviewed PR code in the credentialed lane.

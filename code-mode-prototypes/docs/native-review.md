@@ -133,7 +133,7 @@ function main(input) {
 
 ## What changed after review
 
-Claude-2 reviewed the [initial change](https://github.com/embabel/embabel-agent/compare/fd466c6ea3ac57ff2e4d9557fb7da64f95cbfb7c...5905e2a66d7379383bf1bb228bb3672c94ba471f) and the [revised change](https://github.com/embabel/embabel-agent/compare/fd466c6ea3ac57ff2e4d9557fb7da64f95cbfb7c...ecb9fb58bc493e276832e0384e578cb0aea80cb7). The [correction commit](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7) isolates the response to the first pass.
+The review covered the [initial change](https://github.com/embabel/embabel-agent/compare/fd466c6ea3ac57ff2e4d9557fb7da64f95cbfb7c...5905e2a66d7379383bf1bb228bb3672c94ba471f) and the [revised change](https://github.com/embabel/embabel-agent/compare/fd466c6ea3ac57ff2e4d9557fb7da64f95cbfb7c...ecb9fb58bc493e276832e0384e578cb0aea80cb7). The [correction commit](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7) isolates the response to the first pass.
 
 | Finding | Resolution | Evidence |
 | --- | --- | --- |
@@ -146,13 +146,13 @@ Claude-2 reviewed the [initial change](https://github.com/embabel/embabel-agent/
 
 ## Findings on the revised API
 
-An independent check identified a compatibility issue in supervisor mode. The platform registers a synthetic supervisor while its tool and goal methods run as their original Actions. The original identity check refused those calls. The follow-up uses the supervisor's direct children in the unique identity check. The [supervisor test](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) covers two distinct selections, another agent's same-named child and duplicate membership.
+An independent check identified a compatibility issue for annotated agents with `PlannerType.SUPERVISOR`. The platform registers a synthetic supervisor while its tool and goal methods run as their original Actions. The original identity check refused those calls. The [follow-up](https://github.com/embabel/embabel-agent/commit/34d442515963699b88608753193525b199f5492e) includes the supervisor's direct children in the unique identity check. See [follow-up evidence](qualification.md#supervisor-and-test-context-verification). The [supervisor test](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) covers two distinct selections, another agent's same-named child and duplicate membership.
 
 | Product question | Decision |
 | --- | --- |
 | How do I unit-test the one-line call without Spring? | Use the [test context factory](api-review.md#test-a-registered-action) with a registered Action and a recording provider. |
 | Does a restriction follow the process into a new state? | The method declaration applies to one Action. Set a state class scope to constrain its Actions. A nested state inherits its enclosing class's upper bound. |
-| Can an Action implementation drop the scope? | The annotation reader refuses an unsupported method manager. Both verification passes found no such loss on the standard path. A custom replacement that discards metadata is outside this result. |
+| Can an Action implementation drop the scope? | The annotation reader refuses an unsupported method manager. Supervisor dispatch previously refused the original Action before authoring. It did not grant broader access. A custom replacement that discards metadata is outside this result. |
 | Which `CodeMode` do I import? | Native calls require no import for the return type. The older [contract experiment](../alternative-f-typed-sandbox/README.md) retains a different helper with the same simple name. Use a qualified import when comparing both. |
 | Is provider interchangeability proved? | The dispatch SPI is exercised with a recording provider and the service implementation. A reusable provider conformance suite remains a release gate. |
 
@@ -160,10 +160,10 @@ An independent check identified a compatibility issue in supervisor mode. The pl
 
 **Provider authors.** Treat the provider as trusted application code. A request records which Action is running and its declared selection. The provider must enforce it in authoring, linking and host dispatch. Validate permissions at each call. The annotation cannot constrain a replacement provider, an arbitrary Spring bean or standalone application code. The host still needs to vet what each read can disclose.
 
-**Framework maintainers.** Registration for annotated methods currently relies on `MultiTransformationAction`. Verify integrations that replace Actions or change their identity before claiming support. The sandbox examples share outcome and assessment types with the Agent module. The [proposed module split](delivery-and-release.md) remains a release task.
+**Framework maintainers.** Registration for annotated methods currently relies on `MultiTransformationAction`. The identity check explicitly recognizes direct children of the built-in annotated supervisor. Nested wrappers, custom planners and the separate `SupervisorInvocation` API need their own qualification. Decide whether to introduce a shared registration contract when a second supported wrapper needs one. The sandbox examples share outcome and assessment types with the Agent module. The [proposed module split](delivery-and-release.md) remains a release task.
 
 **Application teams.** A write needs a current host grant and an assessed run. A successful transaction cannot promise exactly-once business effects across Action retries. A local JavaScript child process shares host permissions. Choose a worker with independently qualified controls for untrusted workloads.
 
 ## Review method
 
-Claude-2 used the installed Brigade Inspector role and generated red-team brief in isolated, read-only review checkouts. The review covered the changes to the framework, service adapter, examples and guides. It included correctness, failure handling, concurrency, security boundaries, compatibility, tests, scope and product fit, with separate architecture, maintainability, reuse and duplication checks. Independent verification passes challenged reported findings against source. The test results come from separate executions. This review does not certify the entire framework, every extension point or a production sandbox.
+The static review covered the changed framework API, registration, service adapter, examples and guides. Separate product and engineering passes examined user experience, failure handling, concurrency, authorization, compatibility and maintainability. Independent checks challenged the findings against source. The [test evidence](qualification.md#native-action-api-verification) comes from separate executions. These results do not certify every extension point or a production sandbox.

@@ -117,7 +117,7 @@ val report = investigator.investigate(request, context)
 | Building the live catalog | The service provider rejects a missing named binding before authoring. Revocation can cause this even after successful registration. |
 | Executing a program | A typed read requires an accepted result. An assessed run returns an outcome and any receipts. See the [failure guide](hardening.md). |
 
-The built-in [supervisor](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/SupervisorAgentFactory.kt) registers a synthetic Action that owns the original tools and goal. The identity check includes those exact children. Each keeps its own scope. Other wrappers and custom method managers need separate qualification.
+For annotated agents with `PlannerType.SUPERVISOR`, the built-in [supervisor](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/SupervisorAgentFactory.kt) registers a synthetic Action that owns the original tools and goal. The identity check includes those exact children. Each keeps its own scope. This covers direct children. Nested wrappers, `SupervisorInvocation` and custom method managers need separate qualification.
 
 ## Select at the call site
 

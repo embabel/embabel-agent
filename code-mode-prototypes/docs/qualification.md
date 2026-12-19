@@ -4,7 +4,7 @@
 
 ## Native Action API verification
 
-[Reviewed implementation](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7) built with JDK 21 and Maven 3.9.9. The [per-suite results](native-test-results.csv) summarize the Surefire XML files, omitting empty suite containers. Counts exclude skips. These runs overlap and should not be added.
+The [live-model run](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7) used JDK 21 and Maven 3.9.9. It preceded the [supervisor follow-up](#supervisor-and-test-context-verification). The first table covers only the live-model revision. The [per-suite results](native-test-results.csv) summarize the Surefire XML files, omitting empty suite containers. Counts exclude skips. These runs overlap and should not be added.
 
 | Run | Passed | Skipped | What ran |
 | --- | ---: | ---: | --- |
@@ -20,9 +20,29 @@ Five fresh model drafts ran on off-machine Linux workers. See the [captured Java
 - The [transactional Action](../alternative-g-service-catalog/examples/environment/FluentTransactionTest.kt) generated JavaScript outside the transaction. Both calls went through host Spring proxies. Rolling back the outer transaction left zero discount, ledger and marker rows. [Worker-loss controls](../alternative-g-service-catalog/examples/aop/TransactionalRenewalTest.kt) test the adapter separately.
 - [Refund SQL](../alternative-g-service-catalog/examples/scenarios/RefundInvestigationTest.kt) returned C17 with 150 cents and C39 with 100 cents in that order. The local recorded control returned the same result.
 
+### Supervisor and test context verification
+
+The [supervisor follow-up](https://github.com/embabel/embabel-agent/commit/34d442515963699b88608753193525b199f5492e) extends the identity check to the built-in annotated supervisor's direct children. Its results are separate from the earlier live drafts.
+
+| Run | Passed | Skipped | Evidence |
+| --- | ---: | ---: | --- |
+| Framework follow-up | 162 | 6 | Includes [10 registration tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt), [four Kotlin entry-point tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt), [two Java tests](../../embabel-agent-api/src/test/java/com/embabel/agent/api/codemode/OperationContextCodeModeJavaTest.java) and three existing supervisor suites. |
+| Native follow-up | 39 | 0 | Seven prototype suites against the updated framework JAR, including five off-machine cases with scripted drafts. |
+
+The supervisor test used a scripted planner and a recording provider. It observed `catalog.find` on the tool Action and `catalog.check` on the goal. A different agent's same-named child and a duplicate membership were both refused. The Java fixture called a registered Action without Spring. The separate remote controls exercised ordinary Actions against the Spring service provider. They did not run the supervisor remotely.
+
+To rerun the follow-up, use the matching checkout and dependencies. From the repository root, with the [remote worker configured](../alternative-g-service-catalog/README.md#reproduce-on-another-machine) and the author variables unset, run the following commands. The recorded run reused the compiled prototype classes with `surefire:test`. Use `test` below for a fresh checkout.
+
+```sh
+mvn -f embabel-agent-api/pom.xml \
+  '-Dtest=CodeModeScopeRegistrationTest,SpringCodeModeProviderTest,AgentMetadataReader*Test,OperationContextTest,DefaultActionMethodManagerTest,SpringContextPlatformServicesTest,MultiTransformationActionTest,StateActionMethodManagerTest,ActionMethodArgumentResolverTest,AgentMetadataReader*Tests,*AgentMetadata*Test,FromClassAndMethodMethodDefinedOperationNameGeneratorTest,RoutingVia*Test,TriggerAnnotationTest,IsStateTypeTest,OperationContextCodeModeTest,OperationContextCodeModeJavaTest,SupervisorToolProgressionTest,SupervisorWith2Test,TypedSupervisorExampleTest' \
+  -Dspotbugs.skip=true -Djacoco.skip=true install
+mvn -f code-mode-prototypes/pom.xml '-Dtest=InvestigationTest,ScopedInvestigationTest,FluentTransactionTest,DeclaredScopeTest,JavaInvocationTest,CallerActionTest,ProgrammingEnvironmentPolicyTest' test
+```
+
 ### Reproduce the native runs
 
-The commands below target the revised API. They include the new framework entry-point tests and enable the live refund case alongside the other remote examples.
+Use [the live-model revision](https://github.com/embabel/embabel-agent/tree/ecb9fb58bc493e276832e0384e578cb0aea80cb7) for the first table. The commands below include the original framework entry-point tests and enable the live refund case alongside the other remote examples. The CSV marks remote cases by the worker that each test exercised. A test may also contain local controls. The column counts cases, not how many workers they launched.
 
 Use JDK 21 and Maven 3.9. Run the [framework build](../README.md#build-and-run) from the same checkout first. The examples below omit the local cache settings. The recorded runs used an isolated Maven repository backed by a prefilled dependency cache. Set `-Dmaven.gitcommitid.skip=true` if a linked worktree prevents reading Git metadata.
 
