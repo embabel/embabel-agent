@@ -78,6 +78,9 @@ abstract class AbstractAgentProcess(
 
     private val _terminationRequest = AtomicReference<TerminationSignal?>(null)
 
+    /** Threads in a model call for this process, interrupted by [kill]. Guarded by itself. */
+    private val killInterruptibleThreads: MutableSet<Thread> = HashSet()
+
     internal val terminationRequest: TerminationSignal?
         get() = _terminationRequest.get()
 
@@ -277,8 +280,9 @@ abstract class AbstractAgentProcess(
     override val toolsStats: ToolsStats
         get() = agenticEventListenerToolsStats
 
+    /** KILLED is final: an action that ends after a kill must not report another status. */
     protected fun setStatus(status: AgentProcessStatusCode) {
-        _status.set(status)
+        _status.updateAndGet { current -> if (current == AgentProcessStatusCode.KILLED) current else status }
     }
 
     /** Atomically replace the status and return the value observed before the change. */
@@ -300,7 +304,47 @@ abstract class AbstractAgentProcess(
         }
 
         setStatus(AgentProcessStatusCode.KILLED)
+        synchronized(killInterruptibleThreads) {
+            killInterruptibleThreads.forEach { it.interrupt() }
+        }
         return ProcessKilledEvent(this)
+    }
+
+    /**
+     * Throws [TerminateAgentException] if this process has been killed,
+     * so work in progress, such as a tool loop, stops at its next checkpoint.
+     */
+    internal fun throwIfKilled() {
+        if (status == AgentProcessStatusCode.KILLED) {
+            throw TerminateAgentException("Agent process $id was killed")
+        }
+    }
+
+    /**
+     * Run [block], which [kill] interrupts. Only for waits that are safe to abandon, such as a model call:
+     * not for tools, which may have side effects. A failure of [block] after a kill surfaces as
+     * [TerminateAgentException], however the interrupt was reported.
+     */
+    internal fun <T> interruptibleByKill(block: () -> T): T {
+        val thread = Thread.currentThread()
+        synchronized(killInterruptibleThreads) {
+            throwIfKilled()
+            killInterruptibleThreads += thread
+        }
+        try {
+            return block()
+        } catch (e: Exception) {
+            throwIfKilled()
+            throw e
+        } finally {
+            synchronized(killInterruptibleThreads) {
+                killInterruptibleThreads -= thread
+            }
+            // Clear an interrupt from kill, which may arrive just as block returns
+            if (status == AgentProcessStatusCode.KILLED) {
+                Thread.interrupted()
+            }
+        }
     }
 
     override fun bind(

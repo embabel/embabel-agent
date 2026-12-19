@@ -128,7 +128,9 @@ interface AgentProcess : Blackboard, Timestamped, Timed, OperationStatus<AgentPr
         )
 
     /**
-     * Kill this process and return an event describing the kill if we are successful
+     * Kill this process and return an event describing the kill if we are successful.
+     * A running tool loop stops before its next model or tool call, and a model call in progress
+     * is interrupted. A tool already running finishes. The action ends with no result.
      */
     fun kill(): ProcessKilledEvent?
 
