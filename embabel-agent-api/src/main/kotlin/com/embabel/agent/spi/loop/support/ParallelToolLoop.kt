@@ -111,6 +111,7 @@ internal class ParallelToolLoop(
         toolCalls: List<ToolCall>,
         state: LoopState,
     ): Boolean {
+        checkForKill()
         // Check for graceful action termination before processing
         checkForActionTerminationSignal()
 

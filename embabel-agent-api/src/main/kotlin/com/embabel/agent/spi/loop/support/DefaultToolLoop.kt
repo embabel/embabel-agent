@@ -34,6 +34,7 @@ import com.embabel.agent.spi.loop.AutoCorrectionPolicy
 import com.embabel.agent.spi.loop.EmptyResponseAction
 import com.embabel.agent.spi.loop.EmptyResponsePolicy
 import com.embabel.agent.spi.loop.ExitOnEmptyPolicy
+import com.embabel.agent.spi.loop.LlmMessageResponse
 import com.embabel.agent.spi.loop.LlmMessageSender
 import com.embabel.agent.spi.loop.MaxIterationsExceededException
 import com.embabel.agent.spi.loop.ToolInjectionStrategy
@@ -95,6 +96,7 @@ internal open class DefaultToolLoop(
         )
 
         while (state.iterations < maxIterations) {
+            checkForKill()
             state.iterations++
             logger.debug("Tool loop iteration {} with {} available tools", state.iterations, state.availableTools.size)
 
@@ -116,7 +118,7 @@ internal open class DefaultToolLoop(
              * Apply beforeLlmCall callbacks - END
              * ------------------------------------------------- */
 
-            val callResult = llmMessageSender.call(state.conversationHistory, state.availableTools)
+            val callResult = callLlm(state)
             accumulateUsage(callResult.usage, state)
             // Mirror accumulateUsage: collect thinking blocks from each iteration in order.
             state.accumulatedThinkingBlocks.addAll(callResult.thinkingBlocks)
@@ -244,6 +246,15 @@ internal open class DefaultToolLoop(
         throw MaxIterationsExceededException(maxIterations)
     }
 
+    /** A model call can be abandoned, so a kill interrupts it, unlike a tool call. */
+    private fun callLlm(state: LoopState): LlmMessageResponse {
+        val process = AgentProcess.get() as? AbstractAgentProcess
+            ?: return llmMessageSender.call(state.conversationHistory, state.availableTools)
+        return process.interruptibleByKill {
+            llmMessageSender.call(state.conversationHistory, state.availableTools)
+        }
+    }
+
     private fun hasToolCalls(message: Message): Boolean =
         message is AssistantMessageWithToolCalls && message.toolCalls.isNotEmpty()
 
@@ -320,6 +331,7 @@ internal open class DefaultToolLoop(
         state: LoopState,
     ): Boolean {
         for (toolCall in toolCalls) {
+            checkForKill()
             checkForActionTerminationSignal()
             val shouldContinue = processToolCall(toolCall, state)
             if (!shouldContinue) return false
@@ -327,6 +339,14 @@ internal open class DefaultToolLoop(
         // Check for signal set by last tool or its transformers
         checkForActionTerminationSignal()
         return true
+    }
+
+    /**
+     * Stop before the next model or tool call if the process has been killed.
+     * A tool already running is left to finish, as it may have side effects.
+     */
+    protected fun checkForKill() {
+        (AgentProcess.get() as? AbstractAgentProcess)?.throwIfKilled()
     }
 
     /**

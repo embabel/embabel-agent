@@ -386,6 +386,7 @@ class ToolLoopTerminationTest {
         var terminationRequest: TerminationSignal? = null
 
         val mockProcess = mockk<AbstractAgentProcess>(relaxed = true)
+        every { mockProcess.interruptibleByKill<Any?>(any()) } answers { firstArg<() -> Any?>()() }
 
         every { mockProcess.terminationRequest } answers { terminationRequest }
         every { mockProcess.terminateAgent(any()) } answers {
