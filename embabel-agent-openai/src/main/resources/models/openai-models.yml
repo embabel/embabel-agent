@@ -7,7 +7,7 @@
 # the GPT-6 family on 2026-10-05.
 # Pricing verified against official OpenAI model pages and openai.com/api/pricing
 # on 2026-04-02, for GPT-5.5/5.6 on 2026-08-04, and for GPT-6/5.6 on 2026-10-05.
-# Lifecycle per developers.openai.com/api/docs/deprecations on 2026-10-05.
+# Lifecycle per developers.openai.com/api/docs/deprecations on 2026-12-18.
 # Note: undated aliases (e.g. "gpt-5.4") resolve to OpenAI's current recommended
 #       pinned version and may change over time. Use dated model IDs in the
 #       OpenAiModels constants if reproducibility is required.
@@ -416,73 +416,6 @@ models:
     pricing_model:
       usd_per1m_input_tokens: 1.25
       usd_per1m_output_tokens: 10.0
-    special_handling:
-      supports_temperature: false
-      supports_top_p: false
-      supports_frequency_penalty: false
-      supports_presence_penalty: false
-      uses_max_completion_tokens: true
-
-  # ========================================
-  # GPT-5 FAMILY (August 2025)
-  # Deprecated: the 2025 snapshots behind these aliases are removed from the
-  # API on 2026-12-11 (replacements gpt-5.6-sol/-terra/-luna).
-  # ========================================
-
-  - name: "gpt5"
-    model_id: "gpt-5"
-    display_name: "GPT-5"
-    max_tokens: 16384
-    temperature: 1.0
-    pricing_model:
-      usd_per1m_input_tokens: 1.25
-      usd_per1m_output_tokens: 10.0
-    special_handling:
-      supports_temperature: false
-      supports_top_p: false
-      supports_frequency_penalty: false
-      supports_presence_penalty: false
-      uses_max_completion_tokens: true
-
-  - name: "gpt5mini"
-    model_id: "gpt-5-mini"
-    display_name: "GPT-5 Mini"
-    max_tokens: 16384
-    temperature: 1.0
-    pricing_model:
-      usd_per1m_input_tokens: 0.25
-      usd_per1m_output_tokens: 2.0
-    special_handling:
-      supports_temperature: false
-      supports_top_p: false
-      supports_frequency_penalty: false
-      supports_presence_penalty: false
-      uses_max_completion_tokens: true
-
-  - name: "gpt5nano"
-    model_id: "gpt-5-nano"
-    display_name: "GPT-5 Nano"
-    max_tokens: 8192
-    temperature: 1.0
-    pricing_model:
-      usd_per1m_input_tokens: 0.05
-      usd_per1m_output_tokens: 0.40
-    special_handling:
-      supports_temperature: false
-      supports_top_p: false
-      supports_frequency_penalty: false
-      supports_presence_penalty: false
-      uses_max_completion_tokens: true
-
-  - name: "gpt5pro"
-    model_id: "gpt-5-pro"
-    api_format: "RESPONSES"
-    display_name: "GPT-5 Pro"
-    max_tokens: 16384
-    temperature: 1.0
-    pricing_model:
-      usd_per1m_input_tokens: 15.0
-      usd_per1m_output_tokens: 120.0
     special_handling:
       supports_temperature: false
       supports_top_p: false

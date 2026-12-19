@@ -75,8 +75,8 @@ class VaultCodeTool {
  * `response_format` to `text.format` and gains a mandatory name, tools move from `tools[].function`
  * to a flat `FunctionTool` — so they are the two worth the price of a real call.
  *
- * Runs against [OpenAiModels.GPT_5_PRO]: one model is enough, the transport code is shared, and
- * this is the model the adapter was written for.
+ * Runs against [OpenAiModels.GPT_55_PRO]: one model is enough, and the transport code is shared.
+ * The adapter was written for gpt-5-pro, which OpenAI retired on 2026-12-11.
  *
  * @see <a href="https://github.com/embabel/embabel-agent/issues/1758">Issue 1758</a>
  */
@@ -104,7 +104,7 @@ class OpenAiResponsesAdapterIT(
      * 108s. Left at the default the call times out and succeeds only on retry, running the loop —
      * and billing the reasoning — twice over.
      */
-    private val proModel = LlmOptions.withModel(OpenAiModels.GPT_5_PRO)
+    private val proModel = LlmOptions.withModel(OpenAiModels.GPT_55_PRO)
         .withTimeout(Duration.ofMinutes(5))
 
     /**
@@ -166,7 +166,7 @@ class OpenAiResponsesAdapterIT(
     @Test
     fun `previous response id continues a stored conversation`() {
         val marker = "continuation-${UUID.randomUUID()}"
-        val chatModel = (llms.single { it.name == OpenAiModels.GPT_5_PRO } as SpringAiLlmService).chatModel
+        val chatModel = (llms.single { it.name == OpenAiModels.GPT_55_PRO } as SpringAiLlmService).chatModel
 
         val firstResponse = call {
             chatModel.call(
@@ -177,7 +177,7 @@ class OpenAiResponsesAdapterIT(
         assertTrue(responseId.isNotBlank(), "OpenAI did not return a response id")
 
         val continuationOptions = OpenAiChatOptions.builder()
-            .model(OpenAiModels.GPT_5_PRO)
+            .model(OpenAiModels.GPT_55_PRO)
             .extraBody(mapOf(OpenAiResponsesOptions.PREVIOUS_RESPONSE_ID to responseId))
             .build()
         val continuedResponse = call {
@@ -199,7 +199,7 @@ class OpenAiResponsesAdapterIT(
         assertTrue(continuedResponseId != responseId, "OpenAI reused the first response id")
 
         val thirdTurnOptions = OpenAiChatOptions.builder()
-            .model(OpenAiModels.GPT_5_PRO)
+            .model(OpenAiModels.GPT_55_PRO)
             .extraBody(mapOf(OpenAiResponsesOptions.PREVIOUS_RESPONSE_ID to continuedResponseId))
             .build()
         val thirdResponse = call {
@@ -232,7 +232,7 @@ class OpenAiResponsesAdapterIT(
             if (isModelAccessError(ex)) {
                 throw TestAbortedException(
                     "OPENAI_API_KEY is set, but the configured OpenAI project has no access to " +
-                        OpenAiModels.GPT_5_PRO,
+                        OpenAiModels.GPT_55_PRO,
                     ex,
                 )
             }

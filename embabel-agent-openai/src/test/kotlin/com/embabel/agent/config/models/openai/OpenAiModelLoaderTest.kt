@@ -66,6 +66,10 @@ class OpenAiModelLoaderTest {
             val modelNames = shippedCatalogue.models.map { it.name }
             assertFalse(modelNames.contains("gpt53chat"), "GPT-5.3 Chat is retired and must not be listed")
             assertFalse(modelNames.contains("gpt41nano"), "GPT-4.1 Nano is retired and must not be listed")
+            assertFalse(modelNames.contains("gpt5"), "GPT-5 is retired and must not be listed")
+            assertFalse(modelNames.contains("gpt5mini"), "GPT-5 Mini is retired and must not be listed")
+            assertFalse(modelNames.contains("gpt5nano"), "GPT-5 Nano is retired and must not be listed")
+            assertFalse(modelNames.contains("gpt5pro"), "GPT-5 Pro is retired and must not be listed")
             assertTrue(
                 modelNames.containsAll(listOf("gpt62astra", "gpt62sol", "gpt6astra", "gpt61sol", "gpt61terra", "gpt6sol", "gpt6luna")),
                 "Should include the GPT-6 family",
@@ -740,7 +744,7 @@ class OpenAiModelLoaderTest {
 
             assertEquals(
                 setOf(
-                    OpenAiModels.GPT_5_PRO, OpenAiModels.GPT_52_PRO, OpenAiModels.GPT_54_PRO, OpenAiModels.GPT_55_PRO,
+                    OpenAiModels.GPT_52_PRO, OpenAiModels.GPT_54_PRO, OpenAiModels.GPT_55_PRO,
                     OpenAiModels.GPT_54, OpenAiModels.GPT_54_MINI,
                     OpenAiModels.GPT_56_SOL, OpenAiModels.GPT_56_TERRA, OpenAiModels.GPT_56_LUNA,
                     OpenAiModels.GPT_62_ASTRA, OpenAiModels.GPT_62_SOL,
