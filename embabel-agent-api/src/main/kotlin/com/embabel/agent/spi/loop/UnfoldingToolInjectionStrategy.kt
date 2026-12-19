@@ -112,7 +112,8 @@ class UnfoldingToolInjectionStrategy : ToolInjectionStrategy {
                 context.currentTools.size,
             )
             return ToolInjectionResult(
-                toolsToRemove = context.currentTools,
+                // A copy: the caller may change its own tool list after this returns
+                toolsToRemove = context.currentTools.toList(),
                 toolsToAdd = toolsToAdd,
             )
         }

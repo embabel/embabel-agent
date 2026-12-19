@@ -499,6 +499,40 @@ class UnfoldingToolTest {
         }
 
         @Test
+        fun `exclusive UnfoldingTool returns a copy of the current tools to remove`() {
+            val innerTool = MockTool("inner", "Inner tool") { Tool.Result.text("inner") }
+            val siblingTool = MockTool("sibling", "Sibling tool") { Tool.Result.text("sibling") }
+            val exclusiveTool = UnfoldingTool.of(
+                name = "exclusive_tool",
+                description = "Exclusive tool",
+                innerTools = listOf(innerTool),
+                exclusive = true,
+            )
+            val currentTools = mutableListOf<Tool>(exclusiveTool, siblingTool)
+            val context = ToolInjectionContext(
+                conversationHistory = emptyList(),
+                currentTools = currentTools,
+                lastToolCall = ToolCallResult(
+                    toolName = "exclusive_tool",
+                    toolInput = "{}",
+                    result = "Tools now available: inner",
+                    resultObject = null,
+                ),
+                iterationCount = 1,
+            )
+
+            val result = UnfoldingToolInjectionStrategy().evaluate(context)
+            // The caller empties its own tool list after asking the strategy
+            currentTools.clear()
+
+            // The tools to remove are a copy, so they are still there
+            Assertions.assertEquals(
+                listOf("exclusive_tool", "sibling"),
+                result.toolsToRemove.map { it.definition.name },
+            )
+        }
+
+        @Test
         fun `non-exclusive UnfoldingTool preserves sibling tools`() {
             val innerTool = MockTool("inner", "Inner tool") { Tool.Result.text("inner") }
             val siblingTool = MockTool("sibling", "Sibling tool") { Tool.Result.text("sibling") }

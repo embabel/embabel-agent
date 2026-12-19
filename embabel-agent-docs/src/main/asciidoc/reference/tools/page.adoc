@@ -3219,6 +3219,8 @@ val permissionBasedTool = UnfoldingTool.selectable(
 When an UnfoldingTool is invoked, it is replaced by its inner tools plus a **guide tool** with the same name as the original facade.
 If the LLM calls the parent tool name again on a subsequent turn (a common tool-calling mistake), the guide tool returns a listing of the available sub-tools instead of failing with a `ToolNotFoundException`.
 
+No guide tool is added when an inner tool has the same name as the facade, because two tools cannot share a name.
+
 This behavior is automatic — no configuration needed. The `removeOnInvoke` property is deprecated and ignored; the guide tool replacement always applies.
 
 
@@ -3362,8 +3364,8 @@ val personalityTool = UnfoldingTool.of(
 ----
 ====
 
-When `exclusive` is false (the default), the parent tool is replaced by its inner tools and all sibling tools remain available.
-When `exclusive` is true, every tool in the current tool set is removed and only the inner tools are injected.
+When `exclusive` is false (the default), the parent tool is replaced by its inner tools and the guide tool, and all sibling tools remain available.
+When `exclusive` is true, every tool in the current tool set is removed, and only the inner tools and the guide tool are injected.
 
 ===== Annotation-Based UnfoldingTool
 
