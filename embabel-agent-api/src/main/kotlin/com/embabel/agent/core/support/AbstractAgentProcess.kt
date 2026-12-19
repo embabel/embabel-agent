@@ -313,17 +313,18 @@ abstract class AbstractAgentProcess(
     /**
      * Throws [TerminateAgentException] if this process has been killed,
      * so work in progress, such as a tool loop, stops at its next checkpoint.
+     * [failure], if given, is kept as suppressed on the exception so it is not lost.
      */
-    internal fun throwIfKilled() {
+    internal fun throwIfKilled(failure: Throwable? = null) {
         if (status == AgentProcessStatusCode.KILLED) {
-            throw TerminateAgentException("Agent process $id was killed")
+            throw TerminateAgentException("Agent process $id was killed").also { e -> failure?.let(e::addSuppressed) }
         }
     }
 
     /**
      * Run [block], which [kill] interrupts. Only for waits that are safe to abandon, such as a model call:
      * not for tools, which may have side effects. A failure of [block] after a kill surfaces as
-     * [TerminateAgentException], however the interrupt was reported.
+     * [TerminateAgentException], however the interrupt was reported, with the failure kept as suppressed.
      */
     internal fun <T> interruptibleByKill(block: () -> T): T {
         val thread = Thread.currentThread()
@@ -334,7 +335,7 @@ abstract class AbstractAgentProcess(
         try {
             return block()
         } catch (e: Exception) {
-            throwIfKilled()
+            throwIfKilled(e)
             throw e
         } finally {
             synchronized(killInterruptibleThreads) {

@@ -227,6 +227,17 @@ class ToolLoopKillTest {
         }
 
         @Test
+        fun `a failure after a kill is kept as suppressed on the kill`() {
+            val process = processRunning { error("not run") }
+            val failure = IllegalStateException("Request was interrupted")
+
+            val thrown = assertThrows<TerminateAgentException> {
+                process.interruptibleByKill { process.kill(); throw failure }
+            }
+            assertTrue(thrown.suppressed.contains(failure))
+        }
+
+        @Test
         fun `an interrupt from elsewhere is kept`() {
             val process = processRunning { error("not run") }
             Thread.currentThread().interrupt()
