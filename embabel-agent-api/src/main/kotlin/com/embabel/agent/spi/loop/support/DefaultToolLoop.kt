@@ -215,13 +215,6 @@ internal open class DefaultToolLoop(
                 logger.info("Tool loop terminated for replan after {} iterations", state.iterations)
                 return buildResult("", outputParser, state)
             }
-            // returnDirect: a tool requested its result be returned without
-            // further LLM processing. Exit the loop with the tool's content.
-            state.returnDirectContent?.let { content ->
-                logger.info("Tool loop returning direct content after {} iterations", state.iterations)
-                return buildResult(content, outputParser, state)
-            }
-
             /* -------------------------------------------------
              * Apply afterIteration callbacks - START
              * ------------------------------------------------- */
@@ -239,6 +232,14 @@ internal open class DefaultToolLoop(
             /* -------------------------------------------------
              * Apply afterIteration callbacks - END
              * ------------------------------------------------- */
+
+            // returnDirect: a tool requested its result be returned without
+            // further LLM processing. Exit the loop with the tool's content,
+            // after the iteration's callbacks, like the other exits.
+            state.returnDirectContent?.let { content ->
+                logger.info("Tool loop returning direct content after {} iterations", state.iterations)
+                return buildResult(content, outputParser, state)
+            }
         }
 
         throw MaxIterationsExceededException(maxIterations)
