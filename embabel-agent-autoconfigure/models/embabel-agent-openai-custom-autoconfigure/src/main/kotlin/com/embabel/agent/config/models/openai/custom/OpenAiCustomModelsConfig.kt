@@ -26,6 +26,7 @@ import com.embabel.common.ai.autoconfig.ProviderInitialization
 import com.embabel.common.ai.autoconfig.RegisteredModel
 import com.embabel.common.ai.model.LlmOptionsProperties
 import com.embabel.common.util.ExcludeFromJacocoGeneratedReport
+import com.embabel.common.util.resolveApiKey
 import io.micrometer.observation.ObservationRegistry
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Qualifier
@@ -140,9 +141,11 @@ class OpenAiCustomModelsConfig(
     webClientBuilder: ObjectProvider<WebClient.Builder>,
 ) : OpenAiCompatibleModelFactory(
     baseUrl = envBaseUrl ?: properties.baseUrl,
-    apiKey = envApiKey?.trim()?.takeIf { it.isNotEmpty() }
-        ?: properties.apiKey?.trim()?.takeIf { it.isNotEmpty() }
-        ?: error("OpenAI Custom API key required: set OPENAI_CUSTOM_API_KEY env var or embabel.agent.platform.models.openai.custom.api-key"),
+    apiKey = resolveApiKey(
+        envApiKey = envApiKey,
+        propertyApiKey = properties.apiKey,
+        missingKeyMessage = "OpenAI Custom API key required: set OPENAI_CUSTOM_API_KEY env var or embabel.agent.platform.models.openai.custom.api-key",
+    ),
     completionsPath = envCompletionsPath?.trim()?.takeIf { it.isNotEmpty() }
         ?: properties.completionsPath?.trim()?.takeIf { it.isNotEmpty() },
     embeddingsPath = envEmbeddingsPath?.trim()?.takeIf { it.isNotEmpty() }

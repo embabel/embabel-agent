@@ -32,14 +32,19 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.test.annotation.DirtiesContext
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.TestPropertySource
 
 /**
  * Spring Boot integration test for GlobalGuardRailsRegistry.
  * Verifies Spring integration and guardrail merging with properties.
+ *
+ * Other tests can replace the static registry. Reusing this context would skip
+ * the Spring initialization that publishes its configured guardrails.
  */
 @SpringBootTest(classes = [GlobalGuardRailsRegistryIntegrationTest.TestConfiguration::class])
+@DirtiesContext
 @ActiveProfiles("guardrails")
 @TestPropertySource(
     properties = [

@@ -188,7 +188,9 @@ models (`claude-opus-4-8`) use Anthropic's adaptive thinking API. When a token b
 the model decides internally when and how much to think; the reasoning is returned as a summarized
 block alongside the answer. Embabel marks these blocks with `ThinkingOrigin.NATIVE`.
 
-To enable native thinking, pass a token budget via `Thinking.withTokenBudget(n)`:
+Claude 5.1 and later think natively even when no budget is set, because Anthropic's adaptive default
+applies (see the warning below). To request native thinking with a budget you choose, pass it via
+`Thinking.withTokenBudget(n)`:
 
 [tabs]
 ====
@@ -230,11 +232,31 @@ response.thinkingBlocks
 NOTE: The returned reasoning is a _summarized_ representation produced by a secondary model pass.
 The full chain of thought is encrypted in an opaque signature field and is not accessible to callers.
 
-WARNING: On adaptive models (Claude ≥4.7) with an active thinking budget, you must choose _one_ of
-native thinking _or_ prompt-extracted reasoning — not both. Including XML reasoning tags in your
-prompt while a thinking budget is active causes Anthropic's API to return a
-`reasoning_extraction` refusal (ToS enforcement). Use native thinking (no tags in prompt) _or_
-prompt-extracted tags (no budget). Both together is not supported.
+WARNING: On adaptive models (Claude ≥4.7) you must choose _one_ of native thinking _or_
+prompt-extracted reasoning — not both. Including XML reasoning tags in your prompt while the model
+thinks natively causes Anthropic's API to return a `reasoning_extraction` refusal (ToS enforcement).
+Claude 4.7 to 5.0 think natively when a thinking budget is active, so prompt-extracted tags work there
+only without a budget. On Claude 5.1 and later, Embabel sends no thinking field when no budget is set,
+so Anthropic's adaptive default applies and the model thinks natively even without a budget: use native
+thinking with no tags in your prompt.
+Embabel can add such tag instructions itself; see the known limitations under Provider Notes.
+
+The following table shows which combinations Anthropic refuses with the `reasoning_extraction` reason.
+It assumes default model options, with no reasoning effort and no thinking opt-out set.
+A budget is set when you pass `Thinking.withTokenBudget(n)` with a positive `n`.
+The tags column covers reasoning tags in your own prompt and the hint that `Thinking.withIncludedTags(...)`
+adds to `.thinking()` calls.
+
+[cols="1,1,2,2"]
+|===
+| Model | Thinking budget | Reasoning tags in your prompt or `Thinking.withIncludedTags(...)` | Streaming structured output, no tags in your prompt
+
+| Claude ≤4.6 | any | Works | Works
+| Claude 4.7 to 5.0 | none | Works | Works
+| Claude 4.7 to 5.0 | set | Refused: drop the budget; or take the tags out of your prompt, and for the `withIncludedTags` hint call `withInjectSystemPrompt(false)` | Refused: stream without a budget, or use a blocking `createObject` call
+| Claude 5.1 and later | none | Refused: take the tags out of your prompt; for the `withIncludedTags` hint, call `withInjectSystemPrompt(false)` | Works
+| Claude 5.1 and later | set | Refused: take the tags out of your prompt; for the `withIncludedTags` hint, call `withInjectSystemPrompt(false)` | Refused: stream without a budget, or use a blocking `createObject` call
+|===
 
 ==== Reasoning Effort
 
@@ -322,6 +344,21 @@ Known limitations:
 - *Streaming:* Native thinking SSE events (`content_block_start(type=thinking)`) are not yet
   extracted from the streaming path. Thinking blocks are only available from blocking
   (`createObject`) calls.
+
+- *Tag hint on adaptive models:* `Thinking.withIncludedTags(...)` adds a system prompt hint asking
+  the model to reason inside the named tags. Anthropic refuses that request with the
+  `reasoning_extraction` reason whenever the model thinks natively: with a thinking budget on Claude ≥4.7,
+  and by default on Claude 5.1 and later, even without a budget. Embabel does not remove the hint for
+  these models. Turn the hint off with `withInjectSystemPrompt(false)` and use native thinking
+  (see <<Native Thinking>> above) instead.
+
+- *Streaming with thinking on adaptive models:* When thinking is enabled, for example with
+  `Thinking.withTokenBudget(n)`, streaming structured output adds a format instruction asking the
+  model to write its reasoning in `<think>` tags. Embabel adds it for every model, so on adaptive
+  models (Claude ≥4.7) the request is refused with the `reasoning_extraction` reason, even when your
+  own prompt contains no tags. Stream these models without a thinking budget, or use a blocking
+  `createObject` call with native thinking. Forwarding native thinking from streaming calls is tracked in
+  https://github.com/embabel/embabel-agent/issues/1716[#1716].
 
 ===== OpenAI
 

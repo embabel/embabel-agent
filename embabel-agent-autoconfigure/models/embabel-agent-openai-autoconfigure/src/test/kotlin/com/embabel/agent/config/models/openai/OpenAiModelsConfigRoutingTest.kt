@@ -52,7 +52,7 @@ class OpenAiModelsConfigRoutingTest {
     private val catalog = """
         models:
           - name: proModel
-            model_id: gpt-5-pro
+            model_id: gpt-5.5-pro
             api_format: RESPONSES
             special_handling:
               supports_temperature: false
@@ -108,7 +108,7 @@ class OpenAiModelsConfigRoutingTest {
     @Test
     fun `a model transport can be overridden for application compatibility`() {
         val properties = OpenAiProperties().apply {
-            apiFormatOverrides = mapOf(OpenAiModels.GPT_5_PRO to OpenAiApiFormat.CHAT_COMPLETIONS)
+            apiFormatOverrides = mapOf(OpenAiModels.GPT_55_PRO to OpenAiApiFormat.CHAT_COMPLETIONS)
         }
 
         assertInstanceOf(

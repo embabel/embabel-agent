@@ -30,6 +30,7 @@ import com.embabel.common.ai.model.PerTokenPricingModel
 import com.embabel.common.ai.model.PricingModel
 import com.embabel.common.util.ExcludeFromJacocoGeneratedReport
 import com.embabel.common.util.loggerFor
+import com.embabel.common.util.resolveApiKey
 import io.micrometer.observation.ObservationRegistry
 import org.springframework.ai.chat.prompt.ChatOptions
 import org.springframework.ai.openai.OpenAiChatOptions
@@ -128,9 +129,11 @@ class DashScopeModelsConfig(
     private val modelLoader: LlmAutoConfigMetadataLoader<DashScopeModelDefinitions> = DashScopeModelLoader(),
 ) : OpenAiCompatibleModelFactory(
     baseUrl = envBaseUrl?.trim()?.takeIf { it.isNotEmpty() } ?: properties.baseUrl,
-    apiKey = envApiKey?.trim()?.takeIf { it.isNotEmpty() }
-        ?: properties.apiKey?.trim()?.takeIf { it.isNotEmpty() }
-        ?: error("DashScope API key required: set DASHSCOPE_API_KEY env var or embabel.agent.platform.models.dashscope.api-key"),
+    apiKey = resolveApiKey(
+        envApiKey = envApiKey,
+        propertyApiKey = properties.apiKey,
+        missingKeyMessage = "DashScope API key required: set DASHSCOPE_API_KEY env var or embabel.agent.platform.models.dashscope.api-key",
+    ),
     completionsPath = null,
     embeddingsPath = null,
     observationRegistry = observationRegistry.getIfUnique { ObservationRegistry.NOOP },

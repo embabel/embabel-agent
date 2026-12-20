@@ -30,6 +30,8 @@ import com.embabel.agent.api.common.autonomy.AgentProcessExecution
 import com.embabel.agent.api.common.autonomy.Autonomy
 import com.embabel.agent.api.event.AgenticEventListener
 import com.embabel.agent.core.ProcessOptions
+import com.embabel.agent.domain.library.HasContent
+import com.embabel.common.util.EmbabelObjectMapperHolder
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import io.a2a.spec.*
@@ -58,6 +60,7 @@ class AutonomyA2ARequestHandler(
     private val streamingHandler: A2AStreamingHandler,
     private val taskStateManager: TaskStateManager,
     private val observationRegistry: ObservationRegistry = ObservationRegistry.NOOP,
+    private val objectMapperHolder: EmbabelObjectMapperHolder = EmbabelObjectMapperHolder.createDefault(),
 ) : A2ARequestHandler {
 
     private val logger = LoggerFactory.getLogger(A2ARequestHandler::class.java)
@@ -410,7 +413,7 @@ class AutonomyA2ARequestHandler(
      */
     private fun extractContentForDisplay(result: AgentProcessExecution): String {
         val output = result.output
-        return if (output is com.embabel.agent.domain.library.HasContent) {
+        return if (output is HasContent) {
             output.content
         } else {
             "Task completed successfully"
@@ -424,27 +427,15 @@ class AutonomyA2ARequestHandler(
         val parts = buildList {
             val output = result.output
 
-            // Check if output implements HasContent
-            if (output is com.embabel.agent.domain.library.HasContent) {
-                // Extract content and add as TextPart for end-user visibility
+            // Convert with the platform's mapper first, so its serializers apply: the A2A SDK writes the response with its own mapper
+            val jsonValue = objectMapperHolder.get().convertValue(output, Any::class.java)
+            val data = if (output is HasContent) {
                 add(TextPart(output.content))
-
-                // Serialize the object without the content field for DataPart
-                // Convert to map using Jackson, then remove the content field
-                val objectMapper = tools.jackson.databind.json.JsonMapper.builder()
-                    .addModule(tools.jackson.module.kotlin.kotlinModule())
-                    .findAndAddModules()
-                    .build()
-
-                @Suppress("UNCHECKED_CAST")
-                val outputMap = objectMapper.convertValue(output, Map::class.java) as MutableMap<String, Any?>
-                outputMap.remove("content")
-
-                add(DataPart(mapOf("output" to outputMap)))
+                if (jsonValue is Map<*, *>) jsonValue - "content" else jsonValue
             } else {
-                // Standard behavior: serialize entire output in DataPart
-                add(DataPart(mapOf("output" to output)))
+                jsonValue
             }
+            add(DataPart(mapOf("output" to data)))
         }
 
         return Artifact.Builder()

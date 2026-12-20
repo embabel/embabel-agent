@@ -49,6 +49,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import tools.jackson.databind.PropertyNamingStrategies
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.kotlinModule
 
 class AutonomyA2ARequestHandlerTest {
 
@@ -56,15 +59,49 @@ class AutonomyA2ARequestHandlerTest {
     private val taskStateManager = TaskStateManager()
     private val handler = handlerWith(taskStateManager)
 
-    private fun handlerWith(taskStateManager: TaskStateManager) = AutonomyA2ARequestHandler(
+    private fun handlerWith(
+        taskStateManager: TaskStateManager,
+        objectMapperHolder: EmbabelObjectMapperHolder = EmbabelObjectMapperHolder.createDefault(),
+    ) = AutonomyA2ARequestHandler(
         autonomy = autonomy,
         agenticEventListener = mockk<AgenticEventListener>(relaxed = true),
-        streamingHandler = A2AStreamingHandler(EmbabelObjectMapperHolder.createDefault(), taskStateManager),
+        streamingHandler = A2AStreamingHandler(objectMapperHolder, taskStateManager),
         taskStateManager = taskStateManager,
+        objectMapperHolder = objectMapperHolder,
     )
 
     @Nested
     inner class MessageSend {
+
+        @Test
+        fun `writes the result artifact with the platform object mapper`() {
+            val platformMapper = JsonMapper.builder()
+                .addModule(kotlinModule())
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .build()
+            val handler = handlerWith(taskStateManager, EmbabelObjectMapperHolder(platformMapper))
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution(Refund(orderId = "o-1"))
+
+            val task = handler.handleJsonRpc(sendMessage("task-mapper", "hello")).result as Task
+
+            val data = (task.artifacts.single().parts.single() as DataPart).data
+            assertEquals(mapOf("order_id" to "o-1"), data["output"])
+        }
+
+        @Test
+        fun `send and get preserve application JSON in the task artifact`() {
+            val mapper = EmbabelObjectMapperHolder.createDefault().get()
+            val output = mapper.readTree("""{"amount":120,"labels":["refund",null]}""")
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution(output)
+
+            val sent = handler.handleJsonRpc(sendMessage("task-json", "hello"))
+            val fetched = handler.handleJsonRpc(GetTaskRequest("req-2", TaskQueryParams("task-json")))
+
+            for (response in listOf(sent, fetched)) {
+                val wireJson = io.a2a.util.Utils.OBJECT_MAPPER.writeValueAsString(response)
+                assertEquals(output, mapper.readTree(wireJson).at("/result/artifacts/0/parts/0/data/output"))
+            }
+        }
 
         @Test
         fun `uses every text part of a multi-part message as the intent`() {
@@ -449,3 +486,5 @@ class AutonomyA2ARequestHandlerTest {
         null,
     )
 }
+
+private data class Refund(val orderId: String)

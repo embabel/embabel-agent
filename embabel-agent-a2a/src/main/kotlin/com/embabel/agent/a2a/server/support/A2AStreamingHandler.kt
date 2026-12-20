@@ -28,6 +28,7 @@ import org.springframework.stereotype.Service
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
+import javax.annotation.concurrent.GuardedBy
 import javax.annotation.concurrent.ThreadSafe
 import kotlin.concurrent.withLock
 
@@ -60,8 +61,10 @@ class A2AStreamingHandler(
      * Publishing an event and replaying the task to a new subscriber both hold [lock],
      * so a subscriber receives every event once, in order, and the final event before its stream closes.
      */
+    @ThreadSafe
     private class TaskSubscribers {
         val lock = ReentrantLock()
+        @GuardedBy("lock")
         val streamIds = mutableSetOf<String>()
     }
 

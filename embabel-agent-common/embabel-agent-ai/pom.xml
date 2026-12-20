@@ -61,6 +61,14 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- MapPropertySchemaTests validates payloads against generated schemas. -->
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <version>3.0.1</version>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>io.projectreactor</groupId>
             <artifactId>reactor-test</artifactId>

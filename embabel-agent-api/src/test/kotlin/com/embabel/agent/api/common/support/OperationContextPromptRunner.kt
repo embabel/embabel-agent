@@ -389,6 +389,8 @@ internal data class OperationContextPromptRunner(
 
     override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptRunner = this
 
+    override fun withMaxToolIterations(maxToolIterations: Int): PromptRunner = this
+
     override fun <T : Any> withToolChainingFrom(
         type: Class<T>,
         predicate: DomainToolPredicate<T>,

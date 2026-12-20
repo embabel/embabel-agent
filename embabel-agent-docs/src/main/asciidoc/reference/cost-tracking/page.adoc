@@ -20,6 +20,8 @@ Each event exposes:
 - `invocation.costKnown` — false when the model has no pricing model, so `cost()` counts the call as $0
 - `invocation.costEstimated` (LLM calls only) — true when `cost()` is an upper bound rather than exact, such as Anthropic stream cache writes whose lifetime was not reported. It is false for an unpriced call, whose $0 is not a bound.
 - `interactionId` — identifier of the originating interaction
+- `reply` (LLM calls only) — the message the model returned for that call, tool calls included, before any `ToolLoopTransformer` changes it. It can be null, and it is not part of the event's `toString()`, so logging the event does not log the reply.
+- `iteration` (LLM calls only) — the 1-based round of the tool loop that made the call, or null when it is not known
 - `agentProcess` — the agent process that triggered the call (use `agentProcess.id` to group, `agentProcess.agent.name` to label)
 
 ==== Thinking and cache tokens
