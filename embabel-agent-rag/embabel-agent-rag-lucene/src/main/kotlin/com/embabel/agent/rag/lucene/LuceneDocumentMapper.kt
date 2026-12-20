@@ -91,6 +91,8 @@ internal object LuceneDocumentMapper {
             }
 
             chunk.metadata.forEach { (key, value) ->
+                // keywords and parentId are already stored above as their own fields;
+                // adding them here would index a second copy as a plain string field.
                 if (key != LuceneFields.KEYWORDS_FIELD && key != LuceneFields.PARENT_ID_FIELD) {
                     add(StringField(key, value.toString(), Field.Store.YES))
                 }
