@@ -70,7 +70,7 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
         fun forceStatus(status: AgentProcessStatusCode) = setStatus(status)
         fun runIdentifyEarlyTermination(): EarlyTermination? = identifyEarlyTermination()
 
-        /** Invoked inside the status transition, to race another transition against it. */
+        /** Invoked inside the status transition, to interleave another transition deterministically. */
         var onStatusTransition: (() -> Unit)? = null
 
         override fun compareAndSetStatus(
@@ -138,7 +138,7 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
     }
 
     @Test
-    fun `immediate termination of paused process transitions publishes and persists`() {
+    fun `termination from paused (no next tick) transitions publishes and persists`() {
         val repository = mock(AgentProcessRepository::class.java)
         val listener = EventSavingAgenticEventListener()
         val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
@@ -155,7 +155,7 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
     }
 
     @Test
-    fun `kill racing immediate termination wins and no terminated event is published`() {
+    fun `status changed during termination is not overwritten and no terminated event is published`() {
         val repository = mock(AgentProcessRepository::class.java)
         val listener = EventSavingAgenticEventListener()
         val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
@@ -163,8 +163,9 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
         }
         val process = TestProcess(ProcessOptions(), services)
         process.forceStatus(AgentProcessStatusCode.PAUSED)
-        // kill() lands after terminateAgent has read PAUSED but before it
-        // transitions the status: TERMINATED must not overwrite KILLED.
+        // Deterministic interleaving, not threads: the hook runs kill() after
+        // terminateAgent has read PAUSED but before its compare-and-set, so
+        // the CAS must fail and leave KILLED (and no event/update) in place.
         process.onStatusTransition = { process.kill() }
 
         process.terminateAgent("stop now")
