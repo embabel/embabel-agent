@@ -58,19 +58,28 @@ interface LlmInvocationHistory {
     fun usage(): Usage =
         llmInvocations.fold(Usage(0, 0, null)) { total, invocation -> total + invocation.usage }
 
+    /** True when any call's cost is an upper-bound estimate ([LlmInvocation.costEstimated]). */
+    fun anyCostEstimated(): Boolean = llmInvocations.any { it.costEstimated }
+
+    /** Names of LLMs called without a price, whose calls [cost] counts as $0. */
+    fun unpricedLlmModels(): Set<String> =
+        llmInvocations.filter { !it.costKnown }.map { it.llmMetadata.name }.toSet()
+
     /** Total LLM call count. Default = own; overridable for subtree aggregation. */
     fun llmInvocationCount(): Int = llmInvocations.size
 
-    fun costInfoString(verbose: Boolean): String =
-        formatInvocationSummary(
+    fun costInfoString(verbose: Boolean): String {
+        val usage = usage()
+        return formatInvocationSummary(
             label = "LLMs",
             modelNames = modelsUsed().map { it.name },
             callCount = llmInvocationCount(),
-            promptTokens = usage().promptTokens ?: 0,
-            completionTokens = usage().completionTokens,
-            cost = cost(),
+            promptTokens = usage.promptTokens ?: 0,
+            completionTokens = usage.completionTokens,
+            cost = InvocationCost(cost(), anyCostEstimated(), unpricedLlmModels().sorted()),
             verbose = verbose,
         )
+    }
 }
 
 /**
@@ -86,14 +95,26 @@ data class LlmInvocation(
 ) : Timestamped, Timed {
 
     /**
-     * Dollar cost of this interaction.
+     * True when [cost] is an upper bound rather than exact, such as Anthropic stream cache writes of unknown TTL.
+     * False for an unpriced call: its $0 is not a bound.
+     */
+    val costEstimated: Boolean
+        get() = costKnown && (usage.billableUsage?.cacheWriteUnknownTtlInputTokens ?: 0) > 0
+
+    /** False when the model has no price, so [cost] counts this call as $0. */
+    val costKnown: Boolean
+        get() = llmMetadata.pricingModel != null
+
+    /**
+     * Dollar cost of this interaction. [Usage.billableUsage] travels as the Spring AI native usage,
+     * so a [com.embabel.common.ai.model.PricingModel] that overrides `costOf(Usage)` still prices every call.
      */
     fun cost(): Double = llmMetadata.pricingModel?.costOf(
         DefaultUsage(
             usage.promptTokens ?: 0,
             usage.completionTokens ?: 0,
             (usage.promptTokens ?: 0) + (usage.completionTokens ?: 0),
-            null,
+            usage.billableUsage,
             usage.cacheReadInputTokens?.toLong(),
             usage.cacheWriteInputTokens?.toLong(),
         )

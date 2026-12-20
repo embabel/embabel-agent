@@ -27,6 +27,7 @@ import com.embabel.agent.core.AgentPlatform
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.ProcessContext
 import com.embabel.agent.core.ToolGroupRequirement
+import com.embabel.agent.core.internal.streaming.StreamingLlmOperations
 import com.embabel.agent.core.support.LlmInteraction
 import com.embabel.agent.spi.support.springai.ChatClientLlmOperations
 import com.embabel.chat.UserMessage
@@ -41,6 +42,7 @@ import io.mockk.verify
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import reactor.core.publisher.Flux
 
 class OperationContextDelegateTest {
 
@@ -356,6 +358,121 @@ class OperationContextDelegateTest {
         }
     }
 
+    /**
+     * A per-call cap must reach the tool loop, so an agentic tool's `withMaxIterations` and
+     * `PromptRunner.withMaxToolIterations` change where the loop stops.
+     */
+    @Nested
+    inner class MaxToolIterationsTest {
+
+        private fun createMockedContext(): Pair<ActionContext, ProcessContext> {
+            val mockProcessContext = mockk<ProcessContext>(relaxed = true)
+            val mockAgentProcess = mockk<AgentProcess>(relaxed = true)
+            val mockAgentPlatform = mockk<AgentPlatform>(relaxed = true)
+            every { mockProcessContext.agentProcess } returns mockAgentProcess
+
+            val mockContext = mockk<ActionContext>(relaxed = true)
+            every { mockContext.processContext } returns mockProcessContext
+            every { mockContext.agentProcess } returns mockAgentProcess
+            every { mockContext.agentPlatform() } returns mockAgentPlatform
+            every { mockContext.action } returns mockk(relaxed = true)
+            return mockContext to mockProcessContext
+        }
+
+        private fun delegate(context: OperationContext) = OperationContextDelegate(
+            context = context,
+            llm = LlmOptions(),
+            toolGroups = emptySet(),
+            toolObjects = emptyList(),
+            promptContributors = emptyList(),
+        )
+
+        @Test
+        fun `createObject carries the cap to the LlmInteraction`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObject<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns TestResult("result")
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .createObject(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `createObjectIfPossible carries the cap to the LlmInteraction`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObjectIfPossible<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns Result.success(TestResult("result"))
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .createObjectIfPossible(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `createObjectWithThinking carries the cap to the LlmInteraction`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObjectWithThinking<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns ThinkingResponse(result = TestResult("result"), thinkingBlocks = emptyList())
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .createObjectWithThinking(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `without a cap the LlmInteraction leaves it to the max-iterations setting`() {
+            val (mockContext, mockProcessContext) = createMockedContext()
+            val captured = slot<LlmInteraction>()
+            every {
+                mockProcessContext.createObject<TestResult>(any(), capture(captured), any(), any(), any())
+            } returns TestResult("result")
+
+            delegate(mockContext).createObject(listOf(UserMessage("test")), TestResult::class.java)
+
+            assertNull(captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `generateStream carries the cap to the LlmInteraction`() {
+            val (mockContext, _) = createMockedContext()
+            val llmOperations = mockk<ChatClientLlmOperations>()
+            val streamingOperations = mockk<StreamingLlmOperations>()
+            every { mockContext.agentPlatform().platformServices.llmOperations } returns llmOperations
+            every { llmOperations.createStreamingOperations(any()) } returns streamingOperations
+            val captured = slot<LlmInteraction>()
+            every { streamingOperations.generateStream(any(), capture(captured), any(), any()) } returns Flux.empty()
+
+            delegate(mockContext)
+                .withMaxToolIterations(7)
+                .withMessages(listOf(UserMessage("test")))
+                .generateStream()
+
+            assertEquals(7, captured.captured.maxToolIterations)
+        }
+
+        @Test
+        fun `a cap that is not positive is rejected when set`() {
+            val (mockContext, _) = createMockedContext()
+
+            assertThrows(IllegalArgumentException::class.java) {
+                delegate(mockContext).withMaxToolIterations(0)
+            }
+        }
+    }
+
     @Nested
     inner class ThinkingMethodsTest {
 
@@ -467,13 +584,16 @@ class OperationContextDelegateTest {
             @Nested
             inner class TagHintInjectionTest {
 
-                private fun captureInteractionWith(thinking: com.embabel.common.ai.model.Thinking): LlmInteraction {
+                private fun captureInteractionWith(
+                    thinking: com.embabel.common.ai.model.Thinking,
+                    outputClass: Class<*> = TestResult::class.java,
+                ): LlmInteraction {
                     val (mockContext, _, _) = createMockedContext()
                     val mockProcessContext = mockk<ProcessContext>(relaxed = true)
                     every { mockContext.processContext } returns mockProcessContext
                     val capturedInteraction = slot<LlmInteraction>()
                     every {
-                        mockProcessContext.createObjectWithThinking<TestResult>(
+                        mockProcessContext.createObjectWithThinking<Any>(
                             any(), capture(capturedInteraction), any(), any(), any()
                         )
                     } returns ThinkingResponse(result = TestResult("test"), thinkingBlocks = emptyList())
@@ -483,7 +603,7 @@ class OperationContextDelegateTest {
                         toolGroups = emptySet(),
                         toolObjects = emptyList(),
                         promptContributors = emptyList(),
-                    ).createObjectWithThinking(listOf(UserMessage("test")), TestResult::class.java)
+                    ).createObjectWithThinking(listOf(UserMessage("test")), outputClass)
                     return capturedInteraction.captured
                 }
 
@@ -492,11 +612,22 @@ class OperationContextDelegateTest {
                     val interaction = captureInteractionWith(
                         Thinking.withIncludedTags("analysis", "plan")
                     )
-                    val contributions = interaction.promptContributors.map { it.contribution() }
-                    assertTrue(
-                        contributions.any { it.contains("<analysis>") },
-                        "Expected tag hint with first includedTag in prompt contributors"
+                    val hint = interaction.promptContributors.map { it.contribution() }
+                        .single { it.contains("<analysis>") }
+                    assertTrue(hint.contains("outside any JSON object"), "Reasoning must be placed outside the JSON object")
+                    assertTrue(hint.contains("MUST NOT put the reasoning inside a JSON object"), "Reasoning must not go into JSON fields")
+                    assertTrue(hint.contains("JSON-only instructions below to the JSON object only"), "JSON-only rules must apply to the object only")
+                }
+
+                @Test
+                fun `plain text output gets tag hint without JSON placement rules`() {
+                    val interaction = captureInteractionWith(
+                        Thinking.withIncludedTags("analysis"),
+                        outputClass = String::class.java,
                     )
+                    val hint = interaction.promptContributors.map { it.contribution() }
+                        .single { it.contains("<analysis>") }
+                    assertEquals("You must provide your reasoning wrapped in <analysis></analysis> tags.", hint)
                 }
 
                 @Test

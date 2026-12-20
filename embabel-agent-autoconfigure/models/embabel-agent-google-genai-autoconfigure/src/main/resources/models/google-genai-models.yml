@@ -4,6 +4,15 @@
 # Google GenAI (Gemini) models configuration
 # Updated with latest Gemini models as of November 2026
 # Using native Spring AI Google GenAI support
+#
+# thinking.can_be_disabled: true only where thinkingBudget 0 really turns thinking off
+# (Thinking.NONE needs it); false where it is rejected or the model keeps thinking.
+# Omitted for models that do not think by default. Measured per model in embabel-agent#2259.
+#
+# usd_per1m_cache_read_input_tokens: Google's cache price (Standard tier, prompts up to 200k), which
+# Google charges for implicit cache hits. Not set for the four deprecated models Google's pricing page
+# gives no cache price for: gemini-2.5-pro, gemini-2.5-flash, gemini-3.5-flash and gemini-3.1-flash-lite-preview.
+# Without it, cache reads are billed at the input price.
 
 models:
   # ========================================
@@ -16,9 +25,25 @@ models:
     display_name: "Gemini 4 Hydrogen"
     max_output_tokens: 65536
     temperature: 0.7
+    thinking:
+      can_be_disabled: false
     pricing_model:
       usd_per1m_input_tokens: 1.50
       usd_per1m_output_tokens: 7.50
+      usd_per1m_cache_read_input_tokens: 0.075
+
+  # Gemini 4 Neon - Between Gemini 4 Carbon and Gemini 4 Hydrogen
+  - name: "gemini_4_neon"
+    model_id: "gemini-4-neon"
+    display_name: "Gemini 4 Neon"
+    max_output_tokens: 65536
+    temperature: 0.7
+    thinking:
+      can_be_disabled: false
+    pricing_model:
+      usd_per1m_input_tokens: 3.00
+      usd_per1m_output_tokens: 15.00
+      usd_per1m_cache_read_input_tokens: 0.15
 
   # Gemini 4 Carbon - Introductory price
   # Price rises to $4.00 / $20.00 on 2026-12-01
@@ -27,9 +52,12 @@ models:
     display_name: "Gemini 4 Carbon"
     max_output_tokens: 32768
     temperature: 0.7
+    thinking:
+      can_be_disabled: false
     pricing_model:
       usd_per1m_input_tokens: 2.00
       usd_per1m_output_tokens: 10.00
+      usd_per1m_cache_read_input_tokens: 0.10
 
   # Gemini 4 Argon - Introductory price
   # Price rises to $4.00 / $20.00 on 2026-12-01
@@ -38,9 +66,12 @@ models:
     display_name: "Gemini 4 Argon"
     max_output_tokens: 32768
     temperature: 0.7
+    thinking:
+      can_be_disabled: false
     pricing_model:
       usd_per1m_input_tokens: 2.00
       usd_per1m_output_tokens: 10.00
+      usd_per1m_cache_read_input_tokens: 0.10
 
   # ========================================
   # GEMINI 3.8 / 3.6 FAMILY (Stable)
@@ -53,9 +84,12 @@ models:
     display_name: "Gemini 3.8 Flash"
     max_output_tokens: 65536
     temperature: 0.7
+    thinking:
+      can_be_disabled: false
     pricing_model:
       usd_per1m_input_tokens: 0.75
       usd_per1m_output_tokens: 3.75
+      usd_per1m_cache_read_input_tokens: 0.075
 
   # Gemini 3.6 Flash - Replacement for Gemini 3.5 Flash
   # Price rises to $1.50 / $7.50 on 2027-01-01
@@ -64,9 +98,12 @@ models:
     display_name: "Gemini 3.6 Flash"
     max_output_tokens: 65536
     temperature: 0.7
+    thinking:
+      can_be_disabled: true
     pricing_model:
       usd_per1m_input_tokens: 0.75
       usd_per1m_output_tokens: 3.75
+      usd_per1m_cache_read_input_tokens: 0.075
 
   # ========================================
   # GEMINI 3.5 FAMILY (Stable)
@@ -78,9 +115,12 @@ models:
     display_name: "Gemini 3.5 Flash Lite"
     max_output_tokens: 65536
     temperature: 0.7
+    thinking:
+      can_be_disabled: false
     pricing_model:
       usd_per1m_input_tokens: 0.30
       usd_per1m_output_tokens: 2.50
+      usd_per1m_cache_read_input_tokens: 0.03
 
   # Gemini 3.5 Flash - Frontier-level reasoning at Flash tier speed & cost
   # DEPRECATED by Google: replaced by gemini-3.6-flash
@@ -90,6 +130,8 @@ models:
     knowledge_cutoff_date: "2025-01-01"
     max_output_tokens: 65536
     temperature: 0.7
+    thinking:
+      can_be_disabled: true
     pricing_model:
       usd_per1m_input_tokens: 1.50
       usd_per1m_output_tokens: 9.00
@@ -108,6 +150,7 @@ models:
     pricing_model:
       usd_per1m_input_tokens: 0.25
       usd_per1m_output_tokens: 1.50
+      usd_per1m_cache_read_input_tokens: 0.025
 
   # ========================================
   # GEMINI 3 FAMILY (Preview - Latest Generation)
@@ -120,9 +163,12 @@ models:
     knowledge_cutoff_date: "2025-01-01"
     max_output_tokens: 65536
     temperature: 0.7
+    thinking:
+      can_be_disabled: false
     pricing_model:
       usd_per1m_input_tokens: 2.00
       usd_per1m_output_tokens: 12.00
+      usd_per1m_cache_read_input_tokens: 0.20
 
   # Gemini 3.1 Pro Preview Customtools - Optimized for custom tool usage
   - name: "gemini_3_1_pro_preview_customtools"
@@ -131,9 +177,12 @@ models:
     knowledge_cutoff_date: "2025-01-01"
     max_output_tokens: 65536
     temperature: 0.7
+    thinking:
+      can_be_disabled: false
     pricing_model:
       usd_per1m_input_tokens: 2.00
       usd_per1m_output_tokens: 12.00
+      usd_per1m_cache_read_input_tokens: 0.20
 
   # Gemini 3 Flash Preview - Fast model with thinking capabilities
   # DEPRECATED by Google: replaced by gemini-3.6-flash
@@ -143,9 +192,12 @@ models:
     knowledge_cutoff_date: "2025-01-01"
     max_output_tokens: 65536
     temperature: 0.7
+    thinking:
+      can_be_disabled: true
     pricing_model:
       usd_per1m_input_tokens: 0.50
       usd_per1m_output_tokens: 3.00
+      usd_per1m_cache_read_input_tokens: 0.05
 
   # Gemini 3.1 Flash Lite Preview - Lightweight and cost-effective latest generation model
   # DEPRECATED by Google: shut down on 2026-05-25, use gemini-3.1-flash-lite
@@ -171,6 +223,8 @@ models:
     knowledge_cutoff_date: "2025-01-01"
     max_output_tokens: 65536
     temperature: 0.7
+    thinking:
+      can_be_disabled: false
     pricing_model:
       usd_per1m_input_tokens: 1.25
       usd_per1m_output_tokens: 10.00
@@ -183,6 +237,8 @@ models:
     knowledge_cutoff_date: "2025-01-01"
     max_output_tokens: 65536
     temperature: 0.7
+    thinking:
+      can_be_disabled: true
     pricing_model:
       usd_per1m_input_tokens: 0.30
       usd_per1m_output_tokens: 2.50
@@ -197,6 +253,7 @@ models:
     pricing_model:
       usd_per1m_input_tokens: 0.10
       usd_per1m_output_tokens: 0.40
+      usd_per1m_cache_read_input_tokens: 0.01
 
 # ========================================
 # EMBEDDING MODELS

@@ -66,8 +66,12 @@ class OpenAiModelLoaderTest {
             val modelNames = shippedCatalogue.models.map { it.name }
             assertFalse(modelNames.contains("gpt53chat"), "GPT-5.3 Chat is retired and must not be listed")
             assertFalse(modelNames.contains("gpt41nano"), "GPT-4.1 Nano is retired and must not be listed")
+            assertFalse(modelNames.contains("gpt5"), "GPT-5 is retired and must not be listed")
+            assertFalse(modelNames.contains("gpt5mini"), "GPT-5 Mini is retired and must not be listed")
+            assertFalse(modelNames.contains("gpt5nano"), "GPT-5 Nano is retired and must not be listed")
+            assertFalse(modelNames.contains("gpt5pro"), "GPT-5 Pro is retired and must not be listed")
             assertTrue(
-                modelNames.containsAll(listOf("gpt6astra", "gpt61sol", "gpt61terra", "gpt6sol", "gpt6luna")),
+                modelNames.containsAll(listOf("gpt62astra", "gpt62sol", "gpt6astra", "gpt61sol", "gpt61terra", "gpt6sol", "gpt6luna")),
                 "Should include the GPT-6 family",
             )
 
@@ -75,6 +79,10 @@ class OpenAiModelLoaderTest {
                 shippedCatalogue.models.any { it.pricingModel != null },
                 "At least one model should have pricing information",
             )
+
+            val astra = shippedCatalogue.models.single { it.name == "gpt62astra" }.pricingModel!!
+            assertEquals(0.40, astra.usdPer1mCacheReadInputTokens, "GPT-6.2 Astra bills cached input at its cache rate")
+            assertEquals(10.0, astra.usdPer1mCacheWriteInputTokens)
         }
 
         /**
@@ -444,6 +452,43 @@ class OpenAiModelLoaderTest {
             )
         }
 
+        /** Registration now bills with these rates, so a negative one would corrupt spend. */
+        @Test
+        fun `rejects negative cache read pricing`() = assertCacheRateRejected("usd_per1m_cache_read_input_tokens: -0.1")
+
+        @Test
+        fun `rejects negative cache write pricing`() = assertCacheRateRejected("usd_per1m_cache_write_input_tokens: -1.0")
+
+        @Test
+        fun `rejects negative long cache write pricing`() =
+            assertCacheRateRejected("usd_per1m_cache_write_long_input_tokens: -1.0")
+
+        /** `1e999` overflows to +Infinity, which a `>= 0` check alone would let through. */
+        @Test
+        fun `rejects infinite cache pricing`() = assertCacheRateRejected("usd_per1m_cache_read_input_tokens: 1e999")
+
+        @Test
+        fun `rejects infinite base pricing`() = assertModelRejected(
+            """
+            - name: test-model
+              model_id: gpt-test
+              pricing_model:
+                usd_per1m_input_tokens: 1e999
+                usd_per1m_output_tokens: 20.0
+            """.trimIndent()
+        )
+
+        private fun assertCacheRateRejected(rate: String) = assertModelRejected(
+            """
+            - name: test-model
+              model_id: gpt-test
+              pricing_model:
+                usd_per1m_input_tokens: 5.0
+                usd_per1m_output_tokens: 20.0
+                $rate
+            """.trimIndent()
+        )
+
         @Test
         fun `rejects negative embedding dimensions`() {
             assertEmbeddingRejected(
@@ -685,26 +730,28 @@ class OpenAiModelLoaderTest {
     inner class ApiFormatTests {
 
         /**
-         * Pins the catalog contract the routing depends on: the `*-pro` models and the GPT-5.6
-         * tiers ask for the Responses API, and every other model keeps the Chat Completions path it
-         * has today. A model added to the wrong bucket is a production outage — either a 404 on
-         * every call, or a working model silently rerouted onto an adapter it was never exercised
-         * against.
+         * Pins the catalog contract the routing depends on: the `*-pro` models, GPT-5.4 and
+         * GPT-5.4 Mini, and the GPT-5.6 tiers ask for the Responses API, and every other model keeps
+         * the Chat Completions path it has today. A model added to the wrong bucket either returns a
+         * 404 because its endpoint is unsupported or loses transport-specific capabilities such as
+         * streaming when it is routed through the Responses adapter.
          */
         @Test
-        fun `shipped catalog routes the pro models and the GPT-5_6 tiers to Responses`() {
+        fun `shipped catalog routes required models to Responses`() {
             val models = shippedCatalogue.effectiveModels()
 
             val byFormat = models.groupBy({ it.apiFormat }, { it.modelId })
 
             assertEquals(
                 setOf(
-                    "gpt-5-pro", "gpt-5.2-pro", "gpt-5.4-pro", "gpt-5.5-pro",
-                    "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
+                    OpenAiModels.GPT_52_PRO, OpenAiModels.GPT_54_PRO, OpenAiModels.GPT_55_PRO,
+                    OpenAiModels.GPT_54, OpenAiModels.GPT_54_MINI,
+                    OpenAiModels.GPT_56_SOL, OpenAiModels.GPT_56_TERRA, OpenAiModels.GPT_56_LUNA,
+                    OpenAiModels.GPT_62_ASTRA, OpenAiModels.GPT_62_SOL,
                     OpenAiModels.GPT_6_ASTRA, OpenAiModels.GPT_61_SOL, OpenAiModels.GPT_61_TERRA, OpenAiModels.GPT_6_SOL, OpenAiModels.GPT_6_LUNA,
                 ),
                 byFormat[OpenAiApiFormat.RESPONSES].orEmpty().toSet(),
-                "Only the *-pro models and the GPT-5.6 and GPT-6 tiers are served over /v1/responses",
+                "Only models that require the Responses API are served over /v1/responses",
             )
             assertTrue(
                 byFormat[OpenAiApiFormat.CHAT_COMPLETIONS].orEmpty().none { it.endsWith("-pro") },
@@ -762,6 +809,8 @@ class OpenAiModelLoaderTest {
 
             assertEquals(
                 mapOf(
+                    OpenAiModels.GPT_62_ASTRA to OpenAiApiFormat.RESPONSES,
+                    OpenAiModels.GPT_62_SOL to OpenAiApiFormat.RESPONSES,
                     "gpt-6-astra" to OpenAiApiFormat.RESPONSES,
                     "gpt-6.1-sol" to OpenAiApiFormat.RESPONSES,
                     OpenAiModels.GPT_61_TERRA to OpenAiApiFormat.RESPONSES,

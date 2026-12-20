@@ -18,6 +18,7 @@ package com.embabel.agent.onnx.embeddings
 import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import com.embabel.common.ai.model.PricingModel
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.*
@@ -29,7 +30,7 @@ import org.junit.jupiter.api.condition.OS
 class OnnxEmbeddingServicePropertiesTest {
 
     @Test
-    fun `pricingModel returns null for local inference`() {
+    fun `local inference has an explicit zero price`() {
         // Arrange
         val environment = OrtEnvironment.getEnvironment()
         val session = mockk<OrtSession>()
@@ -46,7 +47,7 @@ class OnnxEmbeddingServicePropertiesTest {
         val pricingModel = service.pricingModel
 
         // Assert
-        assertNull(pricingModel)
+        assertSame(PricingModel.ALL_YOU_CAN_EAT, pricingModel)
     }
 
     @Test

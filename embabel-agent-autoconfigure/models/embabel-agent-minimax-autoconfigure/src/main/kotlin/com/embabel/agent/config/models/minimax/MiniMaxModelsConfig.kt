@@ -26,6 +26,7 @@ import com.embabel.common.ai.model.OptionsConverter
 import com.embabel.common.ai.model.PerTokenPricingModel
 import com.embabel.common.util.ExcludeFromJacocoGeneratedReport
 import com.embabel.common.util.loggerFor
+import com.embabel.common.util.resolveApiKey
 import io.micrometer.observation.ObservationRegistry
 import org.springframework.ai.chat.prompt.ChatOptions
 import org.springframework.ai.openai.OpenAiChatOptions
@@ -115,9 +116,11 @@ class MiniMaxModelsConfig(
     webClientBuilder: ObjectProvider<WebClient.Builder>,
 ) : OpenAiCompatibleModelFactory(
     baseUrl = envBaseUrl ?: properties.baseUrl,
-    apiKey = envApiKey?.trim()?.takeIf { it.isNotEmpty() }
-        ?: properties.apiKey?.trim()?.takeIf { it.isNotEmpty() }
-        ?: error("MiniMax API key required: set MINIMAX_API_KEY env var or embabel.agent.platform.models.minimax.api-key"),
+    apiKey = resolveApiKey(
+        envApiKey = envApiKey,
+        propertyApiKey = properties.apiKey,
+        missingKeyMessage = "MiniMax API key required: set MINIMAX_API_KEY env var or embabel.agent.platform.models.minimax.api-key",
+    ),
     completionsPath = null,
     embeddingsPath = null,
     observationRegistry = observationRegistry.getIfUnique { ObservationRegistry.NOOP },

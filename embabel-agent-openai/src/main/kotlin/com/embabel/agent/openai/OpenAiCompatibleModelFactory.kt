@@ -17,6 +17,7 @@ package com.embabel.agent.openai
 
 import com.embabel.agent.api.models.AtlasCloudModels
 import com.embabel.agent.api.models.DeepSeekModels
+import com.embabel.agent.api.models.GeminiModels
 import com.embabel.agent.api.models.GoogleGenAiModels
 import com.embabel.agent.api.models.MistralAiModels
 import com.embabel.agent.api.models.OpenAiModels
@@ -26,9 +27,11 @@ import com.embabel.agent.config.models.openai.OpenAiModelLoader
 import com.embabel.agent.config.models.openai.OpenAiNativeStructuredOutputConfigurer
 import com.embabel.agent.config.models.openai.SupportFeaturesConfiguration
 import com.embabel.agent.config.models.openai.OpenAiResponsesChatModel
+import com.embabel.agent.config.models.openai.OpenAiResponsesOptions
 import com.embabel.agent.spi.LlmService
 import com.embabel.agent.spi.support.springai.SpringAiLlmService
 import com.embabel.agent.spi.support.springai.SpringAiNativeStructuredOutputConfigurer
+import com.embabel.agent.spi.support.springai.SpringAiNativeUsageReader
 import com.embabel.chat.UserMessage
 import com.embabel.common.ai.autoconfig.NativeSupport
 import com.embabel.common.ai.model.*
@@ -48,6 +51,7 @@ import com.openai.client.okhttp.OpenAIOkHttpClientAsync
 import com.openai.core.ClientOptions
 import com.openai.errors.OpenAIServiceException
 import io.micrometer.observation.ObservationRegistry
+import org.jetbrains.annotations.ApiStatus
 import org.springframework.ai.openai.http.okhttp.OpenAiHttpClientBuilderCustomizer
 import org.springframework.ai.openai.http.okhttp.SpringAiOpenAiHttpClient
 import org.slf4j.Logger
@@ -106,7 +110,7 @@ open class OpenAiCompatibleModelFactory(
     webClientBuilder: ObjectProvider<WebClient.Builder> = ObjectProviders.empty(),
     private val httpClientCustomizers: ObjectProvider<OpenAiHttpClientBuilderCustomizer> = ObjectProviders.empty(),
     protected val timeouts: OpenAiClientTimeouts,
-) {
+) : AutoCloseable {
 
     /**
      * The constructor as it was before timeouts were configurable, kept so that code compiled
@@ -137,6 +141,42 @@ open class OpenAiCompatibleModelFactory(
     )
 
     companion object {
+
+        /**
+         * Binary compatibility: the `openAiCompatibleLlm$default` that Kotlin callers compiled before
+         * `nativeUsageReader` link to. Bit `i` of [mask] set means argument `i` was omitted.
+         */
+        @Suppress("UNUSED_PARAMETER")
+        @JvmStatic
+        @JvmName("openAiCompatibleLlm\$default")
+        @Deprecated("Binary compatibility only", level = DeprecationLevel.HIDDEN)
+        fun openAiCompatibleLlmDefault(
+            self: OpenAiCompatibleModelFactory, model: String, pricingModel: PricingModel, provider: String,
+            knowledgeCutoffDate: LocalDate?, optionsConverter: OptionsConverter?, retryTemplate: RetryTemplate?,
+            forwardsReasoningEffort: Boolean, mask: Int, marker: Any?,
+        ): LlmService<*> = self.openAiCompatibleLlm(
+            model = model,
+            pricingModel = pricingModel,
+            provider = provider,
+            knowledgeCutoffDate = knowledgeCutoffDate,
+            optionsConverter = if (mask and (1 shl 4) != 0) OpenAiChatOptionsConverter else optionsConverter!!,
+            retryTemplate = retryTemplate,
+            forwardsReasoningEffort = if (mask and (1 shl 6) != 0) {
+                provider.equals(OpenAiModels.PROVIDER, ignoreCase = true)
+            } else {
+                forwardsReasoningEffort
+            },
+        )
+
+        /**
+         * Gemini's reader for Gemini, OpenAI's for every other provider. Gemini's own module names the
+         * provider [GeminiModels.PROVIDER]; a user's own key reaches the same endpoint as [GoogleGenAiModels.PROVIDER].
+         */
+        private fun defaultNativeUsageReader(provider: String): SpringAiNativeUsageReader =
+            if (provider.equals(GeminiModels.PROVIDER, ignoreCase = true) ||
+                provider.equals(GoogleGenAiModels.PROVIDER, ignoreCase = true)
+            ) GeminiNativeUsageReader else OpenAiNativeUsageReader
+
         private val RESPONSES_OBJECT_MAPPER = ObjectMapper()
         private const val OPENAI_API_HOST = "api.openai.com"
         private val OPEN_AI = ProviderEndpoint(OpenAiModels.PROVIDER, null)
@@ -214,12 +254,12 @@ open class OpenAiCompatibleModelFactory(
 
         /**
          * Returns a [ByokSpec] for Mistral AI (OpenAI-compatible endpoint).
-         * Validates against [MistralAiModels.MINISTRAL_8B] by default.
+         * Validates against [MistralAiModels.MINISTRAL_3_8B] by default.
          *
          * Note: uses the OpenAI wire protocol, not the native Spring AI Mistral client.
          */
         fun mistral(apiKey: String): ByokSpec =
-            ByokSpec(MISTRAL.baseUrl, apiKey, MistralAiModels.MINISTRAL_8B, MISTRAL.provider)
+            ByokSpec(MISTRAL.baseUrl, apiKey, MistralAiModels.MINISTRAL_3_8B, MISTRAL.provider)
 
         /**
          * Returns a [ByokSpec] for Google Gemini (OpenAI-compatible endpoint).
@@ -356,12 +396,14 @@ open class OpenAiCompatibleModelFactory(
                 observationRegistry = observationRegistry,
                 timeouts = timeouts,
             )
-                .buildValidated(
-                    model = validationModel,
-                    pricingModel = PricingModel.ALL_YOU_CAN_EAT,
-                    provider = validationProvider,
-                    knowledgeCutoffDate = null,
-                )
+                .buildOwnedLlm {
+                    buildValidated(
+                        model = validationModel,
+                        pricingModel = PricingModel.ALL_YOU_CAN_EAT,
+                        provider = validationProvider,
+                        knowledgeCutoffDate = null,
+                    )
+                }
     }
 
     /**
@@ -416,11 +458,13 @@ open class OpenAiCompatibleModelFactory(
                 observationRegistry = observationRegistry,
                 timeouts = timeouts,
             )
-                .buildValidatedEmbeddingService(
-                    model = model,
-                    provider = provider,
-                    pricingModel = pricingModel,
-                )
+                .buildOwnedEmbedding {
+                    buildValidatedEmbeddingService(
+                        model = model,
+                        provider = provider,
+                        pricingModel = pricingModel,
+                    )
+                }
     }
 
     protected val logger: Logger = LoggerFactory.getLogger(javaClass)
@@ -459,7 +503,45 @@ open class OpenAiCompatibleModelFactory(
      * chat model.
      */
     protected val openAiClient: OpenAIClient = buildSyncClient()
-    protected val openAiClientAsync: OpenAIClientAsync = buildAsyncClient()
+    protected val openAiClientAsync: OpenAIClientAsync = try {
+        buildAsyncClient()
+    } catch (failure: Throwable) {
+        closeClient(logger) { openAiClient.close() }
+        throw failure
+    }
+
+    private val clientOwnership = OpenAiClientOwnership(openAiClient, openAiClientAsync, logger)
+
+    /** Close the clients still owned by this factory, including on Spring context shutdown. */
+    override fun close() = clientOwnership.close()
+
+    @ApiStatus.Internal
+    fun buildOwnedLlm(
+        model: String,
+        pricingModel: PricingModel,
+        provider: String,
+        knowledgeCutoffDate: LocalDate?,
+        apiFormatOverrides: Map<String, OpenAiApiFormat>,
+    ): LlmService<*> = buildOwnedLlm {
+        llm(model, pricingModel, provider, knowledgeCutoffDate, apiFormatOverrides)
+    }
+
+    @ApiStatus.Internal
+    fun buildOwnedValidatedEmbedding(
+        model: String,
+        provider: String,
+        pricingModel: PricingModel?,
+    ): EmbeddingService = buildOwnedEmbedding {
+        buildValidatedEmbeddingService(model, provider, pricingModel)
+    }
+
+    /** Build a single chat service with this temporary factory and transfer ownership to its model. */
+    internal fun buildOwnedLlm(build: OpenAiCompatibleModelFactory.() -> LlmService<*>): LlmService<*> =
+        clientOwnership.buildChatService { build(this) }
+
+    /** Build a single embedding service with this temporary factory and transfer ownership to its model. */
+    internal fun buildOwnedEmbedding(build: OpenAiCompatibleModelFactory.() -> EmbeddingService): EmbeddingService =
+        clientOwnership.buildEmbeddingService { build(this) }
 
     private fun resolvedApiKey(): String =
         // SDK rejects null/blank API keys at build time even for no-auth local servers,
@@ -521,7 +603,7 @@ open class OpenAiCompatibleModelFactory(
         return builder.build()
     }
 
-    private fun createOpenAiClient(): OpenAIClient {
+    protected open fun createOpenAiClient(): OpenAIClient {
         val builder = OpenAIOkHttpClient.builder()
             .timeout(timeouts.toSdkTimeout())
             .apiKey(resolvedApiKey())
@@ -533,7 +615,7 @@ open class OpenAiCompatibleModelFactory(
         return builder.build()
     }
 
-    private fun createOpenAiClientAsync(): OpenAIClientAsync {
+    protected open fun createOpenAiClientAsync(): OpenAIClientAsync {
         val builder = OpenAIOkHttpClientAsync.builder()
             .timeout(timeouts.toSdkTimeout())
             .apiKey(resolvedApiKey())
@@ -552,6 +634,10 @@ open class OpenAiCompatibleModelFactory(
      * request's `reasoning_effort`. It defaults to OpenAI's own endpoint only, because not every
      * OpenAI-compatible server accepts the field; a provider whose server does - LM Studio, Docker
      * Model Runner - passes true, so a caller can turn a local thinking model's reasoning down.
+     *
+     * [nativeUsageReader] reads each call's provider usage. It defaults to Gemini's for Gemini, which
+     * puts thinking only in `total_tokens`, and to OpenAI's for every other provider; a provider whose
+     * endpoint counts tokens differently passes its own.
      */
     @JvmOverloads
     fun openAiCompatibleLlm(
@@ -563,6 +649,7 @@ open class OpenAiCompatibleModelFactory(
         @Suppress("UNUSED_PARAMETER")
         retryTemplate: RetryTemplate? = null,
         forwardsReasoningEffort: Boolean = provider.equals(OpenAiModels.PROVIDER, ignoreCase = true),
+        nativeUsageReader: SpringAiNativeUsageReader = defaultNativeUsageReader(provider),
     ): LlmService<*> {
         return SpringAiLlmService(
             name = model,
@@ -577,6 +664,7 @@ open class OpenAiCompatibleModelFactory(
             ),
             pricingModel = pricingModel,
             knowledgeCutoffDate = knowledgeCutoffDate,
+            nativeUsageReader = nativeUsageReader,
         )
     }
 
@@ -618,6 +706,7 @@ open class OpenAiCompatibleModelFactory(
         thinkingSupported = true,
         nativeStructuredOutputConfigurer = OpenAiNativeStructuredOutputConfigurer,
         nativeSupport = nativeSupport,
+        nativeUsageReader = OpenAiNativeUsageReader,
     )
 
     /**
@@ -642,8 +731,29 @@ open class OpenAiCompatibleModelFactory(
         pricingModel: PricingModel,
         provider: String,
         knowledgeCutoffDate: LocalDate? = null,
+    ): LlmService<*> = llm(
+        model = model,
+        pricingModel = pricingModel,
+        provider = provider,
+        knowledgeCutoffDate = knowledgeCutoffDate,
+        apiFormatOverrides = emptyMap(),
+    )
+
+    /**
+     * As above, with [apiFormatOverrides] replacing the catalog transport for application
+     * compatibility. Kept separate so the published Kotlin default-argument method remains binary
+     * compatible.
+     */
+    fun llm(
+        model: String,
+        pricingModel: PricingModel,
+        provider: String,
+        knowledgeCutoffDate: LocalDate?,
+        apiFormatOverrides: Map<String, OpenAiApiFormat>,
     ): LlmService<*> {
-        val definition = catalogDefinitionFor(provider, model)?.takeIf { servesOpenAiCatalog }
+        val definition = catalogDefinitionFor(provider, model)
+            ?.let { it.copy(apiFormat = apiFormatOverrides[model] ?: it.apiFormat) }
+            ?.takeIf { servesOpenAiCatalog }
             ?: return openAiCompatibleLlm(
                 model = model,
                 pricingModel = pricingModel,
@@ -698,6 +808,7 @@ open class OpenAiCompatibleModelFactory(
             thinkingSupported = true,
             nativeStructuredOutputConfigurer = nativeStructuredOutputConfigurer,
             nativeSupport = definition.nativeSupport,
+            nativeUsageReader = OpenAiNativeUsageReader,
         )
     }
 
@@ -832,11 +943,16 @@ open class OpenAiCompatibleModelFactory(
     protected fun responsesChatModelOf(model: String, provider: String = OpenAiModels.PROVIDER): ChatModel =
         OpenAiResponsesChatModel(
             client = openAiClient,
-            defaultOptions = timeouts.chatOptions(model).build(),
+            defaultOptions = timeouts.chatOptions(model).apply {
+                responsesStore?.let { extraBody(mapOf(OpenAiResponsesOptions.STORE to it)) }
+            }.build(),
             observationRegistry = observationRegistry,
             objectMapper = RESPONSES_OBJECT_MAPPER,
             provider = provider,
         )
+
+    protected open val responsesStore: Boolean?
+        get() = null
 
     /**
      * Build the underlying [ChatModel] for [model].

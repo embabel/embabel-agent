@@ -21,10 +21,12 @@ import com.embabel.agent.spi.loop.StructuredOutputRequest
 import com.embabel.chat.UserMessage
 import com.embabel.common.ai.autoconfig.NativeStructuredOutputCapability
 import com.embabel.common.ai.autoconfig.NativeSupport
+import com.embabel.common.ai.converters.JacksonOutputConverter
 import com.embabel.common.ai.model.NativeStructuredOutputMode
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 class NativeStructuredOutputSupportTest {
 
@@ -204,6 +206,13 @@ class NativeStructuredOutputSupportTest {
             )
 
             assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(request)).isFalse()
+        }
+
+        @Test
+        fun `DEFAULT mode uses native output for a Kotlin data class with a nullable property`() {
+            val schema = JacksonOutputConverter(Person::class.java, jacksonObjectMapper()).getJsonSchema()
+
+            assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(schema))).isTrue()
         }
 
         @Test
@@ -528,11 +537,27 @@ class NativeStructuredOutputSupportTest {
     inner class MapAndUntypedCompatibilityTests {
 
         @Test
-        fun `rejects Map schema — type object with no properties`() {
-            // Map<K,V> via Victools produces {"type":"object","additionalProperties":false}
+        fun `rejects closed object schema — type object with no properties`() {
+            // A closed object without named properties, such as a Map from a customized generator
             // OpenAI strict mode requires a non-empty properties field; fall back to prompt-based
             assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(
                 """{"type":"object","additionalProperties":false}"""
+            ))).isFalse()
+        }
+
+        @Test
+        fun `rejects open Map schema — type object without properties`() {
+            // JacksonOutputConverter emits {"type":"object"} for Map<String, Any>
+            assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(
+                """{"type":"object"}"""
+            ))).isFalse()
+        }
+
+        @Test
+        fun `rejects typed Map schema — additionalProperties holds the value schema`() {
+            // JacksonOutputConverter emits this for Map<String, Child>
+            assertThat(nativeSupport(true).shouldUseNativeStructuredOutput(nativeRequest(
+                """{"type":"object","additionalProperties":{"type":"object","properties":{"count":{"type":"integer"}},"required":["count"],"additionalProperties":false}}"""
             ))).isFalse()
         }
 
@@ -544,6 +569,8 @@ class NativeStructuredOutputSupportTest {
             ))).isFalse()
         }
     }
+
+    data class Person(val name: String, val nickname: String?)
 
     private fun nativeSupport(supported: Boolean): NativeSupport =
         NativeSupport(

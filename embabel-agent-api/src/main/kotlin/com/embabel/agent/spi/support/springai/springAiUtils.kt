@@ -36,8 +36,9 @@ internal fun safelyGetToolCallbacksFrom(toolObject: ToolObject): List<ToolCallba
     safelyGetToolsFrom(toolObject).map { it.toSpringToolCallback() }
 
 /**
- * Spring AI does not define whether promptTokens includes cache tokens:
- * OpenAI counts cached reads inside it, Anthropic reports reads and writes on top of it.
+ * Spring AI does not define whether promptTokens includes cache tokens. OpenAI counts cached reads
+ * inside it, and since Spring AI 2.0.3 so do Anthropic and Bedrock Converse, for reads and writes.
+ * Set the flag for a chat model that reports cache tokens on top of promptTokens.
  * @param promptTokensExcludeCache true when cache tokens are reported on top of promptTokens
  */
 @JvmOverloads
@@ -54,5 +55,28 @@ fun org.springframework.ai.chat.metadata.Usage.toEmbabelUsage(promptTokensExclud
         nativeUsage = nativeUsage,
         cacheReadInputTokens = cacheRead,
         cacheWriteInputTokens = cacheWrite,
+    )
+}
+
+/**
+ * [toEmbabelUsage] with the provider's own counts. A separate overload without defaults, so the
+ * released `toEmbabelUsage` and its `toEmbabelUsage$default` bridge keep their JVM descriptors.
+ * @param nativeUsageReader reads the provider's own counts; when it does, they set every count
+ */
+internal fun org.springframework.ai.chat.metadata.Usage.toEmbabelUsage(
+    promptTokensExcludeCache: Boolean,
+    nativeUsageReader: SpringAiNativeUsageReader,
+): Usage {
+    val native = nativeUsageReader.read(this) ?: return toEmbabelUsage(promptTokensExcludeCache)
+    val cacheRead = cacheReadInputTokens?.let { Math.toIntExact(it) }
+    val cacheWrite = cacheWriteInputTokens?.let { Math.toIntExact(it) }
+    return Usage(
+        promptTokens = native.promptTokens,
+        completionTokens = native.outputTokens,
+        nativeUsage = nativeUsage,
+        cacheReadInputTokens = native.cacheReadInputTokens.takeIf { it > 0 } ?: cacheRead,
+        cacheWriteInputTokens = native.totalCacheWriteInputTokens.takeIf { it > 0 }
+            ?: cacheWrite,
+        billableUsage = native,
     )
 }

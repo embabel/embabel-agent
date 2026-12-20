@@ -17,10 +17,13 @@ package com.embabel.agent.autoconfigure.models.deepseek;
 
 import com.embabel.agent.spi.support.springai.SpringAiLlmService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.data.Offset.offset;
 
 /**
  * Verifies that the DeepSeek entrypoint auto-configuration imports the provider config and exposes the expected model beans when an API key is supplied.
@@ -33,6 +36,15 @@ class AgentDeepSeekAutoConfigurationTest {
    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
            .withConfiguration(AutoConfigurations.of(AgentDeepSeekAutoConfiguration.class))
            .withPropertyValues("embabel.agent.platform.models.deepseek.api-key=test-key");
+
+   @ParameterizedTest
+   @CsvSource({"deepSeekChat,0.0028", "deepSeekReasoner,0.0028", "deepSeekV4Flash,0.006", "deepSeekV4Pro,0.044"})
+   void pricesOneMillionCacheHits(String beanName, double expectedCost) {
+      contextRunner.run(context -> {
+         var model = context.getBean(beanName, SpringAiLlmService.class);
+         assertThat(model.getPricingModel().costOf(0, 0, 1_000_000, 0)).isCloseTo(expectedCost, offset(1e-12));
+      });
+   }
 
    /**
     * Confirms that both DeepSeek LLM beans are created through the imported configuration and that each bean is backed by the Spring AI LLM service wrapper.

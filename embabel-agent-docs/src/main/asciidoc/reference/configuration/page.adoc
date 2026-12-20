@@ -369,7 +369,7 @@ From `ToolLoopConfiguration` - configuration for tool loop execution.
 |`embabel.agent.platform.toolloop.max-iterations`
 |Int
 |`20`
-|Maximum number of tool loop iterations
+|Maximum number of tool loop iterations for an LLM call that sets no cap of its own. It also caps an agentic tool's own loop. `PromptRunner.withMaxToolIterations` and an agentic tool's `withMaxIterations` take precedence. A loop that reaches the cap throws `MaxIterationsExceededException`.
 
 |`embabel.agent.platform.toolloop.parallel.per-tool-timeout`
 |Duration
@@ -530,7 +530,24 @@ From `AgentPlatformProperties.ModelsConfig` - model provider integration configu
 |_unset_
 |Per-attempt response timeout: how long one attempt may take, from request to the whole response. Unset keeps 60 seconds for chat completion and embedding calls and 10 minutes for Responses API models. The client retries a timed-out call twice, so a caller waits up to three times this value
 
+|`embabel.agent.platform.models.openai.api-format-overrides[<model-id>]`
+|Map<String, OpenAiApiFormat>
+|`{}`
+|Overrides the bundled API format for one model. Values are `CHAT_COMPLETIONS` or `RESPONSES`
+
+|`embabel.agent.platform.models.openai.responses-store`
+|Boolean
+|_unset_
+|Controls storage for auto-configured OpenAI Responses API models. When unset, OpenAI uses its default of storing responses. Set to `false` to disable storage. Responses created with storage disabled are unavailable for continuation by response ID.
+
 |===
+
+For example, keep GPT-5.4 Mini on Chat Completions when an application requires streaming:
+
+[source,properties]
+----
+embabel.agent.platform.models.openai.api-format-overrides[gpt-5.4-mini]=CHAT_COMPLETIONS
+----
 
 The same `connect-timeout` and `read-timeout` properties apply to every OpenAI-compatible provider, under its own prefix: `openai.custom`, `lmstudio`, `gemini`, `minimax`, `dashscope`, `zai` and `docker`, each under `embabel.agent.platform.models`.
 
@@ -638,6 +655,7 @@ embabel.models.default-embedding-model=cohere.embed-v4.0
 ----
 
 Override those values in application configuration if you want another OCI model.
+Bundled OCI models have no price unless their metadata sets a pricing model, so the default budget logs a warning for each one, at most once per process in a live run, and reports the cost as incomplete, while a cost limit you set stops the run after their first call. See <<reference.agent-process__unpriced-models>>.
 Use OCI model ids for Embabel model selection.
 The starter's Spring bean names are Java-friendly aliases, for example `cohere_command_a` for `cohere.command-a-03-2025`
 and `llama_33_70b` for `meta.llama-3.3-70b-instruct`.
@@ -1122,5 +1140,27 @@ From `DockerConnectionProperties` and `DockerRetryProperties` - configuration fo
 |Duration
 |_unset_
 |Per-attempt response timeout: how long one attempt may take, from request to the whole response. Unset keeps 60 seconds for chat completion and embedding calls and 10 minutes for Responses API models. The client retries a timed-out call twice, so a caller waits up to three times this value
+
+|===
+
+====== LM Studio
+
+From `LmStudioProperties`. Chat uses the same version rule as Docker Model Runner. `http://localhost:1234/v1` stays `http://localhost:1234/v1`, and `http://localhost:1234/v2` stays `http://localhost:1234/v2`. A bare `http://localhost:1234` gets `api-version` appended (`v1` by default), so the chat base is `http://localhost:1234/v1`.
+
+`/api` and `/api/v<digits>` (for example `/api/v0` and `/api/v1`) are LM Studio's own REST API, not the OpenAI chat path. They are removed before that version rule. `http://localhost:1234/api/v1` ends in `/v1`, but `/api/v1` is removed and the chat base is `http://localhost:1234/v1`. Model listing always requests the server root plus `/api/v1/models`, for example `http://localhost:1234/api/v1/models`.
+
+[cols="3,2,1,4",options="header"]
+|===
+|Property |Type |Default |Description
+
+|`embabel.agent.platform.models.lmstudio.base-url`
+|String
+|`http://localhost:1234`
+|LM Studio server. `http://localhost:1234/v1` and `http://localhost:1234/v2` are kept as the chat base. `/api` and `/api/v<digits>` (for example `/api/v0` and `/api/v1`) are LM Studio's own REST API and are removed first, so `http://localhost:1234/api/v1` becomes `http://localhost:1234/v1`.
+
+|`embabel.agent.platform.models.lmstudio.api-version`
+|String
+|`v1`
+|API version segment added when the chat path does not already end in `/v<digits>`. `/api` and `/api/v<digits>` are removed first, so `http://localhost:1234/api/v1` still gets this segment. A leading slash is ignored.
 
 |===

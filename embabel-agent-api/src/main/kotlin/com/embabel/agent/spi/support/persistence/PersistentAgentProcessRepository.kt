@@ -89,6 +89,8 @@ internal class PersistentAgentProcessRepository(
         val snapshot = snapshotFactory.snapshot(
             agentProcess = agentProcess,
             version = nextVersion,
+            // In-memory children only, so a child that was never saved still counts and nothing is restored.
+            liveChildren = runtimeRepository::findByParentId,
         )
         snapshotStore.save(
             snapshot = snapshotSerializer.serialize(snapshot),

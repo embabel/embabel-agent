@@ -412,8 +412,62 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
         }
 
         @Test
-        fun `claude-sonnet-5-5 withoutThinking omits thinking and warns once`() {
+        fun `claude-sonnet-5-5 withoutThinking selects between-tools thinking`() {
+            val opts = convert(LlmOptions().withoutThinking(), AnthropicModels.CLAUDE_SONNET_5_5)
+            assertTrue(opts.thinking?.isBetweenTools() == true, "expected between_tools, got ${opts.thinking}")
+        }
+
+        @Test
+        fun `sonnet 5-6 withoutThinking keeps the previous opt-out behavior`() {
+            val opts = convert(LlmOptions().withoutThinking().withReasoningEffort(ReasoningEffort.MAX), "claude-sonnet-5-6")
+            assertNull(opts.thinking)
+            assertEquals(OutputConfig.Effort.MAX, opts.outputConfig?.effort()?.orElse(null))
+        }
+
+        @Test
+        fun `sonnet effort cap warns only once per model`() {
             val model = AnthropicModels.CLAUDE_SONNET_5_5
+            AnthropicOptionsConverter.warnedBetweenToolsEffortCapped.remove(model)
+            val logger = LoggerFactory.getLogger(AnthropicOptionsConverter::class.java) as Logger
+            val logs = ListAppender<ILoggingEvent>().apply { start() }
+            logger.addAppender(logs)
+            try {
+                val optOut = LlmOptions().withoutThinking()
+                convert(optOut.withReasoningEffort(ReasoningEffort.LOW), model)
+                convert(optOut.withReasoningEffort(ReasoningEffort.XHIGH), model)
+                convert(optOut.withReasoningEffort(ReasoningEffort.MAX), model)
+
+                val warning = logs.list.filter { it.level == Level.WARN && it.formattedMessage.contains("between_tools") }.single()
+                assertTrue(warning.formattedMessage.contains(model))
+                assertTrue(warning.formattedMessage.contains("from 'xhigh' to 'high'"))
+            } finally {
+                logger.detachAppender(logs)
+                AnthropicOptionsConverter.warnedBetweenToolsEffortCapped.remove(model)
+            }
+        }
+
+        @Test
+        fun `sonnet opt-out clamps only incompatible inherited effort and preserves the output format`() {
+            val model = AnthropicModels.CLAUDE_SONNET_5_5
+            val schema = """{"type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false}"""
+            val defaults = AnthropicChatOptions.builder().model(model).outputSchema(schema)
+                .effort(OutputConfig.Effort.MAX).build()
+            val request = AnthropicOptionsConverter.declaring(false, defaults.outputConfig)
+                .convertOptions(LlmOptions().withoutThinking(), model) as AnthropicChatOptions
+            val merged = defaults.mutate().combineWith(request.mutate()).build()
+            val output = merged.outputConfig!!
+            assertEquals(OutputConfig.Effort.HIGH, output.effort().orElseThrow())
+            assertEquals(defaults.outputConfig!!.format(), output.format())
+
+            val lowDefault = defaults.outputConfig!!.toBuilder().effort(OutputConfig.Effort.LOW).build()
+            val withLow = AnthropicOptionsConverter.declaring(false, lowDefault)
+                .convertOptions(LlmOptions().withoutThinking(), model) as AnthropicChatOptions
+            assertNull(withLow.outputConfig, "leave already-compatible defaults untouched")
+        }
+
+        @Test
+        fun `claude-opus-5-5 withoutThinking omits thinking and warns once`() {
+            val model = AnthropicModels.CLAUDE_OPUS_5_5
             AnthropicOptionsConverter.warnedThinkingNotDisabled.remove(model)
             val logger = LoggerFactory.getLogger(AnthropicOptionsConverter::class.java) as Logger
             val logs = ListAppender<ILoggingEvent>().apply { start() }
@@ -427,11 +481,6 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
             } finally {
                 logger.detachAppender(logs)
             }
-        }
-
-        @Test
-        fun `claude-opus-5-5 withoutThinking omits thinking field`() {
-            assertNull(convert(LlmOptions().withoutThinking(), AnthropicModels.CLAUDE_OPUS_5_5).thinking)
         }
 
         @Test
@@ -624,6 +673,16 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
             val body = send(AnthropicModels.CLAUDE_SONNET_5_5, LlmOptions.withModel(AnthropicModels.CLAUDE_SONNET_5_5).withReasoningEffort(ReasoningEffort.LOW))
             assertEquals("low", body["output_config"]["effort"].asString())
             assertFalse(body.has("thinking"))
+        }
+
+        @Test
+        fun `sonnet opt-out sends between_tools and caps explicit effort at high`() {
+            for ((effort, expected) in listOf(ReasoningEffort.LOW to "low", ReasoningEffort.XHIGH to "high", ReasoningEffort.MAX to "high")) {
+                captured.clear()
+                val body = send(AnthropicModels.CLAUDE_SONNET_5_5, LlmOptions().withoutThinking().withReasoningEffort(effort))
+                assertEquals("between_tools", body["thinking"]?.get("type")?.asString())
+                assertEquals(expected, body["output_config"]["effort"].asString())
+            }
         }
 
         @Test

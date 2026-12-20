@@ -27,7 +27,7 @@ interface EmbeddingServiceMetadata : ModelMetadata {
 
     /**
      * The pricing model for the embedding service, if known.
-     * Null for local models (Ollama, ONNX) where the cost is zero.
+     * Null means unknown; use [PricingModel.ALL_YOU_CAN_EAT] for unmetered local models.
      */
     val pricingModel: PricingModel?
 

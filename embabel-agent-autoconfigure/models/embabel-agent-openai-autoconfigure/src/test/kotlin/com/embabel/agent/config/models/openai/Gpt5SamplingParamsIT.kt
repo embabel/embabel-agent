@@ -50,8 +50,8 @@ class Gpt5SamplingParamsTestConfig
  * The refusal is per model rather than per family — gpt-5.1, gpt-5.2 and the gpt-5.4 tiers do
  * accept these parameters — so both sides are called here: the strict models must stop refusing,
  * and the permissive ones must keep answering now that the parameters are dropped for the family as
- * a whole. The cheapest model on each side is used: these tests assert that a request is accepted,
- * and the answer's content is beside the point.
+ * a whole. The cheapest model on each side over Chat Completions is used: these tests assert that a
+ * request is accepted, and the answer's content is beside the point.
  */
 @SpringBootTest(
     properties = [
@@ -73,7 +73,7 @@ class Gpt5SamplingParamsIT(
 
     @Test
     fun `a GPT-5 model that refuses sampling parameters answers once they are dropped`() {
-        val response = replyWithSamplingParameters(OpenAiModels.GPT_5_NANO)
+        val response = replyWithSamplingParameters(OpenAiModels.GPT_55)
 
         assertTrue(response.contains("READY", ignoreCase = true), "Got: $response")
     }

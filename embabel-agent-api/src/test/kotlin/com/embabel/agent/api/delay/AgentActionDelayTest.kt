@@ -21,6 +21,7 @@ import com.embabel.agent.api.annotation.Agent
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.api.common.ActionContext
 import com.embabel.agent.api.channel.DevNullOutputChannel
+import com.embabel.agent.api.event.ActionExecutionStartEvent
 import com.embabel.agent.core.AgentProcessStatusCode
 import com.embabel.agent.core.Delay
 import com.embabel.agent.core.ProcessControl
@@ -29,6 +30,11 @@ import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.support.InMemoryBlackboard
 import com.embabel.agent.core.support.SimpleAgentProcess
 import com.embabel.agent.domain.io.UserInput
+import com.embabel.agent.spi.ActionExecutionSchedule
+import com.embabel.agent.spi.DelayedActionExecutionSchedule
+import com.embabel.agent.spi.OperationScheduler
+import com.embabel.agent.spi.ProntoActionExecutionSchedule
+import com.embabel.agent.spi.ScheduledActionExecutionSchedule
 import com.embabel.agent.spi.support.DefaultPlannerFactory
 import com.embabel.agent.spi.support.ExecutorAsyncer
 import com.embabel.agent.spi.support.InMemoryAgentProcessRepository
@@ -44,6 +50,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
+import java.time.Duration
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import com.embabel.agent.core.Agent as CoreAgent
@@ -53,6 +60,30 @@ private const val TOLERANCE_MS = 50L
 
 data class DelayStep1(val content: String)
 data class DelayStep2(val content: String)
+
+/**
+ * Records the delay the real scheduler hands to the agent process for each action.
+ * The process uses this duration as the requested sleep time, so asserting it shows whether a delay is applied
+ * without an elapsed-time upper bound: a 50 ms bound failed on a slow Windows CI runner.
+ */
+private class RecordingOperationScheduler(
+    private val delegate: OperationScheduler = ProcessOptionsOperationScheduler(),
+) : OperationScheduler by delegate {
+
+    private val scheduledDelays = mutableMapOf<String, Duration>()
+
+    fun scheduledDelayOf(methodName: String): Duration =
+        scheduledDelays.entries.single { it.key.endsWith(".$methodName") }.value
+
+    override fun scheduleAction(actionExecutionStartEvent: ActionExecutionStartEvent): ActionExecutionSchedule =
+        delegate.scheduleAction(actionExecutionStartEvent).also { schedule ->
+            scheduledDelays[actionExecutionStartEvent.action.name] = when (schedule) {
+                is ProntoActionExecutionSchedule -> Duration.ZERO
+                is DelayedActionExecutionSchedule -> schedule.delay
+                is ScheduledActionExecutionSchedule -> error("Unexpected schedule $schedule")
+            }
+        }
+}
 
 class AgentActionDelayTest {
 
@@ -148,7 +179,11 @@ class AgentActionDelayTest {
         }
     }
 
-    private fun blackboardFor(instance: Any, processOptions: ProcessOptions = ProcessOptions()): InMemoryBlackboard {
+    private fun blackboardFor(
+        instance: Any,
+        processOptions: ProcessOptions = ProcessOptions(),
+        operationScheduler: OperationScheduler = ProcessOptionsOperationScheduler(),
+    ): InMemoryBlackboard {
         val reader = AgentMetadataReader()
         val agent = reader.createAgentMetadata(instance) as CoreAgent
         val blackboard = InMemoryBlackboard()
@@ -157,7 +192,7 @@ class AgentActionDelayTest {
             agentPlatform = dummyAgentPlatform(),
             llmOperations = DummyObjectCreatingLlmOperations.LoremIpsum,
             eventListener = EventSavingAgenticEventListener(),
-            operationScheduler = ProcessOptionsOperationScheduler(),
+            operationScheduler = operationScheduler,
             asyncer = ExecutorAsyncer(executor),
             embabelObjectMapperHolder = EmbabelObjectMapperHolder.createDefault(),
             applicationContext = null,
@@ -212,9 +247,11 @@ class AgentActionDelayTest {
             val processOptions = ProcessOptions().withProcessControl(
                 ProcessControl().withOperationDelay(Delay.LONG)
             )
-            assertThat(gap(blackboardFor(AgentWithZeroDelayOverridingProcessDelay(), processOptions)))
-                .`as`("explicit delayMs=0 must override process LONG operation delay — gap must be near zero")
-                .isLessThan(TOLERANCE_MS)
+            val scheduler = RecordingOperationScheduler()
+            blackboardFor(AgentWithZeroDelayOverridingProcessDelay(), processOptions, scheduler)
+            assertThat(scheduler.scheduledDelayOf("step2"))
+                .`as`("explicit delayMs=0 must override process LONG operation delay")
+                .isEqualTo(Duration.ZERO)
         }
     }
 
@@ -223,17 +260,22 @@ class AgentActionDelayTest {
 
         @Test
         fun `action delayMs overrides agent-level delay`() {
-            assertThat(gap(blackboardFor(AgentWithActionOverridingAgentDelay())))
-                .`as`("action delay (${ACTION_DELAY_MS}ms) should apply, not agent-level LONG")
+            val scheduler = RecordingOperationScheduler()
+            assertThat(gap(blackboardFor(AgentWithActionOverridingAgentDelay(), operationScheduler = scheduler)))
+                .`as`("gap should be at least ${ACTION_DELAY_MS}ms")
                 .isGreaterThanOrEqualTo(ACTION_DELAY_MS - TOLERANCE_MS)
-                .isLessThan(Delay.LONG.millis / 2)
+            assertThat(scheduler.scheduledDelayOf("step2"))
+                .`as`("action delay (${ACTION_DELAY_MS}ms) should apply, not agent-level LONG")
+                .isEqualTo(Duration.ofMillis(ACTION_DELAY_MS))
         }
 
         @Test
         fun `delayMs=0 suppresses agent-level delay entirely`() {
-            assertThat(gap(blackboardFor(AgentWithZeroDelayOverridingAgentDelay())))
-                .`as`("explicit delayMs=0 must override agent LONG delay — gap must be near zero")
-                .isLessThan(TOLERANCE_MS)
+            val scheduler = RecordingOperationScheduler()
+            blackboardFor(AgentWithZeroDelayOverridingAgentDelay(), operationScheduler = scheduler)
+            assertThat(scheduler.scheduledDelayOf("step2"))
+                .`as`("explicit delayMs=0 must override agent LONG delay")
+                .isEqualTo(Duration.ZERO)
         }
     }
 }

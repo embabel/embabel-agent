@@ -19,12 +19,17 @@ import com.embabel.agent.api.common.Ai
 import com.embabel.agent.api.models.OpenAiModels
 import com.embabel.agent.autoconfigure.models.openai.AgentOpenAiAutoConfiguration
 import com.embabel.agent.config.models.openai.OpenAiIntegrationSupport.isModelAccessError
+import com.embabel.agent.spi.LlmService
+import com.embabel.agent.spi.support.springai.SpringAiLlmService
 import com.embabel.common.ai.model.LlmOptions
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.opentest4j.TestAbortedException
+import org.springframework.ai.chat.messages.UserMessage
+import org.springframework.ai.chat.prompt.Prompt
+import org.springframework.ai.openai.OpenAiChatOptions
 import org.springframework.ai.tool.annotation.Tool
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan
@@ -34,6 +39,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Profile
 import org.springframework.test.context.ActiveProfiles
 import java.time.Duration
+import java.util.UUID
 
 @Profile("openai-responses-adapter-test")
 @ConfigurationPropertiesScan(basePackages = ["com.embabel.agent"])
@@ -69,8 +75,9 @@ class VaultCodeTool {
  * `response_format` to `text.format` and gains a mandatory name, tools move from `tools[].function`
  * to a flat `FunctionTool` — so they are the two worth the price of a real call.
  *
- * Runs against [OpenAiModels.GPT_5_PRO]: one model is enough, the transport code is shared, and
- * this is the model the adapter was written for.
+ * Runs against [OpenAiModels.GPT_6_LUNA], the cheapest Responses model: one model is enough, as the
+ * transport code is shared, and [Gpt5ProResponsesApiIT] covers the pro tier.
+ * The adapter was written for gpt-5-pro, which OpenAI retired on 2026-12-11.
  *
  * @see <a href="https://github.com/embabel/embabel-agent/issues/1758">Issue 1758</a>
  */
@@ -90,14 +97,15 @@ class VaultCodeTool {
 )
 class OpenAiResponsesAdapterIT(
     @param:Autowired private val ai: Ai,
+    @param:Autowired private val llms: List<LlmService<*>>,
 ) {
 
     /**
-     * The platform default is 60s, which a pro model exceeds on a two-turn tool loop: observed at
-     * 108s. Left at the default the call times out and succeeds only on retry, running the loop —
-     * and billing the reasoning — twice over.
+     * The platform default is 60s, which a reasoning model can exceed on a two-turn tool loop
+     * (gpt-5-pro took 108s). Left at the default the call times out and succeeds only on retry,
+     * running the loop, and billing the reasoning, twice over.
      */
-    private val proModel = LlmOptions.withModel(OpenAiModels.GPT_5_PRO)
+    private val responsesModel = LlmOptions.withModel(OpenAiModels.GPT_6_LUNA)
         .withTimeout(Duration.ofMinutes(5))
 
     /**
@@ -112,7 +120,7 @@ class OpenAiResponsesAdapterIT(
     @Test
     fun `structured output binds over the Responses transport`() {
         val shipment = call {
-            ai.withLlm(proModel).createObject(
+            ai.withLlm(responsesModel).createObject(
                 "Extract the shipment. Tracking XY-4423 is held in Lyon and is 3 days late.",
                 Shipment::class.java,
             )
@@ -140,7 +148,7 @@ class OpenAiResponsesAdapterIT(
         val tool = VaultCodeTool()
 
         val answer = call {
-            ai.withLlm(proModel)
+            ai.withLlm(responsesModel)
                 .withToolObject(tool)
                 .generateText(
                     "Call the accessCode tool for the vault named 'north', " +
@@ -155,6 +163,68 @@ class OpenAiResponsesAdapterIT(
         )
     }
 
+    /** Chained round trips prove OpenAI accepts each new id and restores the stored conversation. */
+    @Test
+    fun `previous response id continues a stored conversation`() {
+        val marker = "continuation-${UUID.randomUUID()}"
+        val chatModel = (llms.single { it.name == OpenAiModels.GPT_6_LUNA } as SpringAiLlmService).chatModel
+
+        val firstResponse = call {
+            chatModel.call(
+                Prompt("Remember the exact marker '$marker', then reply READY.")
+            )
+        }
+        val responseId = firstResponse.metadata.id
+        assertTrue(responseId.isNotBlank(), "OpenAI did not return a response id")
+
+        val continuationOptions = OpenAiChatOptions.builder()
+            .model(OpenAiModels.GPT_6_LUNA)
+            .extraBody(mapOf(OpenAiResponsesOptions.PREVIOUS_RESPONSE_ID to responseId))
+            .build()
+        val continuedResponse = call {
+            chatModel.call(
+                Prompt(
+                    listOf(UserMessage("What exact marker did I ask you to remember? Reply with only the marker.")),
+                    continuationOptions,
+                )
+            )
+        }
+
+        assertEquals(
+            marker,
+            continuedResponse.result.output.text.trim(),
+            "The continued response did not return the exact marker",
+        )
+        val continuedResponseId = continuedResponse.metadata.id
+        assertTrue(continuedResponseId.isNotBlank(), "OpenAI did not return a continued response id")
+        assertTrue(continuedResponseId != responseId, "OpenAI reused the first response id")
+
+        val thirdTurnOptions = OpenAiChatOptions.builder()
+            .model(OpenAiModels.GPT_6_LUNA)
+            .extraBody(mapOf(OpenAiResponsesOptions.PREVIOUS_RESPONSE_ID to continuedResponseId))
+            .build()
+        val thirdResponse = call {
+            chatModel.call(
+                Prompt(
+                    listOf(UserMessage("Repeat the exact marker again. Reply with only the marker.")),
+                    thirdTurnOptions,
+                )
+            )
+        }
+
+        assertEquals(
+            marker,
+            thirdResponse.result.output.text.trim(),
+            "The third response did not retain the continued conversation",
+        )
+        val thirdResponseId = thirdResponse.metadata.id
+        assertTrue(thirdResponseId.isNotBlank(), "OpenAI did not return a third response id")
+        assertTrue(
+            thirdResponseId !in setOf(responseId, continuedResponseId),
+            "OpenAI reused an earlier response id",
+        )
+    }
+
     /** Same skip-on-no-entitlement contract as the other integration tests, for a non-text return. */
     private fun <T> call(block: () -> T): T =
         try {
@@ -163,7 +233,7 @@ class OpenAiResponsesAdapterIT(
             if (isModelAccessError(ex)) {
                 throw TestAbortedException(
                     "OPENAI_API_KEY is set, but the configured OpenAI project has no access to " +
-                        OpenAiModels.GPT_5_PRO,
+                        OpenAiModels.GPT_6_LUNA,
                     ex,
                 )
             }

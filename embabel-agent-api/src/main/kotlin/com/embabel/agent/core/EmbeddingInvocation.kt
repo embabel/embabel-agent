@@ -53,6 +53,10 @@ interface EmbeddingInvocationHistory {
         return Usage(promptTokens, null, null)
     }
 
+    /** Names of embedding services called without a price, whose calls [embeddingCost] counts as $0. */
+    fun unpricedEmbeddingModels(): Set<String> =
+        embeddingInvocations.filter { !it.costKnown }.map { it.embeddingMetadata.name }.toSet()
+
     /** Total embedding call count. Default = own; overridable for subtree aggregation. */
     fun embeddingInvocationCount(): Int = embeddingInvocations.size
 
@@ -63,7 +67,7 @@ interface EmbeddingInvocationHistory {
             callCount = embeddingInvocationCount(),
             promptTokens = embeddingUsage().promptTokens ?: 0,
             completionTokens = null,
-            cost = embeddingCost(),
+            cost = InvocationCost(embeddingCost(), unpricedModels = unpricedEmbeddingModels().sorted()),
             verbose = verbose,
         )
 }
@@ -83,6 +87,10 @@ data class EmbeddingInvocation(
     override val timestamp: Instant,
     override val runningTime: Duration,
 ) : Timestamped, Timed {
+
+    /** False when the embedding service has no price, so [cost] counts this call as $0. */
+    val costKnown: Boolean
+        get() = embeddingMetadata.pricingModel != null
 
     /**
      * Dollar cost of this embedding call.

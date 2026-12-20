@@ -1137,6 +1137,11 @@ The `@LlmTool` annotation supports:
 - `name`: Tool name (defaults to method name if empty)
 - `description`: Description of what the tool does (required)
 - `returnDirect`: Whether to return the result directly without further LLM processing
++
+In parallel mode, the loop collects the batch results before returning.
+If several tools request direct return, the loop returns the last of their available results in the model's tool-call order.
+Ordinary execution errors and timeouts from sibling calls are recorded in the conversation history.
+The loop can still return a successful direct-return result without calling the model again.
 
 The `@LlmTool.Param` annotation supports:
 
@@ -1926,7 +1931,7 @@ Java::
 ----
 public interface AgenticTool<THIS extends AgenticTool<THIS>> extends Tool {
     LlmOptions getLlm();                              // LLM configuration
-    int getMaxIterations();                           // Max tool loop iterations (default: 20)
+    Integer getMaxIterations();                       // Max tool loop iterations (null: toolloop.max-iterations)
 
     THIS withLlm(LlmOptions llm);
     THIS withSystemPrompt(String prompt);
@@ -1943,7 +1948,7 @@ Kotlin::
 ----
 interface AgenticTool<THIS : AgenticTool<THIS>> : Tool {
     val llm: LlmOptions                              // LLM configuration
-    val maxIterations: Int                           // Max tool loop iterations (default: 20)
+    val maxIterations: Int?                          // Max tool loop iterations (null: toolloop.max-iterations)
 
     fun withLlm(llm: LlmOptions): THIS
     fun withSystemPrompt(prompt: String): THIS
@@ -3214,6 +3219,8 @@ val permissionBasedTool = UnfoldingTool.selectable(
 When an UnfoldingTool is invoked, it is replaced by its inner tools plus a **guide tool** with the same name as the original facade.
 If the LLM calls the parent tool name again on a subsequent turn (a common tool-calling mistake), the guide tool returns a listing of the available sub-tools instead of failing with a `ToolNotFoundException`.
 
+No guide tool is added when an inner tool has the same name as the facade, because two tools cannot share a name.
+
 This behavior is automatic — no configuration needed. The `removeOnInvoke` property is deprecated and ignored; the guide tool replacement always applies.
 
 
@@ -3324,7 +3331,8 @@ When called, it returns full details about each child tool plus the usage notes 
 By default, when an UnfoldingTool is expanded, its inner tools are added alongside any sibling tools already in the tool set.
 In some cases the LLM may ignore the inner tools and instead pick a sibling tool, defeating the purpose of the unfolding.
 
-Setting `exclusive = true` removes **all** other tools when the UnfoldingTool is expanded, so the LLM sees only the inner tools until the interaction ends.
+Setting `exclusive = true` removes **all** other tools when the UnfoldingTool is expanded, so the LLM sees only the inner tools and the guide tool until the interaction ends.
+A later exclusive unfold removes the earlier facade's guide too, so calling that facade again fails as an unknown tool.
 Use this when the LLM consistently picks the wrong sibling tool instead of using the revealed inner tools.
 
 [tabs]
@@ -3356,8 +3364,8 @@ val personalityTool = UnfoldingTool.of(
 ----
 ====
 
-When `exclusive` is false (the default), the parent tool is replaced by its inner tools and all sibling tools remain available.
-When `exclusive` is true, every tool in the current tool set is removed and only the inner tools are injected.
+When `exclusive` is false (the default), the parent tool is replaced by its inner tools and the guide tool, and all sibling tools remain available.
+When `exclusive` is true, every tool in the current tool set is removed, and only the inner tools and the guide tool are injected.
 
 ===== Annotation-Based UnfoldingTool
 
@@ -4309,6 +4317,15 @@ When used as a `Tool`, the implementation wraps them in an `UnfoldingTool` facad
 ====
 
 [[reference.tools__process-introspection]]
+==== File Tool Statistics
+
+Read/write `FileTools` instances expose a `FileToolStats` snapshot through `fileToolStats` in Kotlin and `getFileToolStats()` in Java.
+
+* `numberOfChanges` counts entries in the deduplicated change log. Multiple modifications recorded for the same path occupy one entry.
+* `bytesReceived` counts UTF-8 bytes of the transformed content returned by successful `readFile` calls. Each successful read contributes to the total, including repeated reads of the same file.
+
+`flushChanges()` resets the change count, and `flushReads()` resets the byte total.
+
 ==== Process Introspection Tools
 
 Embabel provides built-in `UnfoldingTool` implementations for introspecting the current agent process and its blackboard.
@@ -4335,10 +4352,10 @@ When to use `AgentProcessTools`:
 |Current process ID, status, running time, and goal information
 
 |`process_budget`
-|Budget limits (cost, tokens, actions) and remaining capacity
+|Budget limits (cost, tokens, actions) and remaining capacity; the cost used is marked an estimate when a cache write's lifetime was unknown and incomplete when a model had no price; the cost remaining carries the same estimate mark, but reads unknown instead when a model had no price, and carries no mark when the cost limit is unlimited
 
 |`process_cost`
-|Total cost (LLM and embedding invocations), invocation counts, and detailed token usage
+|Total cost (LLM and embedding invocations), invocation counts, and detailed token usage; the total is marked incomplete when a model had no price, and an estimate when a cache write's lifetime was unknown
 
 |`process_history`
 |List of actions taken so far with execution times

@@ -135,6 +135,9 @@ internal data class DelegatingStreamingPromptRunner(
     override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptRunner =
         copy(delegate = delegate.withToolNotFoundPolicy(policy))
 
+    override fun withMaxToolIterations(maxToolIterations: Int): PromptRunner =
+        copy(delegate = delegate.withMaxToolIterations(maxToolIterations))
+
     override fun <T : Any> withToolChainingFrom(
         type: Class<T>,
         predicate: DomainToolPredicate<T>,

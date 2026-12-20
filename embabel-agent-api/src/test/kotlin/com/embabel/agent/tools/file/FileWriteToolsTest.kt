@@ -21,6 +21,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -666,5 +669,76 @@ class FileWriteToolsTest {
             assertEquals(1, ft.getPathsAccessed().size, "Should have 1 access after duplicate read")
         }
 
+    }
+
+    @Nested
+    inner class FileToolStatsTest {
+
+        @Test
+        fun `should retain bytes and timestamps from concurrent reads of the same file`() {
+            val fileTools = FileTools.readWrite(rootPath)
+            fileTools.createFile("shared.txt", "é")
+            val workers = 8
+            val readsPerWorker = 100
+            val ready = CountDownLatch(workers)
+            val start = CountDownLatch(1)
+            val executor = Executors.newFixedThreadPool(workers)
+
+            try {
+                val tasks = List(workers) {
+                    executor.submit {
+                        ready.countDown()
+                        check(start.await(10, TimeUnit.SECONDS))
+                        repeat(readsPerWorker) { fileTools.readFile("shared.txt") }
+                    }
+                }
+                assertTrue(ready.await(10, TimeUnit.SECONDS))
+                start.countDown()
+                tasks.forEach { it.get(10, TimeUnit.SECONDS) }
+
+                val read = fileTools.getReads().single()
+                assertEquals(workers * readsPerWorker, read.readTimestamps.size)
+                assertEquals(read.reads, read.readTimestamps)
+                assertEquals(2L * workers * readsPerWorker, fileTools.fileToolStats.bytesReceived)
+            } finally {
+                executor.shutdownNow()
+            }
+        }
+
+        @Test
+        fun `should report changes and bytes received for this instance`() {
+            val fileTools = FileTools.readWrite(rootPath)
+            val content = "Hello, 世界"
+            fileTools.createFile("first.txt", content)
+            fileTools.createFile("second.txt", "another file")
+
+            fileTools.readFile("first.txt")
+            fileTools.readFile("first.txt")
+
+            assertEquals(2, fileTools.fileToolStats.numberOfChanges)
+            assertEquals(content.toByteArray(Charsets.UTF_8).size.toLong() * 2, fileTools.fileToolStats.bytesReceived)
+        }
+
+        @Test
+        fun `should report stats independently for each instance`() {
+            val first = FileTools.readWrite(rootPath)
+            val second = FileTools.readWrite(rootPath)
+            first.createFile("first.txt", "content")
+
+            assertEquals(FileToolStats(numberOfChanges = 1, bytesReceived = 0), first.fileToolStats)
+            assertEquals(FileToolStats(numberOfChanges = 0, bytesReceived = 0), second.fileToolStats)
+        }
+
+        @Test
+        fun `should reflect flushed logs`() {
+            val fileTools = FileTools.readWrite(rootPath)
+            fileTools.createFile("first.txt", "content")
+            fileTools.readFile("first.txt")
+
+            fileTools.flushChanges()
+            fileTools.flushReads()
+
+            assertEquals(FileToolStats(numberOfChanges = 0, bytesReceived = 0), fileTools.fileToolStats)
+        }
     }
 }
