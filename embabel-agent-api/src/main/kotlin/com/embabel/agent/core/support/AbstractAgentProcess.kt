@@ -122,8 +122,9 @@ abstract class AbstractAgentProcess(
             AgentProcessStatusCode.WAITING,
             AgentProcessStatusCode.PAUSED -> {
                 // No guaranteed next tick - set status immediately, but only if the
-                // status has not changed since it was read: a concurrent kill()
-                // must win over this termination rather than be overwritten by it.
+                // status has not changed since it was read. This is not specific
+                // to kill(): any concurrent status change (kill, failure, another
+                // termination) must not be overwritten by this transition.
                 if (compareAndSetStatus(observedStatus, AgentProcessStatusCode.TERMINATED)) {
                     logger.info("Terminating process {} (was {}): {}", id, observedStatus, reason)
                     // Custom repositories need not inherit the base repository's ephemeral guard.
