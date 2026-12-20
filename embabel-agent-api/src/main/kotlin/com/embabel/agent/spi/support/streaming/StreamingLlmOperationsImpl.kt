@@ -343,6 +343,7 @@ internal class StreamingLlmOperationsImpl(
                 toolCallInspectors = interaction.toolCallInspectors,
                 toolCallContext = toolCallContext,
                 toolNotFoundPolicy = interaction.toolNotFoundPolicy ?: AutoCorrectionPolicy(),
+                agentProcess = agentProcess,
             ).execute(messages, tools)
         }
     }
