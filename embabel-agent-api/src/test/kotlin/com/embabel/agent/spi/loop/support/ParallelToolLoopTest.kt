@@ -20,6 +20,8 @@ import com.embabel.agent.api.common.TerminationSignal
 import com.embabel.agent.api.tool.TerminateActionException
 import com.embabel.agent.api.tool.TerminateAgentException
 import com.embabel.agent.api.tool.Tool
+import com.embabel.agent.api.tool.callback.AfterIterationContext
+import com.embabel.agent.api.tool.callback.ToolLoopInspector
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.support.AbstractAgentProcess
 import io.mockk.every
@@ -245,6 +247,32 @@ class ParallelToolLoopTest {
                 listOf("Task started", "Error: Tool execution timed out"),
                 result.conversationHistory.filterIsInstance<ToolResultMessage>().map { it.content },
             )
+        }
+
+        @Test
+        fun `afterIteration is called when a returnDirect tool ends the parallel loop`() {
+            val afterIterationCalls = mutableListOf<AfterIterationContext>()
+            val inspector = object : ToolLoopInspector {
+                override fun afterIteration(context: AfterIterationContext) {
+                    afterIterationCalls.add(context)
+                }
+            }
+            val result = ParallelToolLoop(
+                llmMessageSender = multiToolCallSender(listOf(ToolCall("1", "start_task", "{}"))),
+                objectMapper = objectMapper,
+                injectionStrategy = ToolInjectionStrategy.NONE,
+                maxIterations = 5,
+                toolDecorator = null,
+                asyncer = asyncer,
+                parallelConfig = parallelConfig,
+                toolLoopInspectors = listOf(inspector),
+            ).execute(messages, listOf(startTask())) { it }
+
+            assertEquals("Task started", result.result)
+            // The iteration that ran the returnDirect tool completed, so inspectors should see it.
+            assertEquals(1, afterIterationCalls.size)
+            assertEquals(1, afterIterationCalls[0].iteration)
+            assertEquals("start_task", afterIterationCalls[0].toolCallsInIteration.single().name)
         }
 
         private fun startTask(): Tool =
