@@ -55,6 +55,7 @@ import org.springframework.web.bind.annotation.RequestMethod
 import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
+import javax.annotation.concurrent.ThreadSafe
 
 /**
  * Registers A2A endpoints for the agent-to-agent communication protocol.
@@ -121,6 +122,10 @@ class A2AEndpointRegistrar(
  */
 private const val ID = "id"
 
+/**
+ * Spring MVC calls it from concurrent request threads; it holds no mutable state.
+ */
+@ThreadSafe
 private class AgentCardHandlerWebFacade(
     val agentCardHandler: AgentCardHandler,
 ) {
