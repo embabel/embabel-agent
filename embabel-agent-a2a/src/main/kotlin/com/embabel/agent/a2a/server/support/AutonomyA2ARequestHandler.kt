@@ -200,10 +200,11 @@ class AutonomyA2ARequestHandler(
         val taskId = ensureTaskId(params.message.taskId)
         val contextId = ensureContextId(params.message.contextId)
 
-        val emitter = streamingHandler.createStream(streamId, taskId, contextId, requestId)
+        val taskStream = streamingHandler.openTaskStream(streamId, taskId, contextId, requestId)
+        val emitter = taskStream.emitter
         // The task is already running. This stream watches it; a second agent would publish into the same task
         // and the first completion would close both responses.
-        if (!streamingHandler.shouldRunTask(streamId)) {
+        if (taskStream.role == A2AStreamingHandler.StreamRole.WATCH) {
             return emitter
         }
 

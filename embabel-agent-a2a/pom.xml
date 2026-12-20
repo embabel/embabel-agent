@@ -51,6 +51,13 @@
             <artifactId>a2a-java-sdk-client-transport-rest</artifactId>
         </dependency>
 
+        <!-- Jackson 2: the A2A SDK's types and mapper (Utils.OBJECT_MAPPER, JsonNode request ids) use it.
+             Declared because this module's code uses it directly; the version comes from the managed BOM. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+
         <!-- SLF4J for logging -->
         <dependency>
             <groupId>org.slf4j</groupId>

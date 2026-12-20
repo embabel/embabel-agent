@@ -82,8 +82,8 @@ class AutonomyA2ARequestHandlerContextIdPropagationTest {
         justRun { agenticEventListener.onPlatformEvent(any()) }
         justRun { streamingHandler.publishTaskEvent(any(), any()) }
         justRun { streamingHandler.closeStream(any()) }
-        every { streamingHandler.createStream(any(), any(), any(), any()) } returns SseEmitter()
-        every { streamingHandler.shouldRunTask(any()) } returns true
+        every { streamingHandler.openTaskStream(any(), any(), any(), any()) } returns
+            A2AStreamingHandler.TaskStream(SseEmitter(), A2AStreamingHandler.StreamRole.RUN)
         handler = AutonomyA2ARequestHandler(
             autonomy, agenticEventListener, streamingHandler, mockk<TaskStateManager>(relaxed = true), registry
         )

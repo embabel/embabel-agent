@@ -355,6 +355,47 @@ class AutonomyA2ARequestHandlerTest {
             assertEquals(listOf("working", "working", "completed"), resubscriber.awaitClosed().states())
         }
 
+        /**
+         * Running a task means choosing and running an Embabel agent for it ([Autonomy.chooseAndRunAgent]).
+         *
+         * - The first stream sends a message with taskId = "task-1". That starts the task, and its agent run is held open.
+         * - The second stream sends a message with the same taskId. Because task-1 is already running,
+         *   the second stream should only watch it, not start another agent run.
+         * - The race: task-1 completes just as the second stream is joining it. The second stream must then
+         *   only receive the completed task's events and close, not run the agent again on a task that has already completed.
+         *
+         * The test makes the race happen every time: the task is finished from inside
+         * [TaskStateManager.updateStreamId], which is called after the decision and before the stream joins.
+         */
+        @Test
+        fun `task runs only once when it finishes while a second stream for it is opening`() {
+            val spiedTaskStateManager = spyk(TaskStateManager())
+            val racingHandler = handlerWith(spiedTaskStateManager)
+            val runs = AtomicInteger()
+            val secondRun = CountDownLatch(1)
+            every { autonomy.chooseAndRunAgent(any(), any()) } answers {
+                if (runs.incrementAndGet() == 2) secondRun.countDown()
+                agentStarted.countDown()
+                check(finishAgent.await(10, TimeUnit.SECONDS)) { "Agent was not released" }
+                execution("done")
+            }
+            // The first stream runs the task: its agent waits for finishAgent
+            startStream(racingHandler, "task-1")
+            // Called after the second stream decided to watch: finish the task here, before the stream joins it
+            every { spiedTaskStateManager.updateStreamId("task-1", any()) } answers {
+                finishAgent.countDown()
+                awaitFinalState(spiedTaskStateManager, "task-1", Duration.ofSeconds(5))
+                callOriginal()
+            }
+
+            val second = SseCapture(racingHandler.handleJsonRpcStream(SendStreamingMessageRequest("req-2", params("task-1", "again"))))
+
+            // The second stream gets the finished task's events, then closes
+            assertEquals(listOf("working", "working", "completed"), second.awaitClosed().states())
+            // A second run would start on its own thread, so wait a moment for it
+            assertFalse(secondRun.await(1, TimeUnit.SECONDS), "The finished task was run a second time")
+        }
+
         @Test
         fun `task completes and can be replayed when the client disconnects before the agent finishes`() {
             blockAgent()

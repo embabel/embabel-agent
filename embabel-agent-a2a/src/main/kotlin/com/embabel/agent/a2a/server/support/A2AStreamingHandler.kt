@@ -29,6 +29,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.locks.ReentrantLock
 import javax.annotation.concurrent.GuardedBy
+import javax.annotation.concurrent.Immutable
 import javax.annotation.concurrent.ThreadSafe
 import kotlin.concurrent.withLock
 
@@ -49,11 +50,28 @@ class A2AStreamingHandler(
     /**
      * An open stream, with the JSON-RPC id of the request it answers
      */
+    @Immutable
     private data class ActiveStream(
         val emitter: SseEmitter,
         val requestId: Any?,
-        val runsTask: Boolean,
     )
+
+    /**
+     * What a stream does with its task
+     */
+    enum class StreamRole {
+        /** The task was not running: this stream starts it, and the handler runs the agent */
+        RUN,
+
+        /** The task was already running: this stream only receives its events */
+        WATCH,
+    }
+
+    /**
+     * A stream for a task, and its role
+     */
+    @Immutable
+    data class TaskStream(val emitter: SseEmitter, val role: StreamRole)
 
     private enum class TaskAttach { RUN, WATCH, RETRY }
 
@@ -69,21 +87,28 @@ class A2AStreamingHandler(
     }
 
     /**
-     * Creates a new SSE stream for the given stream ID
+     * Creates a new SSE stream for the given stream ID, not attached to a task
      * @param streamId Server-side key of the stream. Must be unique, so it must not be the client's request id
-     * @param taskId Optional task ID to associate with this stream
      * @param requestId JSON-RPC id of the request, sent back unchanged in every event
      */
-    fun createStream(
+    fun createStream(streamId: String, requestId: Any?): SseEmitter {
+        logger.info("Creating SSE stream for streamId: {}", streamId)
+        return openEmitter(streamId, requestId)
+    }
+
+    /**
+     * Opens a stream for a task: it runs the task when the task is not running, otherwise it watches it.
+     * The role is decided once, here, so a task that finishes while the stream is opening is not run again.
+     * @param streamId Server-side key of the stream. Must be unique, so it must not be the client's request id
+     * @param requestId JSON-RPC id of the request, sent back unchanged in every event
+     */
+    fun openTaskStream(
         streamId: String,
-        taskId: String? = null,
-        contextId: String? = null,
-        requestId: Any? = streamId,
-    ): SseEmitter {
-        logger.info("Creating SSE stream for streamId: {}, taskId: {}", streamId, taskId)
-        if (taskId == null || contextId == null) {
-            return openEmitter(streamId, requestId, runsTask = false)
-        }
+        taskId: String,
+        contextId: String,
+        requestId: Any?,
+    ): TaskStream {
+        logger.info("Opening SSE stream for streamId: {}, taskId: {}", streamId, taskId)
         while (true) {
             val subscribers = subscribersOf(taskId)
             var emitter: SseEmitter? = null
@@ -93,7 +118,7 @@ class A2AStreamingHandler(
                     taskSubscribers[taskId] !== subscribers -> TaskAttach.RETRY
                     taskStateManager.isTaskActive(taskId) -> TaskAttach.WATCH
                     else -> {
-                        emitter = openEmitter(streamId, requestId, runsTask = true)
+                        emitter = openEmitter(streamId, requestId)
                         taskStateManager.registerTask(taskId, contextId, streamId)
                         subscribers.streamIds.add(streamId)
                         TaskAttach.RUN
@@ -103,20 +128,15 @@ class A2AStreamingHandler(
             when (attach) {
                 TaskAttach.RETRY -> continue
                 // A running task already has an execution. Watch it; do not reset it or run it again.
-                TaskAttach.WATCH -> return resubscribeToTask(taskId, streamId, requestId)
-                TaskAttach.RUN -> return emitter!!
+                TaskAttach.WATCH -> return TaskStream(resubscribeToTask(taskId, streamId, requestId), StreamRole.WATCH)
+                TaskAttach.RUN -> return TaskStream(emitter!!, StreamRole.RUN)
             }
         }
     }
 
-    /**
-     * @return false when this stream is only watching a task that is already running
-     */
-    fun shouldRunTask(streamId: String): Boolean = activeStreams[streamId]?.runsTask != false
-
-    private fun openEmitter(streamId: String, requestId: Any?, runsTask: Boolean): SseEmitter {
+    private fun openEmitter(streamId: String, requestId: Any?): SseEmitter {
         val emitter = SseEmitter(Long.MAX_VALUE)
-        activeStreams[streamId] = ActiveStream(emitter, requestId, runsTask)
+        activeStreams[streamId] = ActiveStream(emitter, requestId)
         emitter.onCompletion {
             logger.info("Stream completed for streamId: {}", streamId)
             activeStreams.remove(streamId)
@@ -131,7 +151,7 @@ class A2AStreamingHandler(
     /**
      * Resubscribes to an existing task by creating a new stream and replaying events
      */
-    fun resubscribeToTask(taskId: String, newStreamId: String, requestId: Any? = newStreamId): SseEmitter {
+    fun resubscribeToTask(taskId: String, newStreamId: String, requestId: Any?): SseEmitter {
         logger.info("Resubscribing to task: taskId={}, newStreamId={}", taskId, newStreamId)
 
         // Check if task exists
@@ -140,7 +160,7 @@ class A2AStreamingHandler(
         }
 
         // Attach the new stream without registering the task again, which would reset its state
-        val emitter = createStream(newStreamId, requestId = requestId)
+        val emitter = createStream(newStreamId, requestId)
         taskStateManager.updateStreamId(taskId, newStreamId)
 
         // Replay without recording again; the emitter buffers events until the response is ready.
