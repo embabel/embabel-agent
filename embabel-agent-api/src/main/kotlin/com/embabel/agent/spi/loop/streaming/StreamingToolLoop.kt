@@ -15,9 +15,12 @@
  */
 package com.embabel.agent.spi.loop.streaming
 
+import com.embabel.agent.api.tool.TerminateAgentException
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.callback.ToolCallInspector
+import com.embabel.agent.core.AgentProcess
+import com.embabel.agent.core.AgentProcessStatusCode
 import com.embabel.agent.spi.loop.AutoCorrectionPolicy
 import com.embabel.agent.spi.loop.MaxIterationsExceededException
 import com.embabel.agent.spi.loop.ToolInjectionStrategy
@@ -29,6 +32,7 @@ import com.embabel.chat.AssistantMessageWithToolCalls
 import com.embabel.chat.Message
 import com.embabel.chat.ToolCall
 import com.embabel.chat.ToolResultMessage
+import java.time.Duration
 import org.slf4j.LoggerFactory
 import reactor.core.publisher.Flux
 import tools.jackson.databind.ObjectMapper
@@ -60,6 +64,7 @@ fun interface StreamingToolLoop {
             toolCallInspectors: List<ToolCallInspector> = emptyList(),
             toolCallContext: ToolCallContext = ToolCallContext.EMPTY,
             toolNotFoundPolicy: ToolNotFoundPolicy = AutoCorrectionPolicy(),
+            agentProcess: AgentProcess? = null,
         ): StreamingToolLoop = DefaultStreamingToolLoop(
             messageStreamer = messageStreamer,
             objectMapper = objectMapper,
@@ -69,6 +74,7 @@ fun interface StreamingToolLoop {
             toolCallInspectors = toolCallInspectors,
             toolCallContext = toolCallContext,
             toolNotFoundPolicy = toolNotFoundPolicy,
+            agentProcess = agentProcess,
         )
     }
 }
@@ -97,6 +103,10 @@ fun interface StreamingToolLoop {
  * and deterministic `returnDirect`, inspector, and dynamic-injection semantics. Parallel
  * execution would require a separate contract for those ordering-sensitive behaviours.
  *
+ * @param agentProcess Process that owns this loop, if any. When it is killed, the loop
+ * errors with [TerminateAgentException] at the next model or tool boundary and an
+ * in-flight inference stream is cancelled, matching the non-streaming tool loops.
+ * A tool that is already running still finishes.
  * @param maxIterations Upper bound for inference turns. Production wiring supplies
  * [com.embabel.agent.core.support.LlmInteraction.maxToolIterations], or
  * `embabel.agent.platform.toolloop.max-iterations` when the interaction sets none;
@@ -111,6 +121,7 @@ internal class DefaultStreamingToolLoop(
     private val toolCallInspectors: List<ToolCallInspector> = emptyList(),
     private val toolCallContext: ToolCallContext = ToolCallContext.EMPTY,
     private val toolNotFoundPolicy: ToolNotFoundPolicy = AutoCorrectionPolicy(),
+    private val agentProcess: AgentProcess? = null,
 ) : StreamingToolLoop {
 
     private val logger = LoggerFactory.getLogger(javaClass)
@@ -128,6 +139,7 @@ internal class DefaultStreamingToolLoop(
     }
 
     private fun streamTurn(state: State): Flux<String> = Flux.defer {
+        checkKilled()
         if (state.iterations >= maxIterations) {
             return@defer Flux.error(MaxIterationsExceededException(maxIterations))
         }
@@ -138,14 +150,39 @@ internal class DefaultStreamingToolLoop(
             state.availableTools.size,
         )
 
-        messageStreamer.streamInference(
+        val inference = messageStreamer.streamInference(
             messages = state.conversationHistory.toList(),
             tools = state.availableTools.toList(),
-        ).concatMap { event ->
+        )
+        // AgentProcess exposes no kill event stream, only its status, so poll it while
+        // an inference is in flight: takeUntilOther cancels the model stream on kill,
+        // and the trailing check turns that silent completion into TerminateAgentException.
+        val guarded = if (agentProcess == null) {
+            inference
+        } else {
+            inference.takeUntilOther(
+                Flux.interval(KILL_POLL_INTERVAL)
+                    .filter { isKilled() }
+                    .next()
+            )
+        }
+        guarded.concatMap { event ->
             when (event) {
                 is LlmInferenceStreamEvent.Content -> Flux.just(event.text)
                 is LlmInferenceStreamEvent.Complete -> continueFrom(event, state)
             }
+        }.concatWith(Flux.defer {
+            checkKilled()
+            Flux.empty<String>()
+        })
+    }
+
+    private fun isKilled(): Boolean =
+        agentProcess?.status == AgentProcessStatusCode.KILLED
+
+    private fun checkKilled() {
+        if (isKilled()) {
+            throw TerminateAgentException("Agent process was killed")
         }
     }
 
@@ -171,6 +208,7 @@ internal class DefaultStreamingToolLoop(
         var directResult: String? = null
         var directTool: String? = null
         for (toolCall in assistant.toolCalls) {
+            checkKilled()
             val result = executeToolCall(toolCall, state)
             if (result != null) {
                 directResult = result
@@ -231,6 +269,10 @@ internal class DefaultStreamingToolLoop(
             toolDecorator = toolDecorator,
             logger = logger,
         )
+    }
+
+    private companion object {
+        val KILL_POLL_INTERVAL: Duration = Duration.ofMillis(50)
     }
 
     private data class State(
