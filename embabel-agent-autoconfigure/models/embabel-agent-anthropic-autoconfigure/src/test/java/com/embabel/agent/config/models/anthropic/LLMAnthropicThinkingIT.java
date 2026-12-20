@@ -663,8 +663,9 @@ class LLMAnthropicThinkingIT {
                     thinkingBlocks.stream().filter(b -> b.getOrigin() == ThinkingOrigin.NATIVE).count());
         }
 
-        // Sonnet 4.6 uses budget-based thinking (thinking.budget_tokens), not adaptive thinking,
-        // so this test keeps the budget-based path covered.
+        // Anthropic accepts adaptive thinking on Sonnet 4.6 and still accepts budget_tokens there
+        // (Anthropic marks it deprecated in favour of adaptive thinking). Embabel's ClaudeCapabilities sends
+        // thinking.budget_tokens below Claude 4.7, so this test keeps the converter's budget-based path covered.
         @Test
         void sonnet46BudgetThinking() {
             PromptRunner runner = ai.withLlm(

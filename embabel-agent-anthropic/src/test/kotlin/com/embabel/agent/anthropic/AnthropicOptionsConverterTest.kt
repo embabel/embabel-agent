@@ -695,11 +695,9 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
         @Test
         fun `haiku 4-5 omits unsupported output_config effort`() {
             // Sonnet 4.6 supports effort, so it cannot replace the retired Sonnet 4.5 here
-            for (model in listOf(AnthropicModels.CLAUDE_HAIKU_4_5)) {
-                captured.clear()
-                val body = send(model, LlmOptions.withModel(model).withReasoningEffort(ReasoningEffort.LOW))
-                assertFalse(body.has("output_config"), "$model does not support effort")
-            }
+            val model = AnthropicModels.CLAUDE_HAIKU_4_5
+            val body = send(model, LlmOptions.withModel(model).withReasoningEffort(ReasoningEffort.LOW))
+            assertFalse(body.has("output_config"), "$model does not support effort")
         }
 
         @Test
