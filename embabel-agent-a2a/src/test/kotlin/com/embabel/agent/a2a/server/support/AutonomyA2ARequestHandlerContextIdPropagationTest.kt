@@ -80,7 +80,7 @@ class AutonomyA2ARequestHandlerContextIdPropagationTest {
 
         every { autonomy.agentPlatform } returns mockk<AgentPlatform>(relaxed = true)
         justRun { agenticEventListener.onPlatformEvent(any()) }
-        justRun { streamingHandler.sendStreamEvent(any(), any(), any()) }
+        justRun { streamingHandler.publishTaskEvent(any(), any()) }
         justRun { streamingHandler.closeStream(any()) }
         every { streamingHandler.createStream(any(), any(), any()) } returns SseEmitter()
         handler = AutonomyA2ARequestHandler(
