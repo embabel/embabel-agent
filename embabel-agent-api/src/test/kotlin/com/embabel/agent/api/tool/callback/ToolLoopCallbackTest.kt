@@ -30,6 +30,7 @@ import com.embabel.chat.ToolResultMessage
 import com.embabel.chat.UserMessage
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.junit.jupiter.api.Assertions
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
@@ -309,11 +310,11 @@ class ToolLoopCallbackTest {
                 outputParser = { it }
             )
 
-            Assertions.assertEquals("Direct result", result.result)
+            assertEquals("Direct result", result.result)
             // The iteration that ran the tool completed, so inspectors should see it
-            Assertions.assertEquals(1, afterIterationCalls.size)
-            Assertions.assertEquals(1, afterIterationCalls[0].iteration)
-            Assertions.assertEquals("direct_tool", afterIterationCalls[0].toolCallsInIteration.single().name)
+            assertEquals(1, afterIterationCalls.size)
+            assertEquals(1, afterIterationCalls[0].iteration)
+            assertEquals("direct_tool", afterIterationCalls[0].toolCallsInIteration.single().name)
         }
 
         @Test
