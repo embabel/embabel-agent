@@ -15,10 +15,13 @@
  */
 package com.embabel.agent.spi.loop.streaming
 
+import com.embabel.agent.api.tool.TerminateAgentException
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.callback.AfterToolCallContext
 import com.embabel.agent.api.tool.callback.BeforeToolCallContext
 import com.embabel.agent.api.tool.callback.ToolCallInspector
+import com.embabel.agent.core.AgentProcess
+import com.embabel.agent.core.AgentProcessStatusCode
 import com.embabel.agent.spi.loop.ToolInjectionContext
 import com.embabel.agent.spi.loop.ToolInjectionResult
 import com.embabel.agent.spi.loop.ToolInjectionStrategy
@@ -28,7 +31,13 @@ import com.embabel.chat.Message
 import com.embabel.chat.ToolCall
 import com.embabel.chat.ToolResultMessage
 import com.embabel.chat.UserMessage
+import io.mockk.every
+import io.mockk.mockk
+import java.time.Duration
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import reactor.core.publisher.Flux
 import reactor.test.StepVerifier
@@ -246,6 +255,75 @@ class StreamingToolLoopTest {
         )
             .expectNext("answer")
             .verifyComplete()
+    }
+
+    @Test
+    fun `kill during a tool stops the loop before the next tool or model call`() {
+        val status = AtomicReference(AgentProcessStatusCode.RUNNING)
+        val process = mockk<AgentProcess>()
+        every { process.status } answers { status.get() }
+        var inferences = 0
+        val streamer = inferenceStreamer { _, _ ->
+            inferences++
+            twoToolCalls("first", "second")
+        }
+        val ran = mutableListOf<String>()
+        val first = Tool.of("first", "First") {
+            ran += "first"
+            status.set(AgentProcessStatusCode.KILLED)
+            Tool.Result.text("first-result")
+        }
+        val second = Tool.of("second", "Second") {
+            ran += "second"
+            Tool.Result.text("second-result")
+        }
+
+        StepVerifier.create(
+            DefaultStreamingToolLoop(streamer, jacksonObjectMapper(), agentProcess = process)
+                .execute(listOf(UserMessage("question")), listOf(first, second))
+        ).expectError(TerminateAgentException::class.java).verify()
+
+        assertEquals(listOf("first"), ran)
+        assertEquals(1, inferences)
+    }
+
+    @Test
+    fun `kill cancels an in-flight inference stream`() {
+        val status = AtomicReference(AgentProcessStatusCode.RUNNING)
+        val process = mockk<AgentProcess>()
+        every { process.status } answers { status.get() }
+        val cancelled = AtomicBoolean(false)
+        val streamer = inferenceStreamer { _, _ ->
+            Flux.never<LlmInferenceStreamEvent>()
+                .doOnCancel { cancelled.set(true) }
+        }
+
+        StepVerifier.create(
+            DefaultStreamingToolLoop(streamer, jacksonObjectMapper(), agentProcess = process)
+                .execute(listOf(UserMessage("question")), emptyList())
+        ).then { status.set(AgentProcessStatusCode.KILLED) }
+            .expectError(TerminateAgentException::class.java)
+            .verify(Duration.ofSeconds(5))
+
+        assertTrue(cancelled.get())
+    }
+
+    @Test
+    fun `already killed process starts no inference`() {
+        val process = mockk<AgentProcess>()
+        every { process.status } returns AgentProcessStatusCode.KILLED
+        var inferences = 0
+        val streamer = inferenceStreamer { _, _ ->
+            inferences++
+            Flux.just(LlmInferenceStreamEvent.Complete(AssistantMessage("answer")))
+        }
+
+        StepVerifier.create(
+            DefaultStreamingToolLoop(streamer, jacksonObjectMapper(), agentProcess = process)
+                .execute(listOf(UserMessage("question")), emptyList())
+        ).expectError(TerminateAgentException::class.java).verify()
+
+        assertEquals(0, inferences)
     }
 
     private fun toolCall(name: String, id: String): Flux<LlmInferenceStreamEvent> = Flux.just(
