@@ -247,9 +247,12 @@ class AgentProcessFailedEvent(
  * Emitted when a process transitions to TERMINATED, for observability and cache invalidation.
  * Extends [AgentProcessFinishedEvent] because termination ends the process without implying
  * successful completion or the result required by [AgentProcessCompletedEvent].
+ * @param reason why the process was terminated, when the terminating path knows it (for example
+ * a plan veto or an early-termination policy); null when no reason is available.
  */
-class AgentProcessTerminatedEvent(
+class AgentProcessTerminatedEvent @JvmOverloads constructor(
     agentProcess: AgentProcess,
+    val reason: String? = null,
 ) : AgentProcessFinishedEvent(agentProcess)
 
 class AgentProcessWaitingEvent(

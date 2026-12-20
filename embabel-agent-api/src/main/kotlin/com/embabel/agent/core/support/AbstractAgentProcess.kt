@@ -129,7 +129,7 @@ abstract class AbstractAgentProcess(
                     platformServices.agentProcessRepository.update(this)
                 }
                 if (previousStatus != AgentProcessStatusCode.TERMINATED) {
-                    processContext.onProcessEvent(AgentProcessTerminatedEvent(this))
+                    processContext.onProcessEvent(AgentProcessTerminatedEvent(this, reason))
                 }
                 Unit
             }
@@ -391,7 +391,7 @@ abstract class AbstractAgentProcess(
                 if (!processOptions.ephemeral) {
                     platformServices.agentProcessRepository.update(this)
                 }
-                processContext.onProcessEvent(AgentProcessTerminatedEvent(this))
+                processContext.onProcessEvent(AgentProcessTerminatedEvent(this, earlyTermination.reason))
                 return this
             }
             tick()
@@ -573,7 +573,8 @@ abstract class AbstractAgentProcess(
                 if (previousStatus != AgentProcessStatusCode.TERMINATED &&
                     status == AgentProcessStatusCode.TERMINATED
                 ) {
-                    processContext.onProcessEvent(AgentProcessTerminatedEvent(this))
+                    val reason = (_failureInfo as? PlanVetoedEvent)?.reason
+                    processContext.onProcessEvent(AgentProcessTerminatedEvent(this, reason))
                 }
             }
     }
