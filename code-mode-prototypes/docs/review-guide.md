@@ -14,7 +14,7 @@ The planner sees a registered Action. The generated program selects the service 
 | Provider | [Provider contract](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) and [Spring discovery](../services/main/spring/EnableCodeModeServices.kt) |
 | Execution | [Standalone sandbox](../sandbox/README.md), [GraalVM service worker](../providers/javascript-isolate/README.md#service-worker) and [remote worker](../services/remote.md) |
 
-The [branch comparison](https://github.com/embabel/embabel-agent/compare/main...james/feat/code-mode-query-beans)
+The [branch comparison](https://github.com/embabel/embabel-agent/compare/main...james/feat/code-mode)
 shows the changes relative to `main`. The [qualification report](qualification.md)
 records the earlier test runs and their scope.
 

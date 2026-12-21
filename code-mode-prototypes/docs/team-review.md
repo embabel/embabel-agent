@@ -165,20 +165,22 @@ author executable. Fresh calls can incur charges and produce different results.
 
 ## Earlier experiments
 
-Nothing above depends on these older branches. See the [qualification report](qualification.md#native-action-api-verification)
-for this branch's counts and commands. The branches preserve earlier experiments. The earlier worker baseline
-passed 139 prototype tests with 37 opt-in skips. The JavaScript isolate and live local median proof ran separately.
-The [remote service bridge](../services/examples/live/LiveCaller.kt)
-is an opt-in demo for an embedding host. It requires a controller on stdin. A reported callback failure
-can follow a committed effect. Keep reconciliation in the application.
+The original worker tests passed 139 cases and skipped 37 opt-in cases.
+The JavaScript isolate and live median calculation ran separately.
+The [qualification report](qualification.md#native-action-api-verification)
+lists the test configurations, counts and commands.
 
-| Older branches | Review focus |
+The [remote service bridge](../services/examples/live/LiveCaller.kt) requires a
+controller on standard input. A service may commit before the worker reports a
+callback failure. Check the service ledger before retrying.
+
+| Example | Review focus |
 | --- | --- |
-| [Team review](https://github.com/embabel/embabel-agent/tree/james/docs/code-mode-team-guide/code-mode-prototypes) · [JVM arithmetic](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-jvm-evaluator/code-mode-prototypes/providers/integer) · [JS isolate](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-jvm-script/code-mode-prototypes/providers/javascript-isolate) | Review the [in-process boundaries and measurements](local-execution.md). The proposed first provider supports bounded arithmetic. |
-| [Live caller example](../services/examples/live/LiveCaller.kt) | Follow the two annotated calls and the proxy advice. Check the service ledger before retrying. |
-| [Service authorization](hardening.md) and [callback dispatch](../services/remote.md#callback-sequence) | Check the [retry conditions](hardening.md#retry-conditions) and the [caller-thread tests](../services/spring.md#test-results). |
-| [Combined API review](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-query-beans/code-mode-prototypes/docs) · [Shared runtime](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-runtime/code-mode-prototypes) | Review the [Kotlin and Java API](api-review.md) and [execution sequence](architecture.md). Review each use of `withAllApproved()` against the Action scope. |
-| [SpEL](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-spel/code-mode-prototypes) · [SCI](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-sci/code-mode-prototypes) | Compare the [failed median and successful variants](renewal-results.md#median-evaluation-failure). These adapters cover the renewal contract only. |
+| [Integer evaluator](../providers/integer/README.md) and [JavaScript isolate](../providers/javascript-isolate/README.md) | Compare [execution limits and measurements](local-execution.md). |
+| [Live caller](../services/examples/live/LiveCaller.kt) | Follow the two annotated calls and the proxy advice. |
+| [Service authorization](hardening.md) and [callback dispatch](../services/remote.md#callback-sequence) | Check the [retry conditions](hardening.md#retry-conditions) and [caller-thread tests](../services/spring.md#test-results). |
+| [Action API](api-review.md) and [execution sequence](architecture.md) | Check each use of `withAllApproved()` against the declared Action scope. |
+| [SpEL](../services/workers/spel/README.md) and [SCI](../services/workers/sci/README.md) | Compare the [median results](renewal-results.md#median-evaluation-failure). These adapters cover only the renewal contract. |
 
 [contract]: ../sandbox/main/api/ProgramContract.kt
 [action]: ../services/examples/languages/RenewalComparison.kt
