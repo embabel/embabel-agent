@@ -153,5 +153,38 @@ class RecordedPilotTests(unittest.TestCase):
                 self.assertEqual(valid and reads, r["outcome"] == "correct")
 
 
+class MatchedLanguageTest(unittest.TestCase):
+    def setUp(self):
+        self.check = runpy.run_path(str(ROOT / "tools/check-matched-languages.py"))["validate"]
+        path = ROOT / "services/flows/languages/matched.jsonl"
+        self.rows = [json.loads(line, parse_float=Decimal) for line in path.read_text().splitlines()]
+
+    def test_matched_trials_require_failures_and_consistent_prompts(self):
+        self.check(self.rows)
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            self.check([r for r in self.rows if r["outcome"] != "CHECK"])
+        next(r for r in self.rows if r["group"] == "nor")["systemSHA256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "changed system"):
+            self.check(self.rows)
+
+    def test_no_credit_for_an_extra_read_or_an_oracle_repair(self):
+        row = next(r for r in self.rows if r["outcome"] == "WRONG")
+        row["attempts"].append(deepcopy(row["attempts"][0]))
+        with self.assertRaisesRegex(ValueError, "repair after answer"):
+            self.check(self.rows)
+        row["attempts"].pop()
+        passed = next(r for r in self.rows if r["outcome"] == "CORRECT")
+        passed["attempts"][-1]["attempts"].append("incidentDesk.active")
+        with self.assertRaisesRegex(ValueError, "grade mismatch"):
+            self.check(self.rows)
+
+    def test_diagnostic_rechecks_keep_the_original_results(self):
+        replay = next(r["holdouts"] for r in self.rows if any("recheck" in h for h in r["holdouts"]))
+        failed = next(h for h in replay if h.get("status") == "TIMED_OUT")
+        failed.update(failed["recheck"])
+        with self.assertRaisesRegex(ValueError, "invalid timeout"):
+            self.check(self.rows)
+
+
 if __name__ == "__main__":
     unittest.main()

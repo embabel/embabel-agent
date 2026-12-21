@@ -18,9 +18,10 @@ separately. [API and build instructions](docs/review-guide.md) ·
 
 The [typed Lisp pilot](docs/typed-lisp-pilot.md) adds an opt-in JVM default for
 annotated reads. The first live run scored 4/20 for Lisp and 18/20 for JavaScript.
-Supplied Lisp programs handled every test case. See the comparison with three
-tool loops, the follow-up prompt experiment and the reuse failures before
-choosing a runtime.
+In the [follow-up with TypeScript](docs/language-comparison.md), Haiku and
+Sonnet got every report right in both languages after repairs. TypeScript used
+fewer tokens. When we made code optional, Haiku answered all 20 questions
+through direct reads. See the first-draft results before choosing a runtime.
 
 ## Recovery decisions with GPT-6 Luna
 

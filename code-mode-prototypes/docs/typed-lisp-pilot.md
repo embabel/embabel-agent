@@ -2,8 +2,12 @@
 
 Yes. A registered Embabel Action can generate typed Lisp, call approved Spring
 services and return the same Kotlin report without starting a worker. **Keep this
-default opt-in.** The interpreter handled the tasks we gave it. The model often
-failed to write a program it would accept.
+default opt-in.** The interpreter handled the tasks we gave it. With reasoning
+disabled, GPT-6 Luna often failed to write a program it would accept.
+
+[What changed when we tried Haiku, Sonnet and Luna with reasoning enabled?](language-comparison.md)
+The follow-up compares Lisp with checked TypeScript. This first pilot compares
+Lisp with JavaScript and three tool loops.
 
 The [Action](../services/examples/scenarios/ChangeFixture.kt) stays the same.
 
