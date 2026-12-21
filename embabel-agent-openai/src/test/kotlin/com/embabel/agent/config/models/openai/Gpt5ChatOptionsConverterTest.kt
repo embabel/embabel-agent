@@ -59,7 +59,7 @@ class Gpt5ChatOptionsConverterTest {
      */
     @Test
     fun `sends no sampling parameter at all, since the model refuses every one of them`() {
-        val llmo = LlmOptions.withModel(OpenAiModels.GPT_5)
+        val llmo = LlmOptions.withModel(OpenAiModels.GPT_55)
             .withTopP(.2)
             .withPresencePenalty(0.6)
             .withFrequencyPenalty(0.4)

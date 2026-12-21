@@ -18,7 +18,6 @@ package com.embabel.agent.spi.loop
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.progressive.UnfoldingTool
 import com.embabel.agent.spi.loop.support.DefaultToolLoop
-import com.embabel.agent.spi.support.unwrapAs
 import com.embabel.chat.Message
 import com.embabel.chat.ToolResultMessage
 import com.embabel.chat.UserMessage
@@ -31,92 +30,14 @@ import org.junit.jupiter.api.assertThrows
 import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
- * The guide tool fix for issue #2290, run through the same scenarios as
- * [UnfoldedFacadeRecallDecoratorTest], so the two fixes can be compared.
+ * The guide tool: a repeated call to an opened facade gets a list of its inner tools.
  *
- * The guide tool was added in 74491a574 and removed in b94c76df2.
- * When a facade opens, a tool with the facade's name is added next to its inner tools.
+ * When a facade opens, [UnfoldingToolInjectionStrategy] adds a tool with the facade's name
+ * next to its inner tools, in normal and exclusive mode.
  * If the model calls the facade again, the guide answers like any other tool:
  * it lists the inner tools, their descriptions and the usage notes.
- *
- * No production code changes. One decorator adds the guide:
- *
- *     GuideToolStrategyDecorator ── wraps the injection strategy (or a chain)
- *       └─ adds a guide tool named like the facade, built as in 74491a574
- *
- * 74491a574 came before exclusive mode, so it added the guide in normal mode only.
- * Here the guide is added in both modes.
  */
 class UnfoldedFacadeGuideToolTest {
-
-    /**
-     * Wraps the injection strategy. When a facade opens, it adds a guide tool.
-     *
-     * The inner tools are added by the real strategy, not by this decorator.
-     * This decorator only adds one more tool: the guide.
-     */
-    class GuideToolStrategyDecorator(
-        private val delegate: ToolInjectionStrategy,
-    ) : ToolInjectionStrategy {
-
-        override fun evaluate(context: ToolInjectionContext): ToolInjectionResult {
-            // 1. The real strategy runs first. When a facade opens, its result
-            //    removes the facade and adds the facade's inner tools.
-            val result = delegate.evaluate(context)
-
-            // 2. Did a facade just open? Yes if the tool the model just called
-            //    was removed and is an UnfoldingTool.
-            val facade = result.toolsToRemove
-                .find { it.definition.name == context.lastToolCall.toolName }
-                ?.unwrapAs<UnfoldingTool>()
-            if (facade == null) return result
-
-            // 3. Keep only the facade's own inner tools that were added.
-            //    In a chain, toolsToAdd also holds tools from other strategies.
-            //    A selectable facade adds only some of its inner tools.
-            val innerToolNames = facade.innerTools.map { it.definition.name }.toSet()
-            val addedInnerTools = result.toolsToAdd.filter { it.definition.name in innerToolNames }
-            if (addedInnerTools.isEmpty()) return result
-
-            // 4. Add the guide next to the inner tools.
-            //    Nothing else in the result changes.
-            return result.copy(toolsToAdd = result.toolsToAdd + guideTool(facade, addedInnerTools))
-        }
-
-        /**
-         * The guide: a tool with the facade's name.
-         * When the model calls it, it returns [guideText].
-         * Built the same way as createGuideTool in 74491a574.
-         */
-        private fun guideTool(facade: UnfoldingTool, addedInnerTools: List<Tool>): Tool {
-            val toolNames = addedInnerTools.map { it.definition.name }
-            val text = guideText(facade, addedInnerTools)
-            return Tool.of(
-                name = facade.definition.name,
-                description = "Call a specific tool instead: " + toolNames.joinToString(", "),
-            ) { Tool.Result.text(text) }
-        }
-
-        /**
-         * The text the guide returns: each added inner tool with its description,
-         * then the facade's usage notes (childToolUsageNotes), if the developer set any.
-         *
-         * Example, for a facade created with
-         * childToolUsageNotes = "Start with fusedSearch. Use textSearch for exact phrases.":
-         *
-         *     Use one of these tools directly:
-         *     - reference_docs_fusedSearch: search
-         *     - reference_docs_textSearch: search
-         *
-         *     Start with fusedSearch. Use textSearch for exact phrases.
-         */
-        private fun guideText(facade: UnfoldingTool, addedInnerTools: List<Tool>): String {
-            val toolLines = addedInnerTools.map { "- ${it.definition.name}: ${it.definition.description}" }
-            val notes = facade.childToolUsageNotes?.takeIf { it.isNotBlank() }
-            val lines = listOf("Use one of these tools directly:") + toolLines + listOfNotNull(notes?.let { "\n$it" })
-            return lines.joinToString("\n")
-        }
-    }
 
     /** Passes calls to [delegate] and records the tool names sent with each call. */
     private class ToolRecordingSender(private val delegate: MockLlmMessageSender) : LlmMessageSender {
@@ -152,7 +73,7 @@ class UnfoldedFacadeGuideToolTest {
         DefaultToolLoop(
             llmMessageSender = sender,
             objectMapper = jacksonObjectMapper(),
-            injectionStrategy = GuideToolStrategyDecorator(strategy),
+            injectionStrategy = strategy,
             maxIterations = maxIterations,
             toolNotFoundPolicy = AutoCorrectionPolicy(),
         ).execute(
@@ -199,7 +120,7 @@ class UnfoldedFacadeGuideToolTest {
                 MockLlmMessageSender.textResponse("Gave up searching."),
         )
 
-        // Same script as the #2290 reproduction, which throws ToolNotFoundException.
+        // Without the guide tool, this script ends with ToolNotFoundException.
         // Each call finds the guide, so no retry is counted.
         assertDoesNotThrow { run(sender) }
     }
@@ -283,7 +204,6 @@ class UnfoldedFacadeGuideToolTest {
      * The guide for `atlassian` lists `jira`, even after `jira` has opened.
      * That still works: `jira` now has its own guide.
      * The model needs one more call to reach jira_get and jira_create.
-     * The registry fix lists those tools in one reply.
      */
     @Test
     fun `repeated call to outer facade lists the inner facade, whose own guide lists its tools`() {
@@ -360,14 +280,11 @@ class UnfoldedFacadeGuideToolTest {
      *      ├─ search      (inner tool, same name as the facade)
      *      └─ search_deep
      *
-     * After the unfold, the inner `search` and the guide `search` are both added.
-     * The model is sent two tools with the same name.
-     * Many providers reject a request like that.
-     * This is a gap in the loop, not in the guide:
-     * see `without a guide, two new tools with the same name are also both sent`.
+     * No guide is added: the inner `search` already answers to the facade's name,
+     * and a guide would be a second tool named `search`, which many providers reject.
      */
     @Test
-    fun `facade and one of its inner tools share a name - two tools with the same name are sent`() {
+    fun `facade and one of its inner tools share a name - no guide is added`() {
         val search = UnfoldingTool.of(
             name = "search",
             description = "Search tools",
@@ -384,7 +301,7 @@ class UnfoldedFacadeGuideToolTest {
         run(sender, tools = listOf(search))
 
         // Call 1 is the first call after the unfold.
-        assertEquals(2, sender.toolsSent[1].count { it == "search" }, sender.toolsSent[1].toString())
+        assertEquals(listOf("search", "search_deep"), sender.toolsSent[1])
     }
 
     /**
@@ -416,7 +333,7 @@ class UnfoldedFacadeGuideToolTest {
     }
 
     /**
-     * The same gap without a guide tool.
+     * A gap in the loop, left for a later fix.
      *
      * The loop drops a new tool whose name is already in the tool list.
      * It does not check new tools against each other.
@@ -457,11 +374,10 @@ class UnfoldedFacadeGuideToolTest {
         assertEquals(2, sender.toolsSent[1].count { it == "audit_log" }, sender.toolsSent[1].toString())
     }
 
-    // --- Differences from the registry fix ---------------------------------------
+    // --- Costs of the guide -------------------------------------------------------
 
     /**
      * The guide is a real tool, so it is sent with every LLM call after the unfold.
-     * The registry fix adds no tool.
      */
     @Test
     fun `guide is sent as an extra tool with every call after the unfold`() {
@@ -486,7 +402,6 @@ class UnfoldedFacadeGuideToolTest {
 
     /**
      * The guide reply has each tool's description and the facade's usage notes.
-     * The registry fix lists names only.
      */
     @Test
     fun `guide reply includes tool descriptions and usage notes`() {
@@ -513,7 +428,7 @@ class UnfoldedFacadeGuideToolTest {
 
     /**
      * A selectable facade adds only the inner tools its selector picks.
-     * The guide lists only those, as createGuideTool(invokedTool, selectedTools) did in 74491a574.
+     * The guide lists only those.
      */
     @Test
     fun `selectable facade - guide lists only the selected tools`() {
@@ -540,7 +455,7 @@ class UnfoldedFacadeGuideToolTest {
 
     /**
      * Calling the guide over and over is never stopped early.
-     * The loop runs until maxIterations. The registry fix behaves the same way.
+     * The loop runs until maxIterations.
      */
     @Test
     fun `model that keeps calling the guide runs until maxIterations`() {

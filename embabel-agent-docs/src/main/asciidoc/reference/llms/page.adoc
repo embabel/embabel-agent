@@ -54,7 +54,7 @@ Pass that value on the next call through `OpenAiChatOptions.extraBody` using
 val firstResponse = model.call(Prompt("Tell me a short story"))
 
 val continuationOptions = OpenAiChatOptions.builder()
-    .model("gpt-5-pro")
+    .model("gpt-5.5-pro")
     .extraBody(mapOf(OpenAiResponsesOptions.PREVIOUS_RESPONSE_ID to firstResponse.metadata.id))
     .build()
 

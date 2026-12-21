@@ -33,6 +33,7 @@ import com.embabel.common.ai.autoconfig.ProviderInitialization
 import com.embabel.common.ai.autoconfig.RegisteredModel
 import com.embabel.common.ai.model.withAnthropicCacheRateDefaults
 import com.embabel.common.util.ExcludeFromJacocoGeneratedReport
+import com.embabel.common.util.resolveApiKey
 import io.micrometer.observation.ObservationRegistry
 import org.springframework.ai.anthropic.AnthropicChatModel
 import org.springframework.ai.anthropic.AnthropicChatOptions
@@ -127,8 +128,11 @@ class AnthropicModelsConfig(
     @param:Value("\${ANTHROPIC_WORKSPACE_ID:#{null}}")
     private val envWorkspaceId: String? = null,
 ) : AnthropicModelFactory(
-    apiKey = envApiKey ?: properties.apiKey
-        ?: error("Anthropic API key required: set ANTHROPIC_API_KEY env var or embabel.agent.platform.models.anthropic.api-key"),
+    apiKey = resolveApiKey(
+        envApiKey = envApiKey,
+        propertyApiKey = properties.apiKey,
+        missingKeyMessage = "Anthropic API key required: set ANTHROPIC_API_KEY env var or embabel.agent.platform.models.anthropic.api-key",
+    ),
     baseUrl = envBaseUrl ?: properties.baseUrl,
     observationRegistry = observationRegistry.getIfUnique { ObservationRegistry.NOOP },
     restClientBuilder = restClientBuilder,
