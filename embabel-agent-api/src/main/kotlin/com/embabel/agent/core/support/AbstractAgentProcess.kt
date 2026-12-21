@@ -104,7 +104,7 @@ abstract class AbstractAgentProcess(
 
         // Exhaustive when - compile error if new status added
         @Suppress(names=["UNUSED_VARIABLE"])
-        val _forceExhaustive = when (status) {
+        val _forceExhaustive = when (val observed = status) {
             AgentProcessStatusCode.RUNNING,
             AgentProcessStatusCode.NOT_STARTED -> {
                 // Will reach checkpoint - set signal for deferred termination
@@ -115,20 +115,29 @@ abstract class AbstractAgentProcess(
             AgentProcessStatusCode.FAILED,
             AgentProcessStatusCode.TERMINATED -> {
                 // Already in terminal state - ignore
-                logger.info("Process {} already {}, ignoring terminate request", id, status)
+                logger.info("Process {} already {}, ignoring terminate request", id, observed)
             }
             AgentProcessStatusCode.STUCK,
             AgentProcessStatusCode.WAITING,
             AgentProcessStatusCode.PAUSED -> {
-                // No guaranteed next tick - set status immediately
-                logger.info("Terminating process {} (was {}): {}", id, status, reason)
-                val previousStatus = setAndReturnPrevStatus(AgentProcessStatusCode.TERMINATED)
-                // Custom repositories need not inherit the base repository's ephemeral guard.
-                if (!processOptions.ephemeral) {
-                    platformServices.agentProcessRepository.update(this)
-                }
-                if (previousStatus != AgentProcessStatusCode.TERMINATED) {
+                // No guaranteed next tick - set status immediately.
+                // Compare-and-set from the status we just observed, so a kill()
+                // that raced in between wins and is not overwritten by TERMINATED.
+                // The terminated event is published only when this transition
+                // actually happened.
+                logger.info("Terminating process {} (was {}): {}", id, observed, reason)
+                if (compareAndSetStatus(observed, AgentProcessStatusCode.TERMINATED)) {
+                    // Custom repositories need not inherit the base repository's ephemeral guard.
+                    if (!processOptions.ephemeral) {
+                        platformServices.agentProcessRepository.update(this)
+                    }
                     processContext.onProcessEvent(AgentProcessTerminatedEvent(this))
+                } else {
+                    logger.info(
+                        "Process {} changed to {} while terminating, leaving it unchanged",
+                        id,
+                        status,
+                    )
                 }
                 Unit
             }
@@ -284,6 +293,16 @@ abstract class AbstractAgentProcess(
     /** Atomically replace the status and return the value observed before the change. */
     protected fun setAndReturnPrevStatus(status: AgentProcessStatusCode): AgentProcessStatusCode =
         _status.getAndSet(status)
+
+    /**
+     * Atomically move the status from [expected] to [new], returning true only if the status
+     * was still [expected]. A concurrent transition (for example a racing [kill]) makes this
+     * return false and leaves that transition in place.
+     */
+    protected open fun compareAndSetStatus(
+        expected: AgentProcessStatusCode,
+        new: AgentProcessStatusCode,
+    ): Boolean = _status.compareAndSet(expected, new)
 
     override fun kill(): ProcessKilledEvent? {
         // Kill child processes first (recursive)

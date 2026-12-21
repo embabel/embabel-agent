@@ -69,6 +69,21 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
     ) {
         fun forceStatus(status: AgentProcessStatusCode) = setStatus(status)
         fun runIdentifyEarlyTermination(): EarlyTermination? = identifyEarlyTermination()
+
+        /** When set, the next status compare-and-set has a kill() land in its window first. */
+        var killInCompareAndSetWindow = false
+
+        override fun compareAndSetStatus(
+            expected: AgentProcessStatusCode,
+            new: AgentProcessStatusCode,
+        ): Boolean {
+            if (killInCompareAndSetWindow) {
+                killInCompareAndSetWindow = false
+                // Simulate kill() landing after terminateAgent read the status but before its CAS.
+                kill()
+            }
+            return super.compareAndSetStatus(expected, new)
+        }
     }
 
     @Test
@@ -107,6 +122,28 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
             AgentProcessStatusCode.TERMINATED,
             listener.statusAtDelivery,
             "Listener must observe TERMINATED status when the policy-termination event is delivered",
+        )
+    }
+
+    @Test
+    fun `a kill racing terminateAgent on a paused process ends KILLED`() {
+        val listener = EventSavingAgenticEventListener()
+        val process = TestProcess(ProcessOptions(), dummyPlatformServices(eventListener = listener))
+        process.forceStatus(AgentProcessStatusCode.PAUSED)
+
+        // kill() lands after terminateAgent reads PAUSED but before its compare-and-set.
+        process.killInCompareAndSetWindow = true
+        process.terminateAgent("stop now")
+
+        assertEquals(
+            AgentProcessStatusCode.KILLED,
+            process.status,
+            "A concurrent kill must win over terminateAgent, not be overwritten by TERMINATED",
+        )
+        assertEquals(
+            0,
+            listener.processEvents.filterIsInstance<AgentProcessTerminatedEvent>().size,
+            "No terminated event should be published when the transition to TERMINATED did not happen",
         )
     }
 
