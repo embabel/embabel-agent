@@ -2,7 +2,7 @@
 
 This example evaluates a model-authored Clojure expression with `sci.core/eval-string`.
 The trusted outer script runs on [Babashka 1.13.232](https://github.com/babashka/babashka/releases/tag/v1.13.232).
-That release references [SCI revision 45cee712](https://github.com/borkdude/sci/tree/45cee71275b6e00609a5b8a206763f8cb312b657).
+The worker uses the [SCI interpreter](https://github.com/borkdude/sci) bundled with that release.
 The generated expression runs in a separate interpreter context inside the disposable worker.
 
 ## Stage a worker

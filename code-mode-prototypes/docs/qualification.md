@@ -36,7 +36,7 @@ turn on the extra loop requests.
 
 ## Native Action API verification
 
-The [live-model run](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7) used JDK 21 and Maven 3.9.9. It preceded the [supervisor follow-up](#supervisor-and-test-context-verification). The first table covers only the live-model revision. The [per-suite results](native-test-results.csv) summarize the Surefire XML files, omitting empty suite containers. Counts exclude skips. These runs overlap and should not be added.
+The live-model tests used JDK 21 and Maven 3.9.9 before the [supervisor fix](#supervisor-and-test-context-verification). The [per-suite results](native-test-results.csv) record the tested revisions and Surefire counts. They omit empty suite containers. Pass counts exclude skips. The runs overlap.
 
 | Run | Passed | Skipped | What ran |
 | --- | ---: | ---: | --- |
@@ -54,7 +54,7 @@ Five fresh model drafts ran on off-machine Linux workers. See the [captured Java
 
 ### Supervisor and test context verification
 
-The [supervisor follow-up](https://github.com/embabel/embabel-agent/commit/34d442515963699b88608753193525b199f5492e) extends the identity check to the built-in annotated supervisor's direct children. Its results are separate from the earlier live drafts.
+The [identity check](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) now includes the built-in annotated supervisor's direct children. The table reports tests run after that change.
 
 | Run | Passed | Skipped | Evidence |
 | --- | ---: | ---: | --- |
@@ -74,7 +74,7 @@ mvn -f code-mode-prototypes/pom.xml '-Dtest=InvestigationTest,ScopedInvestigatio
 
 ### Reproduce the native runs
 
-For the original naming and test set, see [the live-model revision](https://github.com/embabel/embabel-agent/tree/ecb9fb58bc493e276832e0384e578cb0aea80cb7) from the first table. The commands below use the current example names. They include the original framework entry-point tests and enable the live refund case alongside the other remote examples. The CSV marks remote cases by the worker that each test exercised. A test may also contain local controls. The column counts test cases. Each case can launch multiple workers.
+The [per-suite results](native-test-results.csv) retain the original test names. The commands below use the current example names. They include the original framework entry-point tests and enable the live refund case alongside the other remote examples. The CSV marks remote cases by the worker that each test exercised. A test may also contain local controls. The column counts test cases. Each case can launch multiple workers.
 
 Use JDK 21 and Maven 3.9. Run the [framework build](../README.md#build-and-run) from the same checkout first. The examples below omit the local cache settings. The recorded runs used an isolated Maven repository backed by a prefilled dependency cache. Set `-Dmaven.gitcommitid.skip=true` if the build cannot read Git metadata.
 
@@ -152,17 +152,17 @@ An [earlier independent draft](../services/flows/payout.js) produced [the same b
 
 ## Builds and scope
 
-The framework base was [Agent main at 7c224f2a](https://github.com/embabel/embabel-agent/commit/7c224f2a1f7650170997154a0682a064a49942ac). The API and its required upstream modules were installed into a scratch Maven repository with their tests skipped. Prototype tests were run separately with automatic Surefire reruns disabled. The snapshot build still uses Skills 1.5.5 for the experimental script bridge. The host was macOS ARM64. The live author was a separate model process in an empty directory for each synthetic request. These are overlapping runs. Do not sum their counts.
+These runs used the Agent snapshot before the native Action API. The API and its required upstream modules were installed into a scratch Maven repository with their tests skipped. Prototype tests were run separately with automatic Surefire reruns disabled. The snapshot build still uses Skills 1.5.5 for the experimental script bridge. The host was macOS ARM64. The live author was a separate model process in an empty directory for each synthetic request. These are overlapping runs. Do not sum their counts.
 
-| Revision and lane | Passed | Skipped | What ran |
+| Build and test selection | Passed | Skipped | What ran |
 | --- | ---: | ---: | --- |
-| [2290687f](https://github.com/embabel/embabel-agent/commit/2290687f63f43718ea1ee3bd78716ffb7e5830a0), JDK 21, snapshot API | 209 | 20 | Clean full prototype suite including remote parity, Spring advice, transaction failures, retries and the three live scenarios above. |
-| Same source, JDK 25, snapshot API | 190 | 39 | Clean local prototype suite. Separately the JavaScript isolate passed 9 of 9. A fresh model-written median ran on four datasets and returned 2, 2, 0 and 0. |
-| Same source, JDK 21, [Agent 1.5.5](https://github.com/embabel/embabel-agent/commit/964784a511b2638a3ebadb64a4ad91d53837bc48) | 190 | 39 | Scratch build with the tagged root POM and prototype parent set to 1.5.5. The test classpath used the released API and Skills JARs. |
-| [36b4a480](https://github.com/embabel/embabel-agent/commit/36b4a4800dfdfc0bb421cea566d936787ce4e1c8), JDK 21, binary check | 45 | 6 | Thirteen selected test classes compiled against [41d8cd45](https://github.com/embabel/embabel-agent/commit/41d8cd457e7668bdef3f753422a1caf20fa0d79c) and run with the replacement JAR. The first run against 2290687f failed once with `NoSuchMethodError` on Kotlin's internal catalog default method. Restoring the overload fixed the same precompiled tests. |
-| 36b4a480, JDK 21, final snapshot API check | 190 | 39 | Clean local prototype suite after the overload fix. |
-| 36b4a480, JDK 21, focused integration check | 41 | 0 | Eight suites covering the service grant race, Java decisions, opt-in rules, payout with a new live draft, service parity, transactions, environment selection and remote worker loss. |
-| 36b4a480, separate JDK 21 integer build | 10 | 0 | Four evaluator tests and six worker tests using an installed prototype JAR. The production SPI still needs extraction. |
+| JDK 21, initial snapshot | 209 | 20 | Clean full prototype suite including remote parity, Spring advice, transaction failures, retries and the three live scenarios above. |
+| JDK 25, same snapshot | 190 | 39 | Clean local prototype suite. Separately the JavaScript isolate passed 9 of 9. A fresh model-written median ran on four datasets and returned 2, 2, 0 and 0. |
+| JDK 21, same source with [Agent 1.5.5](https://github.com/embabel/embabel-agent/tree/v1.5.5) | 190 | 39 | Scratch build with the tagged root POM and prototype parent set to 1.5.5. The test classpath used the released API and Skills JARs. |
+| JDK 21, binary compatibility | 45 | 6 | Thirteen test classes compiled against an earlier API ran with the replacement JAR. The initial snapshot produced one `NoSuchMethodError` on Kotlin's internal catalog default method. Restoring the overload fixed the same precompiled tests. |
+| JDK 21, snapshot after the overload fix | 190 | 39 | Clean local prototype suite after the overload fix. |
+| JDK 21, focused integration check | 41 | 0 | Eight suites covering the service grant race, Java decisions, opt-in rules, payout with a new live draft, service parity, transactions, environment selection and remote worker loss. |
+| JDK 21, separate integer build | 10 | 0 | Four evaluator tests and six worker tests using an installed prototype JAR. The production SPI still needs extraction. |
 
 All successful runs had zero errors and failures. The live lane's 20 skips were separately gated renewal-language, replay and other author experiments, including SpEL and SCI. Local runs also skipped remote tests. The runs excluded the full framework suite, Windows CI, external security review, production databases and artifact promotion.
 

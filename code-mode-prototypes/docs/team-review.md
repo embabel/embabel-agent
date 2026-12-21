@@ -166,7 +166,7 @@ author executable. Fresh calls can incur charges and produce different results.
 ## Earlier experiments
 
 Nothing above depends on these older branches. See the [qualification report](qualification.md#native-action-api-verification)
-for this branch's counts and commands. The branches preserve earlier experiments. The earlier [worker baseline][baseline]
+for this branch's counts and commands. The branches preserve earlier experiments. The earlier worker baseline
 passed 139 prototype tests with 37 opt-in skips. The JavaScript isolate and live local median proof ran separately.
 The [remote service bridge](../services/examples/live/LiveCaller.kt)
 is an opt-in demo for an embedding host. It requires a controller on stdin. A reported callback failure
@@ -176,11 +176,10 @@ can follow a committed effect. Keep reconciliation in the application.
 | --- | --- |
 | [Team review](https://github.com/embabel/embabel-agent/tree/james/docs/code-mode-team-guide/code-mode-prototypes) · [JVM arithmetic](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-jvm-evaluator/code-mode-prototypes/providers/integer) · [JS isolate](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-jvm-script/code-mode-prototypes/providers/javascript-isolate) | Review the [in-process boundaries and measurements](local-execution.md). The proposed first provider supports bounded arithmetic. |
 | [Live caller example](../services/examples/live/LiveCaller.kt) | Follow the two annotated calls and the proxy advice. Check the service ledger before retrying. |
-| [Hardening](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-hardening/code-mode-prototypes) · [Contract change](https://github.com/embabel/embabel-agent/commit/488cb1f681787c42afda3f3f76e03d36ffe512f6) · [Transport change](https://github.com/embabel/embabel-agent/commit/e1f6c2f42751eb08ec1612cfc1dfa1790b2b69ad) | Start with the [policy and failure cases](hardening.md). Check the proposed deployment requirements. |
+| [Service authorization](hardening.md) and [callback dispatch](../services/remote.md#callback-sequence) | Check the [retry conditions](hardening.md#retry-conditions) and the [caller-thread tests](../services/spring.md#test-results). |
 | [Combined API review](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-query-beans/code-mode-prototypes/docs) · [Shared runtime](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-runtime/code-mode-prototypes) | Review the [Kotlin and Java API](api-review.md) and [execution sequence](architecture.md). Review each use of `withAllApproved()` against the Action scope. |
 | [SpEL](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-spel/code-mode-prototypes) · [SCI](https://github.com/embabel/embabel-agent/tree/james/feat/code-mode-sci/code-mode-prototypes) | Compare the [failed median and successful variants](renewal-results.md#median-evaluation-failure). These adapters cover the renewal contract only. |
 
-[baseline]: https://github.com/embabel/embabel-agent/tree/cc8a788308cc49a642b13382ca70fb427cc85e25/code-mode-prototypes
 [contract]: ../sandbox/main/api/ProgramContract.kt
 [action]: ../services/examples/languages/RenewalComparison.kt
 [standalone]: ../sandbox/examples/java/JavaCodeModeTest.java

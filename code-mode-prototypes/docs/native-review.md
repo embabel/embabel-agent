@@ -19,11 +19,11 @@ A developer declares the operations once, beside the agent or Action. The framew
 - [Kotlin and Java API](api-review.md#declared-service-scope) shows the class default, the narrower sibling Action and the Java class token.
 - [Spring registration](api-review.md#provider-registration) shows the one provider bean. There is no delegate, agent constructor dependency or implicit bean scanning for guest functions.
 - [Provider contract](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) defines the request. [Service provider](../services/main/api/ProgrammingEnvironment.kt) shows how to project the catalog. [Standalone authoring](../services/main/api/ServicePrograms.kt) is a separate, application-controlled path.
-- [Qualification](qualification.md#native-action-api-verification) gives the tested revision, commands, pass counts and skips. Read the [authorization evidence](method-security.md) before considering writes.
+- [Qualification](qualification.md#native-action-api-verification) gives the test configurations, commands, pass counts and skips. Read the [authorization evidence](method-security.md) before considering writes.
 
 ## Remote tests
 
-These are the model's five JavaScript drafts for the [reviewed implementation](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7). They ran in separate Linux workers with the same host API. The worker received bindings to host callbacks. Spring beans, database connections and the caller's credentials stayed in the host process. The examples used synthetic inputs.
+The [live-model tests](qualification.md#native-action-api-verification) produced five JavaScript drafts. They ran in separate Linux workers with the same host API. The worker received bindings to host callbacks. Spring beans, database connections and the caller's credentials stayed in the host process. The examples used synthetic inputs.
 
 | Action | What happened |
 | --- | --- |
@@ -143,7 +143,7 @@ function main(input) {
 
 ## API revisions
 
-The review covered the [initial change](https://github.com/embabel/embabel-agent/compare/fd466c6ea3ac57ff2e4d9557fb7da64f95cbfb7c...5905e2a66d7379383bf1bb228bb3672c94ba471f) and the [revised change](https://github.com/embabel/embabel-agent/compare/fd466c6ea3ac57ff2e4d9557fb7da64f95cbfb7c...ecb9fb58bc493e276832e0384e578cb0aea80cb7). The [correction commit](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7) isolates the response to the first pass.
+The [Action API](api-review.md) and [registration tests](qualification.md#native-action-api-verification) cover the revised scope and invocation rules.
 
 | Finding | Resolution | Evidence |
 | --- | --- | --- |
@@ -156,7 +156,7 @@ The review covered the [initial change](https://github.com/embabel/embabel-agent
 
 ## Findings on the revised API
 
-An independent check identified a compatibility issue for annotated agents with `PlannerType.SUPERVISOR`. The platform registers a synthetic supervisor while its tool and goal methods run as their original Actions. The original identity check refused those calls. The [follow-up](https://github.com/embabel/embabel-agent/commit/34d442515963699b88608753193525b199f5492e) includes the supervisor's direct children in the unique identity check. See [follow-up evidence](qualification.md#supervisor-and-test-context-verification). The [supervisor test](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) covers two distinct selections, another agent's same-named child and duplicate membership.
+The platform registers a synthetic supervisor for `PlannerType.SUPERVISOR`. Its tool and goal methods run as their original Actions. The original identity check refused those calls. The [provider](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) now includes the supervisor's direct children in the identity check. The [supervisor test](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) covers two distinct selections, another agent's same-named child and duplicate membership. See the [test results](qualification.md#supervisor-and-test-context-verification).
 
 | Topic | Decision |
 | --- | --- |

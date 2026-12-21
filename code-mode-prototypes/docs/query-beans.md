@@ -101,7 +101,7 @@ One model request produced eight executions in distinct off-machine Linux x64 No
 
 ## Verification record
 
-The original query measurements predate the native Action API. The example ran against Agent revision `ac805a1246699317a7410ac999f780ae08788ebc`. Each synthetic prompt started a separate model process. The model never received fixture rows. The host used JDK 21, Spring, SQLite JDBC 3.53.4.0 and a disposable Neo4j 5.26.21 database. JavaScript ran off-machine. The host owned the database connections and the virtual provider.
+The original query measurements predate the native Action API. Each synthetic prompt started a separate model process. The model never received fixture rows. The host used JDK 21, Spring, SQLite JDBC 3.53.4.0 and a disposable Neo4j 5.26.21 database. JavaScript ran off-machine. The host owned the database connections and the virtual provider.
 
 | Successful remote runs | Model requests | Distinct workers |
 | --- | ---: | ---: |
