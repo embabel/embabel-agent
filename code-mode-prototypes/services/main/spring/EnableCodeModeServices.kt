@@ -1,25 +1,29 @@
 package com.embabel.agent.codemode.prototype.services.spring
 
 import com.embabel.agent.api.annotation.CodeModeRead
+import com.embabel.agent.codemode.prototype.sandbox.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.services.api.ActionCatalog
 import com.embabel.agent.codemode.prototype.services.api.AgentCatalog
 import com.embabel.agent.codemode.prototype.services.api.ProgrammingEnvironment
 import com.embabel.agent.codemode.prototype.services.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.services.api.ServiceSandbox
+import com.embabel.agent.codemode.prototype.services.spi.DefaultServiceRuntime
 import com.embabel.agent.spi.codemode.CodeModeProvider
 import com.embabel.agent.spi.codemode.CodeModeRequest
 import org.springframework.aop.scope.ScopedProxyFactoryBean
 import org.springframework.aop.scope.ScopedProxyUtils
 import org.springframework.aop.support.AopUtils
+import org.springframework.beans.factory.BeanFactoryUtils
 import org.springframework.beans.factory.FactoryBean
 import org.springframework.beans.factory.SmartInitializingSingleton
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory
 import org.springframework.context.annotation.Import
 import org.springframework.util.ClassUtils
+import java.util.ServiceLoader
 
 /**
  * Opt in to all annotated reads in this Spring context as the default for code mode.
- * Supply a ServiceSandbox bean. An agent, Action or invocation can narrow this default.
+ * Supply a ServiceSandbox bean or install one default provider. An agent, Action or invocation can narrow this default.
  * Use an explicit ProgrammingEnvironment for caller-specific catalogs or write grants.
  */
 @Target(AnnotationTarget.CLASS)
@@ -29,7 +33,6 @@ import org.springframework.util.ClassUtils
 annotation class EnableCodeModeServices
 
 internal class ScannedCodeModeProvider(
-    private val sandbox: ServiceSandbox,
     private val beans: ConfigurableListableBeanFactory,
 ) : CodeModeProvider, SmartInitializingSingleton {
     @Volatile private var environment: ProgrammingEnvironment? = null
@@ -45,6 +48,18 @@ internal class ScannedCodeModeProvider(
             beans.getBean(name)
         }
         val catalog = ServiceCatalog.of(*services.toTypedArray()).readOnly()
+        fun present(type: Class<*>) =
+            BeanFactoryUtils.beanNamesForTypeIncludingAncestors(beans, type, true, true).isNotEmpty()
+        // Failed, ambiguous and unavailable explicit beans are configuration errors.
+        val sandbox = when {
+            present(ServiceSandbox::class.java) -> beans.getBean(ServiceSandbox::class.java)
+            present(SandboxProvider::class.java) -> ServiceSandbox(beans.getBean(SandboxProvider::class.java))
+            else -> {
+                val defaults = ServiceLoader.load(DefaultServiceRuntime::class.java, beans.beanClassLoader).toList()
+                check(defaults.size == 1) { "Configure a ServiceSandbox or install exactly one default service runtime" }
+                defaults.single().sandbox()
+            }
+        }
         environment = ProgrammingEnvironment(sandbox) { catalog }
     }
 

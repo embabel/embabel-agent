@@ -1,14 +1,22 @@
 package com.embabel.agent.codemode.prototype.services.spi
 
+import com.embabel.agent.codemode.prototype.sandbox.api.Execution
 import com.embabel.agent.codemode.prototype.sandbox.api.JAVASCRIPT_ABI
 import com.embabel.agent.codemode.prototype.services.api.ServiceFunction
+import com.embabel.agent.codemode.prototype.services.api.ServiceSandbox
 
 /** Describe and link one calling convention. Never pass a managed receiver or a grant to a worker. */
 interface ServiceLanguage {
     val id: String
+    val execution: Execution get() = Execution.WORKER
     fun validate(functions: List<ServiceFunction>, input: String, result: String) {}
     fun instructions(functions: List<ServiceFunction>, input: String, result: String): String
-    fun link(source: String, functions: List<ServiceFunction>): String
+    fun link(source: String, functions: List<ServiceFunction>, input: String, result: String): String
+}
+
+/** An optional installed default. Explicit application configuration always takes precedence. */
+fun interface DefaultServiceRuntime {
+    fun sandbox(): ServiceSandbox
 }
 
 object JavaScript : ServiceLanguage {
@@ -29,7 +37,7 @@ object JavaScript : ServiceLanguage {
 
     // All interpolated names are validated identifiers. Descriptions and application data stay out of source.
     // The host checks every operation independently of the convenience functions in the guest.
-    override fun link(source: String, functions: List<ServiceFunction>): String {
+    override fun link(source: String, functions: List<ServiceFunction>, input: String, result: String): String {
         val services = functions.groupBy { it.service }
         val parameters = (listOf("input") + services.keys).joinToString(", ")
         val bindings = services.values.map { methods ->

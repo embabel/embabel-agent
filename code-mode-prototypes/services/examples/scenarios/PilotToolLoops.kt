@@ -51,6 +51,7 @@ internal enum class PilotRoute { CODE_MODE, EMBABEL, SPRING_AI, LANGCHAIN4J }
 
 internal fun pilotRoutes(): List<PilotRoute> = when (System.getenv("CODE_MODE_MATRIX")) {
     null -> listOf(PilotRoute.CODE_MODE, PilotRoute.EMBABEL, PilotRoute.SPRING_AI)
+    "language-controls" -> listOf(PilotRoute.EMBABEL, PilotRoute.SPRING_AI, PilotRoute.LANGCHAIN4J)
     "langchain4j" -> listOf(PilotRoute.LANGCHAIN4J)
     "graal-four" -> {
         GraalProvider() // Fail before any paid turn if the worker build is missing.

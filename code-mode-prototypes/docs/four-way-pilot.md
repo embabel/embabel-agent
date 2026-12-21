@@ -1,5 +1,10 @@
 # One Action handled three recovery requests with the same Spring services
 
+The [follow-up with typed Lisp](typed-lisp-pilot.md) repeated all four routes
+and added a fifth. JavaScript passed 10/12 recovery trials in that run and
+12/12 here. The two sets of measurements are separate.
+
+
 A retention team has three existing Spring services. One supplies spending history,
 one identifies open complaints and one returns replacement stock. The [registered
 Action](../services/examples/scenarios/ChangeFixture.kt) can ask for those reads.

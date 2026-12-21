@@ -62,6 +62,7 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
         functions.map { Operation(it.operation, it.declaration(), it.maxCalls, it.isWrite) },
         { request -> bind(request) },
         languageId = language.id,
+        execution = language.execution,
     )
 
     internal fun validate() {

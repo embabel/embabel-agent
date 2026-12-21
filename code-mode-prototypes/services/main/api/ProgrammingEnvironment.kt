@@ -1,7 +1,6 @@
 package com.embabel.agent.codemode.prototype.services.api
 
 import com.embabel.agent.api.common.OperationContext
-import com.embabel.agent.codemode.prototype.services.spi.JavaScript
 import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 import com.embabel.agent.spi.codemode.CodeModeProvider
 import com.embabel.agent.spi.codemode.CodeModeRequest
@@ -10,7 +9,7 @@ import java.util.function.Function
 /** A platform bean. Only the registered selection is retained, never a process or its grants. */
 class ProgrammingEnvironment @JvmOverloads constructor(
     private val sandbox: ServiceSandbox,
-    private val language: ServiceLanguage = JavaScript,
+    private val language: ServiceLanguage = sandbox.defaultLanguage,
     private val bindings: Function<OperationContext, ServiceCatalog>,
 ) : CodeModeProvider {
 

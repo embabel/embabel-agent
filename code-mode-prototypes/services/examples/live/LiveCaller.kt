@@ -120,7 +120,9 @@ fun main(args: Array<String>) {
                 program
             }
             val program = authored.getOrNull()
-            val linked = program?.let { JavaScript.link(it.source, catalog.functions) }
+            val linked = program?.let {
+                JavaScript.link(it.source, catalog.functions, environment.contract.entry, environment.contract.result)
+            }
             if (linked != null) Files.writeString(output.resolve("linked.js"), linked)
             val linkedHash = linked?.let { RemoteProvider.sha256(it) }
             Files.newBufferedWriter(output.resolve("trace.jsonl")).use { trace ->

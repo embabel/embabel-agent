@@ -126,7 +126,7 @@ internal class PilotOpenAi(
         } finally {
             val model = body.path("model")
             turns += PilotTurn(started, Duration.ofNanos(System.nanoTime() - timer).toMillis(), status,
-                if (model.isString) model.stringValue() else null, stop, pilotOpenAiUsage(body))
+                if (model.isString) model.stringValue() else null, stop, pilotOpenAiUsage(body), body.get("usage"))
         }
     }
 }

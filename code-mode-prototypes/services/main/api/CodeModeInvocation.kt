@@ -4,7 +4,6 @@ import com.embabel.agent.api.codemode.CodeMode
 import com.embabel.agent.api.codemode.ResultAssessment
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.sandbox.api.Outcome
-import com.embabel.agent.codemode.prototype.services.spi.JavaScript
 import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 import tools.jackson.databind.JsonNode
 import java.util.function.Predicate
@@ -15,7 +14,7 @@ class CodeModeInvocation internal constructor(
     private val author: ServicePrograms,
     private val sandbox: ServiceSandbox,
     private val catalog: ServiceCatalog? = null,
-    private val language: ServiceLanguage = JavaScript,
+    private val language: ServiceLanguage = sandbox.defaultLanguage,
     private val registered: Boolean = false,
     private val selections: Map<String, ServiceCatalog> = emptyMap(),
     private val allApproved: Boolean = false,

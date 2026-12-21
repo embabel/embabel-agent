@@ -12,7 +12,9 @@ import java.time.Duration
 import java.util.HexFormat
 import java.util.function.Function
 
-enum class Control { HOST_CALLS_ONLY, SEPARATE_PROCESS, WORKER_TIMEOUT, NO_NETWORK }
+enum class Control { HOST_CALLS_ONLY, SEPARATE_PROCESS, WORKER_TIMEOUT, NO_NETWORK, CHECKED_READS }
+
+enum class Execution { WORKER, CHECKED_INTERPRETER }
 
 const val JAVASCRIPT_ABI = "service-js/1"
 
@@ -37,13 +39,22 @@ class ProgramContract<I : Any, O : Any> @JvmOverloads constructor(
     requires: Set<Control> = emptySet(),
     val deadline: Duration = Duration.ofSeconds(5),
     val languageId: String = JAVASCRIPT_ABI,
+    val execution: Execution = Execution.WORKER,
 ) {
     val operations: List<Operation> = java.util.List.copyOf(operations)
     val requires: Set<Control> = java.util.Set.copyOf(
-        requires + setOf(Control.HOST_CALLS_ONLY, Control.SEPARATE_PROCESS, Control.WORKER_TIMEOUT)
+        requires + when (execution) {
+            Execution.WORKER -> setOf(Control.HOST_CALLS_ONLY, Control.SEPARATE_PROCESS, Control.WORKER_TIMEOUT)
+            Execution.CHECKED_INTERPRETER -> setOf(Control.HOST_CALLS_ONLY, Control.CHECKED_READS)
+        }
     )
 
     init {
+        if (execution == Execution.CHECKED_INTERPRETER) {
+            require(languageId != JAVASCRIPT_ABI && operations.none { it.isWrite }) {
+                "In-process execution requires a checked, read-only language"
+            }
+        }
         require(version.isNotBlank() && deadline.isPositive && languageId.isNotBlank())
         require(runCatching { deadline.toNanos() }.isSuccess) { "Deadline exceeds nanosecond range" }
         require(operations.distinctBy { it.name }.size == operations.size)
@@ -51,6 +62,7 @@ class ProgramContract<I : Any, O : Any> @JvmOverloads constructor(
 
     // Preserve existing read contracts. A write can never share a fingerprint with a read.
     internal val fingerprint = digest(buildList {
+        if (execution != Execution.WORKER) add(execution.name)
         val hasWrites = operations.any { it.isWrite }
         // Keep the existing JS digest. All other calling conventions have a separate domain.
         if (languageId == JAVASCRIPT_ABI) add(if (hasWrites) "js-main/2" else "js-main/1")
@@ -63,10 +75,10 @@ class ProgramContract<I : Any, O : Any> @JvmOverloads constructor(
     })
 
     fun requiring(control: Control) =
-        ProgramContract(version, entry, result, operations, bind, requires + control, deadline, languageId)
+        ProgramContract(version, entry, result, operations, bind, requires + control, deadline, languageId, execution)
 
     fun without(operation: String) =
-        ProgramContract(version, entry, result, operations.filterNot { it.name == operation }, bind, requires, deadline, languageId)
+        ProgramContract(version, entry, result, operations.filterNot { it.name == operation }, bind, requires, deadline, languageId, execution)
 }
 
 /** Only the projected input crosses the boundary. The host retains the evidence for judgment. */

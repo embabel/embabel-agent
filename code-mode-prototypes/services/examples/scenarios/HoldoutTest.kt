@@ -31,7 +31,7 @@ data class HoldoutCase(
 }
 
 class HoldoutTest {
-    private fun cases(): List<HoldoutCase> {
+    internal fun cases(): List<HoldoutCase> {
         val path = Path.of("services", "flows", "recovery", "holdout.json")
         val cases = pilotJson.readValue(Files.readString(path), Array<HoldoutCase>::class.java).toList()
         require(cases.size == 6 && cases.map { it.name }.distinct().size == cases.size)

@@ -1,0 +1,419 @@
+{
+  "sql": {
+    "LISP": {
+      "trials": 8,
+      "outcomes": {
+        "wrong": 2,
+        "correct": 4,
+        "error": 2
+      },
+      "model_requests": 16,
+      "http_statuses": {
+        "200": 16
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 6516,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 5566,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 0,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 9624,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.0046376",
+      "list_price_usd_per_correct": "0.0011594",
+      "total_tokens": 21706,
+      "tokens_per_correct": 5426.5,
+      "model_elapsed_ms": 47405,
+      "median_trial_ms": 6338.5,
+      "attempted_service_calls": 26,
+      "completed_service_calls": 26,
+      "final_correct": 4,
+      "first_check_passed": 2,
+      "first_correct": 0,
+      "repairs": 8,
+      "trials_repaired": 6,
+      "draft_stages": {
+        "ANSWER": 6,
+        "CHECK": 10
+      },
+      "trials_without_draft": 0
+    },
+    "CODE_MODE": {
+      "trials": 8,
+      "outcomes": {
+        "correct": 8
+      },
+      "model_requests": 8,
+      "http_statuses": {
+        "200": 8
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 4084,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 2847,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 0,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 0,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.0018319",
+      "list_price_usd_per_correct": "0.0002289875",
+      "total_tokens": 6931,
+      "tokens_per_correct": 866.375,
+      "model_elapsed_ms": 22384,
+      "median_trial_ms": 4230.0,
+      "attempted_service_calls": 26,
+      "completed_service_calls": 26,
+      "final_correct": 8,
+      "first_check_passed": 8,
+      "first_correct": 8,
+      "repairs": 0,
+      "trials_repaired": 0,
+      "draft_stages": {
+        "ANSWER": 8
+      },
+      "trials_without_draft": 0
+    },
+    "EMBABEL": {
+      "trials": 8,
+      "outcomes": {
+        "wrong": 1,
+        "correct": 7
+      },
+      "model_requests": 24,
+      "http_statuses": {
+        "200": 24
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 11032,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 2478,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 7521,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 4607,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.002993285",
+      "list_price_usd_per_correct": "0.0004276121428571428571428571429",
+      "total_tokens": 25638,
+      "tokens_per_correct": 3662.5714285714284,
+      "model_elapsed_ms": 34542,
+      "median_trial_ms": 4250.0,
+      "attempted_service_calls": 25,
+      "completed_service_calls": 25,
+      "final_correct": 7
+    },
+    "SPRING_AI": {
+      "trials": 8,
+      "outcomes": {
+        "wrong": 2,
+        "correct": 6
+      },
+      "model_requests": 24,
+      "http_statuses": {
+        "200": 24
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 12012,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 2487,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 6486,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 4677,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.003094185",
+      "list_price_usd_per_correct": "0.0005156975",
+      "total_tokens": 25662,
+      "tokens_per_correct": 4277.0,
+      "model_elapsed_ms": 33992,
+      "median_trial_ms": 4324.0,
+      "attempted_service_calls": 28,
+      "completed_service_calls": 28,
+      "final_correct": 6
+    },
+    "LANGCHAIN4J": {
+      "trials": 8,
+      "outcomes": {
+        "wrong": 2,
+        "correct": 6
+      },
+      "model_requests": 27,
+      "http_statuses": {
+        "200": 27
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 12026,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 2512,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 8606,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 5728,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.00326066",
+      "list_price_usd_per_correct": "0.0005434433333333333333333333333",
+      "total_tokens": 28872,
+      "tokens_per_correct": 4812.0,
+      "model_elapsed_ms": 37175,
+      "median_trial_ms": 5081.0,
+      "attempted_service_calls": 30,
+      "completed_service_calls": 28,
+      "final_correct": 6
+    }
+  },
+  "recovery": {
+    "LISP": {
+      "trials": 12,
+      "outcomes": {
+        "error": 12
+      },
+      "model_requests": 34,
+      "http_statuses": {
+        "200": 34
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 10659,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 15235,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 0,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 24346,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.01172665",
+      "list_price_usd_per_correct": null,
+      "total_tokens": 50240,
+      "tokens_per_correct": null,
+      "model_elapsed_ms": 111336,
+      "median_trial_ms": 10340.5,
+      "attempted_service_calls": 0,
+      "completed_service_calls": 0,
+      "final_correct": 0,
+      "first_check_passed": 0,
+      "first_correct": 0,
+      "repairs": 22,
+      "trials_repaired": 11,
+      "draft_stages": {
+        "CHECK": 33
+      },
+      "trials_without_draft": 1
+    },
+    "CODE_MODE": {
+      "trials": 12,
+      "outcomes": {
+        "correct": 10,
+        "error": 2
+      },
+      "model_requests": 14,
+      "http_statuses": {
+        "200": 14
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 5402,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 11195,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 0,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 2504,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.0064507",
+      "list_price_usd_per_correct": "0.00064507",
+      "total_tokens": 19101,
+      "tokens_per_correct": 1910.1,
+      "model_elapsed_ms": 66169,
+      "median_trial_ms": 5725.0,
+      "attempted_service_calls": 30,
+      "completed_service_calls": 30,
+      "final_correct": 10,
+      "first_check_passed": 10,
+      "first_correct": 10,
+      "repairs": 2,
+      "trials_repaired": 1,
+      "draft_stages": {
+        "ANSWER": 10,
+        "CHECK": 3
+      },
+      "trials_without_draft": 1
+    },
+    "EMBABEL": {
+      "trials": 12,
+      "outcomes": {
+        "wrong": 8,
+        "error": 2,
+        "correct": 2
+      },
+      "model_requests": 24,
+      "http_statuses": {
+        "200": 24
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 5624,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 1292,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 13149,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 2609,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.001666015",
+      "list_price_usd_per_correct": "0.0008330075",
+      "total_tokens": 22674,
+      "tokens_per_correct": 11337.0,
+      "model_elapsed_ms": 55104,
+      "median_trial_ms": 4026.5,
+      "attempted_service_calls": 36,
+      "completed_service_calls": 36,
+      "final_correct": 2
+    },
+    "SPRING_AI": {
+      "trials": 12,
+      "outcomes": {
+        "correct": 3,
+        "wrong": 9
+      },
+      "model_requests": 32,
+      "http_statuses": {
+        "200": 32
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 5648,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 1466,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 23915,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 2877,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.001896575",
+      "list_price_usd_per_correct": "0.0006321916666666666666666666667",
+      "total_tokens": 33906,
+      "tokens_per_correct": 11302.0,
+      "model_elapsed_ms": 64590,
+      "median_trial_ms": 4116.5,
+      "attempted_service_calls": 36,
+      "completed_service_calls": 36,
+      "final_correct": 3
+    },
+    "LANGCHAIN4J": {
+      "trials": 12,
+      "outcomes": {
+        "wrong": 12
+      },
+      "model_requests": 34,
+      "http_statuses": {
+        "200": 34
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 5654,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 1733,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 26530,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 3095,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.002084075",
+      "list_price_usd_per_correct": null,
+      "total_tokens": 37012,
+      "tokens_per_correct": null,
+      "model_elapsed_ms": 71394,
+      "median_trial_ms": 6284.5,
+      "attempted_service_calls": 36,
+      "completed_service_calls": 36,
+      "final_correct": 0
+    }
+  }
+}

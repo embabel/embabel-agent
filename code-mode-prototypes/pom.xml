@@ -20,6 +20,7 @@
     <description>Isolated typed sandbox and service catalog experiments.</description>
 
     <properties>
+        <prototype.output>target</prototype.output>
         <maven.deploy.skip>true</maven.deploy.skip>
         <maven.install.skip>true</maven.install.skip>
         <spotbugs.skip>true</spotbugs.skip>
@@ -111,6 +112,7 @@
     </dependencies>
 
     <build>
+        <directory>${project.basedir}/${prototype.output}</directory>
         <testSourceDirectory>sandbox/examples</testSourceDirectory>
         <plugins>
             <plugin>
@@ -163,4 +165,49 @@
             </plugin>
         </plugins>
     </build>
+    <profiles>
+        <profile>
+            <id>typed-lisp</id>
+            <!-- A subsequent ordinary package must never inherit the runtime registration. -->
+            <properties>
+                <prototype.output>target/typed-lisp</prototype.output>
+            </properties>
+            <dependencies>
+                <dependency>
+                    <groupId>local.embabel</groupId>
+                    <artifactId>typed-lisp</artifactId>
+                    <version>0.2-bac30e0-jdk21</version>
+                </dependency>
+            </dependencies>
+            <build>
+                <resources>
+                    <resource><directory>providers/typed-lisp/resources</directory></resource>
+                </resources>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jetbrains.kotlin</groupId>
+                        <artifactId>kotlin-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>compile</id>
+                                <configuration>
+                                    <sourceDirs combine.children="append">
+                                        <source>providers/typed-lisp/main</source>
+                                    </sourceDirs>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>test-compile</id>
+                                <configuration>
+                                    <sourceDirs combine.children="append">
+                                        <source>providers/typed-lisp/examples</source>
+                                    </sourceDirs>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

@@ -191,7 +191,7 @@ class ChangePilotTest {
             "modelTurns" to model.turns.map { turn ->
                 mapOf("startedAt" to turn.startedAt.toString(), "elapsedMs" to turn.elapsedMs,
                     "httpStatus" to turn.status, "model" to turn.model, "stopReason" to turn.stopReason,
-                    "usage" to turn.usage)
+                    "usage" to turn.usage, "rawUsage" to turn.rawUsage)
             },
         )
     }

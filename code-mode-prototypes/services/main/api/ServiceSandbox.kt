@@ -8,6 +8,8 @@ import com.embabel.agent.codemode.prototype.sandbox.api.Program
 import com.embabel.agent.codemode.prototype.sandbox.api.Sandbox
 import com.embabel.agent.codemode.prototype.sandbox.api.SandboxPolicy
 import com.embabel.agent.codemode.prototype.sandbox.spi.SandboxProvider
+import com.embabel.agent.codemode.prototype.services.spi.JavaScript
+import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 
 /** Dispatch on the waiting caller so service context is independent of the selected receivers. */
 open class ServiceSandbox(
@@ -24,6 +26,7 @@ open class ServiceSandbox(
 
     constructor(provider: SandboxProvider, vararg required: Control) : this(provider, SandboxPolicy(), *required)
 
+    internal val defaultLanguage: ServiceLanguage = provider as? ServiceLanguage ?: JavaScript
     private val runtime = Sandbox(provider, callbacks = callbacks, policy = policy)
     private val requirements = required.toSet()
 
@@ -56,7 +59,7 @@ open class ServiceSandbox(
         hostRefusal(environment)?.let { return it }
         environment.validate()
         return runtime.runLinked(contract(environment), program, input) {
-            environment.language.link(it, environment.functions)
+            environment.language.link(it, environment.functions, environment.contract.entry, environment.contract.result)
         }
     }
 }

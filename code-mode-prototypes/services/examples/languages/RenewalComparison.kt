@@ -43,7 +43,7 @@ internal abstract class RenewalLanguage : ServiceLanguage {
         )) { "This worker requires the three renewal reads" }
     }
 
-    final override fun link(source: String, functions: List<ServiceFunction>) = source
+    final override fun link(source: String, functions: List<ServiceFunction>, input: String, result: String) = source
 }
 
 /** No business algorithm or expected IDs are supplied to the author. */

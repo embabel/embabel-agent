@@ -30,6 +30,7 @@ internal data class PilotTurn(
     val model: String?,
     val stopReason: String?,
     val usage: Map<String, Int?>,
+    val rawUsage: JsonNode? = null,
 )
 
 internal fun pilotUsage(usage: JsonNode): Map<String, Int?> = usageFields.associateWith { name ->

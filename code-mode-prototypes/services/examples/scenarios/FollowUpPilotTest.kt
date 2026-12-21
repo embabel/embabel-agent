@@ -38,7 +38,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
-private const val QUERY_CONTROL =
+internal const val QUERY_CONTROL =
     "For customers in the west region with paid orders, use one SQL query to find everyone with at least " +
         "600 cents in net spend on those orders (line amounts less refunds). Return customer ID and total " +
         "as score, highest first, then customer ID ascending. Use route 'none' in every row. " +
@@ -207,7 +207,7 @@ class FollowUpPilotTest {
             "modelTurns" to model.turns.map { turn ->
                 mapOf("startedAt" to turn.startedAt.toString(), "elapsedMs" to turn.elapsedMs,
                     "httpStatus" to turn.status, "model" to turn.model, "stopReason" to turn.stopReason,
-                    "usage" to turn.usage)
+                    "usage" to turn.usage, "rawUsage" to turn.rawUsage)
             },
         )
     }
@@ -216,6 +216,7 @@ class FollowUpPilotTest {
 internal fun runPilotAction(
     task: String, spring: AnnotationConfigApplicationContext, model: ChatModel, structured: Boolean,
     agentType: Class<*> = FollowUpAgent::class.java,
+    language: String = "JavaScript",
     record: (String) -> Unit = {},
 ): FollowUpReport {
     val author = object : LlmOperations by ScriptedLlmOperations() {
@@ -226,7 +227,7 @@ internal fun runPilotAction(
             require(outputClass == Draft::class.java)
             require(interaction.tools.isEmpty() && interaction.toolGroups.isEmpty())
             val prompt = messages.joinToString("\n") { it.content }
-            val format = if (structured) "Put the JavaScript source in the required JSON object's source field."
+            val format = if (structured) "Put the $language source in the required JSON object's source field."
                 else "Return only the JavaScript source. Do not use Markdown."
             val answer = checkNotNull(model.call(Prompt("$prompt\n$format")).result.output.text).trim()
             val source = if (structured) pilotJson.readTree(answer).path("source").stringValue()

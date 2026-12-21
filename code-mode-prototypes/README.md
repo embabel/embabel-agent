@@ -1,7 +1,7 @@
-# Embabel Actions can run generated JavaScript against Spring services
+# Embabel Actions can run generated programs against Spring services
 
 An Action calls `context.codeMode()` to request a program. The application selects
-the services and the worker. The program can use one reply to choose the next call.
+the services and the runtime. The program can use one reply to choose the next call.
 Spring invokes the service methods on the host.
 
 [Run the SQL example](docs/query-and-services.md#local-replay) with JDK 21 and
@@ -14,8 +14,17 @@ separately. [API and build instructions](docs/review-guide.md) ·
 [Framework comparison](docs/framework-comparison.md) ·
 [Design review slides](docs/code-mode-review.pdf)
 
+## Can we run without a worker?
+
+The [typed Lisp pilot](docs/typed-lisp-pilot.md) adds an opt-in JVM default for
+annotated reads. The first live run scored 4/20 for Lisp and 18/20 for JavaScript.
+Supplied Lisp programs handled every test case. See the comparison with three
+tool loops, the follow-up prompt experiment and the reuse failures before
+choosing a runtime.
+
 ## Recovery decisions with GPT-6 Luna
 
+The tables below describe the [earlier four-way pilot](docs/four-way-pilot.md).
 A retention team first requested a recovery queue. It then requested one customer
 near each region's median loss. The third request limited outreach to two customers
 from different regions with different replacement products. One registered Action

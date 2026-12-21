@@ -4,6 +4,10 @@ The experimental API lives in `embabel-agent-api`. The sandbox, service adapters
 and workers build in `code-mode-prototypes`. The application selects a provider.
 The planner sees a registered Action. The generated program selects the service calls.
 
+The [JVM pilot](typed-lisp-pilot.md) also tests an optional typed Lisp default
+for read-only services when the application has no sandbox bean. The normal
+build instructions below require no interpreter.
+
 ## Source
 
 | Component | Implementation |

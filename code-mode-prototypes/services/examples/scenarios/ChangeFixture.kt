@@ -67,8 +67,11 @@ open class Stock(private val data: List<Replacement>) {
 
 data class ChangeSnapshot(val spending: List<Spending>, val blocked: List<String>, val options: List<Replacement>)
 
+@com.embabel.agent.codemode.prototype.services.spring.EnableCodeModeServices
+class DefaultReads
+
 class ChangeFixture(
-    val portfolio: Portfolio, private val snapshot: ChangeSnapshot? = null, provider: SandboxProvider = RhinoProvider(),
+    val portfolio: Portfolio, private val snapshot: ChangeSnapshot? = null, provider: SandboxProvider? = RhinoProvider(),
 ) : AutoCloseable {
     private val entered = CopyOnWriteArrayList<String>()
     private val finished = CopyOnWriteArrayList<String>()
@@ -118,8 +121,12 @@ class ChangeFixture(
         spring.beanFactory.registerSingleton("accounts", proxy("accounts", Accounts(spending)))
         spring.beanFactory.registerSingleton("care", proxy("care", Care(snapshot?.blocked ?: listOf(if (portfolio == Portfolio.BASE) "C7" else "C6"))))
         spring.beanFactory.registerSingleton("stock", proxy("stock", Stock(replacements)))
-        spring.beanFactory.registerSingleton("provider", provider)
-        spring.register(QueueConfiguration::class.java, ChangeAgent::class.java)
+        if (provider == null) spring.register(DefaultReads::class.java)
+        else {
+            spring.beanFactory.registerSingleton("provider", provider)
+            spring.register(QueueConfiguration::class.java)
+        }
+        spring.register(ChangeAgent::class.java)
         spring.refresh()
         catalog = ServiceCatalog.from(spring, Accounts::class.java, Care::class.java, Stock::class.java)
     }

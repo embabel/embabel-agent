@@ -45,7 +45,7 @@ internal enum class SalesCase(val purchases: List<Storefront.Purchase>, val inci
 
 internal class FollowUpFixture(
     private val case: SalesCase,
-    provider: SandboxProvider,
+    provider: SandboxProvider?,
     private val minimum: Int = 600,
     supportTeam: SupportTeam = SupportTeam(),
 ) : AutoCloseable {
@@ -91,7 +91,8 @@ internal class FollowUpFixture(
     val catalog = ServiceCatalog.of(sales, incidents, support, offers)
 
     init {
-        spring.beanFactory.registerSingleton("environment", ProgrammingEnvironment(ServiceSandbox(provider)) { catalog })
+        if (provider == null) spring.register(DefaultReads::class.java)
+        else spring.beanFactory.registerSingleton("environment", ProgrammingEnvironment(ServiceSandbox(provider)) { catalog })
         spring.register(FollowUpAgent::class.java)
         spring.refresh()
     }

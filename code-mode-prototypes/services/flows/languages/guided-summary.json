@@ -1,0 +1,102 @@
+{
+  "sql": {
+    "LISP": {
+      "trials": 8,
+      "outcomes": {
+        "error": 2,
+        "correct": 5,
+        "wrong": 1
+      },
+      "model_requests": 13,
+      "http_statuses": {
+        "200": 13
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 7787,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 5397,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 0,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 7318,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.00439195",
+      "list_price_usd_per_correct": "0.00087839",
+      "total_tokens": 20502,
+      "tokens_per_correct": 4100.4,
+      "model_elapsed_ms": 38905,
+      "median_trial_ms": 3139.0,
+      "attempted_service_calls": 21,
+      "completed_service_calls": 21,
+      "final_correct": 5,
+      "first_check_passed": 5,
+      "first_correct": 4,
+      "repairs": 5,
+      "trials_repaired": 3,
+      "draft_stages": {
+        "CHECK": 7,
+        "ANSWER": 6
+      },
+      "trials_without_draft": 0
+    }
+  },
+  "recovery": {
+    "LISP": {
+      "trials": 12,
+      "outcomes": {
+        "error": 8,
+        "correct": 2,
+        "wrong": 2
+      },
+      "model_requests": 32,
+      "http_statuses": {
+        "200": 32
+      },
+      "tokens": {
+        "input_tokens": {
+          "observed": 10736,
+          "missing_turns": 0
+        },
+        "output_tokens": {
+          "observed": 20851,
+          "missing_turns": 0
+        },
+        "cache_read_input_tokens": {
+          "observed": 0,
+          "missing_turns": 0
+        },
+        "cache_creation_input_tokens": {
+          "observed": 29967,
+          "missing_turns": 0
+        }
+      },
+      "list_price_usd": "0.015244975",
+      "list_price_usd_per_correct": "0.0076224875",
+      "total_tokens": 61554,
+      "tokens_per_correct": 30777.0,
+      "model_elapsed_ms": 134135,
+      "median_trial_ms": 12718.0,
+      "attempted_service_calls": 12,
+      "completed_service_calls": 12,
+      "final_correct": 2,
+      "first_check_passed": 1,
+      "first_correct": 0,
+      "repairs": 20,
+      "trials_repaired": 11,
+      "draft_stages": {
+        "CHECK": 28,
+        "ANSWER": 4
+      },
+      "trials_without_draft": 0
+    }
+  }
+}
