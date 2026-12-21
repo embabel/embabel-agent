@@ -155,6 +155,7 @@ A stored program differs from a test that scripts the author to replay a draft.
 | I want to… | Start here |
 | --- | --- |
 | Write an Action in Kotlin or Java | [Code mode API](docs/api-review.md) and [calling services](services/README.md) |
+| Run generated JavaScript against scoped Spring beans | [GraalVM service worker](providers/javascript-isolate/README.md#service-worker) |
 | Run a calculation with no callbacks | [Local execution options](docs/local-execution.md) |
 | See a model write SQL, Cypher or virtual Cypher | [Query services and their limits](docs/query-beans.md) |
 | Check what happens on a denied call, a lost reply or a retry | [Method security](docs/method-security.md), [transactions](services/transactions.md) and [test results](docs/qualification.md) |

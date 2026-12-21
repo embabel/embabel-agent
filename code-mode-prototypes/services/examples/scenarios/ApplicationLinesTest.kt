@@ -2,6 +2,8 @@ package com.embabel.agent.codemode.prototype.services.scenarios
 
 import com.embabel.agent.api.annotation.support.AgentMetadataReader
 import com.embabel.agent.codemode.prototype.sandbox.api.Draft
+import com.embabel.agent.codemode.prototype.sandbox.spi.SandboxProvider
+import com.embabel.agent.codemode.prototype.sandbox.worker.GraalProvider
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
 import com.embabel.agent.core.Agent
 import com.embabel.agent.core.ProcessOptions
@@ -173,12 +175,18 @@ class ApplicationLinesTest {
     }
 
     @Test
-    fun generatedJavaScriptFollowsCurrentSpringTargets() {
+    fun generatedJavaScriptFollowsCurrentSpringTargets() = checkScopedTargets(RhinoProvider())
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CODE_MODE_GRAAL_HOME", matches = ".+")
+    fun graalFollowsCurrentSpringTargets() = checkScopedTargets(GraalProvider())
+
+    private fun checkScopedTargets(provider: SandboxProvider) {
         val draft = recordedDraft(QueueJob.REFUNDS)
         val scope = SimpleThreadScope()
         AnnotationConfigApplicationContext().use { app ->
             app.beanFactory.registerScope("snapshot", scope)
-            app.beanFactory.registerSingleton("provider", RhinoProvider())
+            app.beanFactory.registerSingleton("provider", provider)
             app.register(QueueConfiguration::class.java, DeskSnapshot::class.java, SalesReports::class.java,
                 OfferDesk::class.java, FollowUpAgent::class.java)
             app.refresh()
