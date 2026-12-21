@@ -1,4 +1,4 @@
-# An Action that asks a new question of a database
+# Generated SQL and Cypher run through approved query services
 
 A user asks which customers in the west region have at least 100 cents in total refunds on paid orders. The answer must include customer IDs and refund totals, highest first. The user never mentions SQL. The application gives the model one annotated method with a description of the available tables, bindings and output columns.
 
@@ -13,16 +13,16 @@ fun investigate(request: UserInput, context: OperationContext): Report =
 
 In the live case, the model writes JavaScript during the Action. A fresh Linux container runs it on a different machine. The worker sends one call over the existing bridge. The Spring bean runs the query on the host and returns typed rows. Neither JDBC nor database credentials enter the worker.
 
-The [actual generated refund program](../services/flows/sql-refunds.js) joined customers, orders and refunds, grouped by customer and used `HAVING SUM(r.cents) >= :minimum`. The worker called `salesReports.sql(statement, 'west', 100)`. The report contained **C17 with 150 cents** and **C39 with 100 cents**. The test checks one Action, one draft, one proxy invocation and the expected report. No query template or list of customer IDs was in the prompt.
+The [actual generated refund program](../services/flows/sql-refunds.js) joined customers, orders and refunds, grouped by customer and used `HAVING SUM(r.cents) >= :minimum`. The worker called `salesReports.sql(statement, 'west', 100)`. The report contained C17 with 150 cents and C39 with 100 cents. The test checks one Action, one draft, one proxy invocation and the expected report. No query template or list of customer IDs was in the prompt.
 
-## What if a row determines the next service call?
+## Service selection from query results
 
 [The combined example](query-and-services.md) uses the same SQL method. The
 worker checks incidents for customers above a spending threshold and chooses
 a support or offer route. Both ordinary and parallel tool loops get the same
 operations. The database still has no knowledge of incidents or offers.
 
-## Does the computation change?
+## Query variations
 
 The [query beans](../services/examples/scenarios/QueryBeans.kt) accept query text plus two bound values. The model can change the structure of a query or reuse one structure with different inputs. The [reusable program tests](../services/examples/scenarios/QueryProgramTest.kt) distinguish the two.
 
@@ -43,28 +43,26 @@ The model saw the schema and types before the test supplied any case values. Eac
 | east | 900 | C41 1500 | C41 1500 |
 | west | 1001 | None | None |
 
-## What if I expose the query method as a tool?
+## Direct query tool
 
-The model supplied the reporting logic. For a single query the database can
-execute that logic with or without a JavaScript worker. We [checked that locally](../tools/comparison/SqlComparisonProbe.java).
-We took the SQL and bindings each saved program sent to the Spring proxy and
-passed them to the same proxy through an ordinary Embabel tool. In all nine
-pairs the two paths returned the same ordered `Report`. This isolates execution.
-We then asked two independent model sessions a new question about spending
-above the regional average. [Both first drafts worked](sample-comparison.md#can-the-model-write-the-query-either-way).
-All five inputs matched through a worker and both ordinary and direct-return
-tool loops. We used scripted loop responses to run the drafts. We haven't
-compared live end-to-end authoring or run that control on either graph.
+The [local control](../tools/comparison/SqlComparisonProbe.java) captured the SQL
+and bindings at the Spring proxy and passed them to the same proxy through an
+Embabel tool. All nine pairs returned identical ordered reports.
 
-## Where does filtering happen?
+Two independent sessions also generated drafts for a report on spending above
+the regional average. [Both drafts](sample-comparison.md#independent-sql-and-javascript-drafts)
+matched on five inputs through a worker and ordinary and direct-return loops.
+That test used scripted loop responses and SQLite. Neither graph has a matched control.
+
+## Graph filtering
 
 The stored graph has five customers and seven orders. In the virtual run, the host starts with customer anchors, obtains orders from a synthetic producer on demand, executes the read, then checks that rollback left zero graph nodes. The fixture supplies the synthetic source data to the adapter. These measurements count what the producer returns to the graph engine.
 
-We [asked for the region on the customer pattern](../services/examples/scenarios/QueryProgramTest.kt#L35-L46). In the [fresh graph run](#fresh-graph-run-after-both-fixes) the synthetic producer returned **5 orders for 3 customer keys** in the west at both 600 and 1,001 cents. The first query returned three rows. The second returned none. The [recorded counts](../services/flows/query-runs.txt) measure work inside the adapter. They don't tell us how much data crossed the network.
+The [request specified the region on the customer pattern](../services/examples/scenarios/QueryProgramTest.kt#L35-L46). In the [fresh graph run](#fresh-graph-run-after-both-fixes) the synthetic producer returned 5 orders for 3 customer keys in the west at both 600 and 1,001 cents. The first query returned three rows. The second returned none. The [recorded counts](../services/flows/query-runs.txt) measure work inside the adapter. Network traffic was unmeasured.
 
-An earlier handwritten variation moved the predicates into a combined `WHERE`. The original note reported seven orders for five keys and the same three rows at 600 cents. We have no matching trace for that control in this checkout. I'd leave it out of a performance comparison.
+An earlier handwritten variation moved the predicates into a combined `WHERE`. The original note reported seven orders for five keys and the same three rows at 600 cents. The control has no matching trace and is excluded from performance comparisons.
 
-## What failed during the experiment
+## Failed attempts
 
 The first remote graph attempt reached the proxy and failed. The model had emitted `LIMIT 10`, which was consistent with the advertised row limit. The initial read vocabulary refused it. The bean now accepts a trailing limit from one through ten. The fixture still enforces the response cap independently.
 
@@ -103,7 +101,7 @@ One model request produced eight executions in distinct off-machine Linux x64 No
 
 ## Verification record
 
-The measurements below predate the native Action API. I used the Agent prototype at `ac805a1246699317a7410ac999f780ae08788ebc` plus the query example in this worktree. A fresh Codex CLI invocation read each synthetic prompt. The model never received fixture rows. The host used JDK 21, Spring, SQLite JDBC 3.53.4.0 and a disposable Neo4j 5.26.21 database. JavaScript ran off-machine. The host owned the database connections and the virtual provider.
+The original query measurements predate the native Action API. The example ran against Agent revision `ac805a1246699317a7410ac999f780ae08788ebc`. Each synthetic prompt started a separate model process. The model never received fixture rows. The host used JDK 21, Spring, SQLite JDBC 3.53.4.0 and a disposable Neo4j 5.26.21 database. JavaScript ran off-machine. The host owned the database connections and the virtual provider.
 
 | Successful remote runs | Model requests | Distinct workers |
 | --- | ---: | ---: |
@@ -112,7 +110,7 @@ The measurements below predate the native Action API. I used the Agent prototype
 | Replay of the first graph program | 0 during replay | 8 |
 | New graph program against both backends | 1 | 8 |
 
-These [25 successful runs](../services/flows/query-runs.txt) exclude the failed and incomplete attempts described above and their partial runs. The original graph draft took a separate model request. I added the pre-dispatch comparison of bound arguments after the first live SQL run. The saved SQL programs passed that check locally. The new graph program passed it remotely. The full default prototype run passed the local qualification check with 196 executed, 45 skipped and zero failures. Separate opt-in tests supplied the remote and virtual evidence.
+These [25 successful runs](../services/flows/query-runs.txt) exclude the failed and incomplete attempts described above and their partial runs. The original graph draft took a separate model request. The pre-dispatch comparison of bound arguments was added after the first live SQL run. The saved SQL programs passed that check locally. The new graph program passed it remotely. The full default prototype run passed the local qualification check with 196 executed, 45 skipped and zero failures. Separate opt-in tests supplied the remote and virtual evidence.
 
 ## Reproduce from code-mode-prototypes
 

@@ -1,4 +1,4 @@
-# Can a new request introduce a new algorithm?
+# A change in the request can change the recovery algorithm at runtime
 
 ## Four-way repeat with GraalVM and LangChain4j
 
@@ -23,14 +23,14 @@ separate prefetch and deadline experiments.
 ## Original three-route experiment
 
 
-**Yes, within the operations and result type the application already provides.**
+Yes, within the operations and result type the application already provides.
 One Embabel Action generated JavaScript for three different decisions. It passed 10 of
 12 live trials with no new Action or service method per request. The two conventional
 tool loops could also attempt all three tasks without application edits. They passed
 fewer trials on this model. The experiment does not establish that they require new tools.
 
 There is a consequential limit. Four generated programs that looked right on the
-original data **silently returned empty queues on every nonempty holdout**.
+original data silently returned empty queues on every nonempty holdout.
 The [deadline experiment](#the-deadline-failure) shows why a stable eligibility rule
 can be worth keeping in a business service.
 
@@ -61,10 +61,10 @@ for Code Mode. The tool loops can return quickly with an error.
 | Prefetched data | 0 / 12 / 0 | 12 | 10,058 | 0 | 0 | 730 | 10,788 | 0.00137080 | undefined |
 
 Code Mode used 32% fewer tokens per attempt than Embabel tools and 67% fewer than
-Spring AI. **It cost more per attempt than either.** Writing JavaScript consumed
+Spring AI. It cost more per attempt than either. Writing JavaScript consumed
 more output tokens, and the loops used substantial cached input. Across all trials
 Code Mode cost about half as much per pass as Spring AI. That denominator has only
-two Spring AI passes. On the **two pairs where both passed**, Code Mode spent
+two Spring AI passes. On the two pairs where both passed, Code Mode spent
 $0.00061040 for 1,904 tokens, Spring AI $0.000400305 for 10,828 tokens. Both pairs
 were the same recovery question on the original portfolio. There was no jointly
 correct pair for classic Embabel.
@@ -89,11 +89,11 @@ Exclude open complaints and spending drops of 30% or less. A product must be in
 stock, contribute at least 20 cents of margin and arrive by the customer's deadline.
 Use the lost spend in cents as the score and the product SKU as the route.
 
-| Business question | Algorithm | Code Mode | Embabel tools | Spring AI | Prefetch |
+| Task | Algorithm | Code Mode | Embabel tools | Spring AI | Prefetch |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Who qualifies for outreach? | Join all three lists, select the best feasible margin per customer, sort by loss | 4/4 | 0/4 | 2/4 | 0/4 |
-| Who best represents each region? | Compute the median qualifying loss per region, choose the nearest customer and break ties by ID | 4/4 | 0/4 | 0/4 | 0/4 |
-| We have two slots. Which pair should get them? | Require different regions and SKUs, maximize combined loss, then margin, then break ties lexicographically | 2/4 | 0/4 | 0/4 | 0/4 |
+| Outreach eligibility | Join all three lists, select the best feasible margin per customer, sort by loss | 4/4 | 0/4 | 2/4 | 0/4 |
+| Regional representative | Compute the median qualifying loss per region, choose the nearest customer and break ties by ID | 4/4 | 0/4 | 0/4 | 0/4 |
+| Two outreach slots | Require different regions and SKUs, maximize combined loss, then margin, then break ties lexicographically | 2/4 | 0/4 | 0/4 | 0/4 |
 
 For example, C1 and C2 both prefer SKU X. C2 has no alternative. The best pair
 assigns A to C1 and X to C2. A Spring AI response assigned X twice. A classic Embabel
@@ -118,8 +118,8 @@ were written for this study. They were never independent customer submissions.
 ## The deadline failure
 
 Each of the ten complete programs passed on both initial portfolios in offline replay
-(20/20). We then generated [six new portfolios](../services/flows/recovery/holdout.json)
-without giving their author the draft sources. They include shuffled records, changed
+(20/20). The author of [six additional portfolios](../services/flows/recovery/holdout.json)
+had no access to the drafts. They include shuffled records, changed
 IDs, uneven monthly values, ties, late shipments, empty results and cases where no pair
 exists. The [independent solver](../tools/check-change-pilot.py) uses exact rational
 arithmetic and enumerates candidate pairs. The fixed Kotlin solution passed 18/18
@@ -138,7 +138,7 @@ offered a high-margin late product alongside an eligible substitute. The four
 passing recovery replays all came from the empty case. Every wrong answer had the
 right type and the right three proxy calls. Neither check established correctness.
 
-As a **post-hoc diagnostic**, a four-line test helper filtered only the late stock
+As a post-hoc diagnostic, a four-line test helper filtered only the late stock
 rows before constructing the fixture. The programs, grading and expected answers
 stayed identical. All 20 errors disappeared. This simulates putting that invariant
 upstream. It does not implement a production policy or estimate its deployment cost.
@@ -153,9 +153,9 @@ new-data accuracy measurement for those routes.
 
 ## Developer work and maintenance
 
-**Human developer time was not measured.** The timed exercise used GPT-6 Luna as a
+Human developer time was not measured. The timed exercise used GPT-6 Luna as a
 coding assistant. From its first request until the first passing local integration
-test took **66.07 seconds**. This included 26.41 seconds of API waits, 11.01 seconds
+test took 66.07 seconds. This included 26.41 seconds of API waits, 11.01 seconds
 of Maven compilation and tests, and 28.65 seconds of intervening wall time including
 review, assembly and other concurrent work. The clock excludes designing the
 experiment, building the harness, deployment, later holdout checks and production
@@ -182,8 +182,7 @@ That small test helper assumes the deadline is already available at the filter b
 The [fixed example](../services/examples/scenarios/FixedRecoveryTest.kt) has 115
 nonblank application lines including braces, shared candidate data and the dispatcher,
 excluding imports, tests and the benchmark job enum. The separate algorithms occupy
-10, 24 and 41 lines. The incremental counts are a source decomposition, not observed
-edits in a human study. Dynamic routes received the new questions as input. Prompt
+10, 24 and 41 lines. Those counts describe the source. The study did not observe human edits. Dynamic routes received the new questions as input. Prompt
 writing, evaluation and remediation still take work. The [initial integration study](application-lines.md)
 measured a different fixture and should not be added to these counts.
 
@@ -192,7 +191,7 @@ customer decision, keep eligibility and approval in reviewed application code. A
 permission, missing data source, required side effect or incompatible result type
 still needs an application change on these paths.
 
-## How distinctive is this on the JVM?
+## JVM alternatives
 
 The broad claim that no other JVM framework supports model-written behavior over
 existing Java capabilities is too strong. These are documentation and implementation
@@ -206,21 +205,20 @@ framework comparison.
 | [Quarkus and QuickJS](https://www.the-main-thread.com/p/quarkus-mcp-code-mode-quickjs) | A Java gateway can run JavaScript over MCP operations with validation. The published comparison replays supplied scripts. It does not measure live authoring. |
 | [Spring AI](https://docs.spring.io/spring-ai/reference/api/tools.html), [LangChain4j](https://docs.langchain4j.dev/tutorials/tools/) and [Koog](https://docs.koog.ai/tools/) | Their conventional tool APIs allow dynamic choice of registered operations. These APIs can also expose a developer-supplied evaluator. The documentation reviewed does not establish equivalent automatic service discovery and execution as one agent step. |
 
-A narrower claim supported on this branch is that an Embabel Action can request
+An Embabel Action can request
 a typed report, have a model author JavaScript against an approved view of existing
 Spring services, and execute it with host callbacks through managed proxies.
 The [scanner](../services/main/spring/EnableCodeModeServices.kt) requires annotated
 reads. [Proxy target replacement](application-lines.md#one-context-one-program-changing-targets)
-is exercised separately. We did not verify another framework offering that entire
-combination out of the box. The search was bounded and the integration is a prototype. Priority remains unverified.
+has a separate test. The review covered a limited set of frameworks and cannot establish JVM exclusivity.
 
 ## Method and reproduction
 
 The [pilot](../services/examples/scenarios/ChangePilotTest.kt) used the same question,
 model, service data, call limits and report contract. Each task required all three services. Each repeat rotated the first route across cases and the second
 repeat reversed each order. Every trial had a fresh conversation and Spring fixture.
-Before the first live request we froze the fixture, six literal answers, fixed
-implementation and checker in a signed commit. An isolated Linux fleet job rebuilt
+A signed commit fixed the fixture, six literal answers, reference implementation
+and checker before the first request. An independent Linux build installed
 the snapshot, passed three offline checks and reproduced the fixture export byte
 for byte. A second implementation of the oracle in Python checked the recorded grades.
 A clean local build with both replay checks enabled passed 253 tests across

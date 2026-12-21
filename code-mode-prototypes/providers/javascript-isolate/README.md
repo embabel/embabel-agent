@@ -1,4 +1,4 @@
-# Two ways to run JavaScript with GraalVM
+# GraalVM runs JavaScript with or without service callbacks
 
 For an Embabel Action that calls Spring beans, see the [service worker](#service-worker).
 For arithmetic over projected data, use the smaller evaluator below.
@@ -7,7 +7,7 @@ For arithmetic over projected data, use the smaller evaluator below.
 
 This standalone experiment runs a JavaScript calculation inside a stock JDK 25 application.
 GraalVM executes each request in a fresh Native Image isolate with its own VM and heap
-**inside the application's OS process**. The only input is JSON. The only result the
+inside the application's OS process. The only input is JSON. The only result the
 caller can receive is a signed 32-bit integer. No service, tool, credential, Java receiver
 or application callback is bound to the guest.
 
@@ -52,7 +52,7 @@ from which the host can load the matching image. See [GraalVM's embedding guide]
 for platform-specific artifacts and runtime requirements. JDK 25 reported a deprecation
 warning for Truffle's use of `sun.misc.Unsafe`.
 
-### What the evaluator covers
+### Evaluator tests
 
 | Control | Setting in this fixture |
 | --- | --- |
@@ -68,7 +68,7 @@ process memory. The 60-second Surefire timeout protects the test runner only. Re
 native dependencies, resource pressure and deployment controls before enabling this
 for untrusted workloads.
 
-Use `JavaScriptIsolate.evaluate` for **data-only execution**. The
+Use `JavaScriptIsolate.evaluate` for data-only execution. The
 [existing worker contract](../../sandbox/main/api/ProgramContract.kt)
 requires a separate process. The in-process evaluator cannot satisfy that requirement.
 The following example launches a dedicated worker using the same sandbox settings.
@@ -135,7 +135,7 @@ selections above. Without `CODE_MODE_GRAAL_HOME` the worker tests skip.
 The worker loads the compiled classes, runtime list and native cache from the provider's
 `target` directory. Protect all three as executable code.
 
-### What the example enforces
+### Worker limits
 
 The worker uses the evaluator's GraalVM limits above and disables the JavaScript load
 builtin. The service path has its own admission and result rules. The shared

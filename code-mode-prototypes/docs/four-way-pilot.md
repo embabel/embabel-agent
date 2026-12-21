@@ -1,10 +1,11 @@
-# Can one Action answer new business questions?
+# One Action handled three recovery requests with the same Spring services
 
 A retention team has three existing Spring services. One supplies spending history,
 one identifies open complaints and one returns replacement stock. The [registered
 Action](../services/examples/scenarios/ChangeFixture.kt) can ask for those reads.
-No bean calculates a regional median or optimizes pairs. We changed only the question
-to introduce these two tasks after the initial recovery request.
+The first request ranked eligible accounts by lost spend. The next two requested
+a regional median and a pair of customers with different regions and products.
+Neither calculation exists in the beans. Only the question changed.
 
 ## New behavior at runtime
 
@@ -15,11 +16,10 @@ to introduce these two tasks after the initial recovery request.
 | Spring AI tools | 1/4 | 0/4 | 2/4 | 2/8 | 0/2 |
 | LangChain4j tools | 2/4 | 0/4 | 0/4 | 0/8 | 0/2 |
 
-Each dynamic route used **zero additional application lines, service methods or
-Actions** for the last two jobs. Each completed all 24 reads. The difference was
-what happened next. The generated JavaScript calculated the answers locally.
+Each dynamic route used zero additional application lines, service methods or
+Actions for the last two jobs. Each completed all 24 reads. The generated JavaScript
+calculated the answers in the worker.
 The three tool loops returned the same data to the model for calculation.
-All three could attempt new questions without deploying a new tool.
 
 For example, customers C1 and C2 both prefer X, but C2 has no alternative.
 On the first base run the generated program gave A to C1 and X to C2, identifying
@@ -34,13 +34,19 @@ dispatch. It passed all six original job/portfolio combinations and all 18
 additional combinations offline. Once built, it needs no model. The
 [earlier coding exercise](recovery-pilot.md#developer-work-and-maintenance)
 took 66.07 seconds for assisted implementation and testing of all three jobs.
-That clock excludes design and deployment. We measured no human hours saved.
+Timing excludes design and deployment. Human hours saved were unmeasured.
 
-The two added jobs used 10,844 tokens and eight model requests for Code Mode,
-15,130 and 16 for classic Embabel, 36,209 and 31 for Spring AI, and 31,953 and
-28 for LangChain4j. Each of the eight fresh programs invoked `accounts.history()`,
-`care.blocked()` and `stock.options()` through the Spring proxies. The changed
-behavior lived in the program. It used the same three reads for each task.
+### Usage for the two new requests
+
+| Route | Trials | Model requests | Total tokens | Completed service reads |
+| --- | ---: | ---: | ---: | ---: |
+| Code Mode (GraalVM) | 8 | 8 | 10,844 | 24 |
+| Embabel tools | 8 | 16 | 15,130 | 24 |
+| Spring AI tools | 8 | 31 | 36,209 | 24 |
+| LangChain4j tools | 8 | 28 | 31,953 | 24 |
+
+Each generated program called `accounts.history()`, `care.blocked()` and
+`stock.options()` through the Spring proxies. The totals include failed trials.
 
 ## Reusing the programs on new portfolios
 
@@ -53,17 +59,17 @@ behavior lived in the program. It used the same three reads for each task.
 Two runs produced byte-identical results. The [72 offline replays](../services/flows/recovery/graal-results.json) made 216
 service reads and zero additional model requests. All eight programs for the two
 changed jobs passed all six portfolios. Counting their original live trials as
-well, those 10,844 authoring tokens covered 56 correct reports, **194 tokens per
-report** amortized over that particular mix. That calculation assumes retaining
+well, those 10,844 authoring tokens covered 56 correct reports, 194 tokens per
+report amortized over that particular mix. That calculation assumes retaining
 each program and running it six more times. It excludes worker and review costs.
-We did not run live tool loops on those portfolios.
+Live tool loops did not run on the holdout portfolios.
 
 The original recovery job exposed a serious limitation. Three of four programs
 picked the highest-margin option before checking its delivery deadline. With a
 better-paying but late product present, each returned an empty queue on every
 nonempty portfolio despite an on-time alternative. All 15 errors were well-shaped
 wrong answers. Only the first SHIFT program filtered for deadline before ranking.
-The overall score was **57/72**. These are correlated replays of 12 programs,
+The overall score was 57/72. These are correlated replays of 12 programs,
 not 72 independent generations. A correct initial answer is insufficient evidence
 to authorize reuse.
 
@@ -91,8 +97,8 @@ all three proxies once per trial.
 
 Code Mode used 14,539 tokens over 12 trials. Its 9,143 output tokens made it
 the most expensive route per attempt. Each loop used more cached input. The
-per-pass ranking changes because it includes failed attempts. On just the **two
-matched trials where LangChain4j and Code Mode both passed**, Code Mode used
+per-pass ranking changes because it includes failed attempts. On just the two
+matched trials where LangChain4j and Code Mode both passed, Code Mode used
 1,848 tokens versus 3,712 but cost $0.00058240 versus $0.00024186 at list prices.
 Both were the base recovery case. A small, successful subset cannot estimate
 the cost of handling every incoming request.
@@ -154,7 +160,7 @@ write count. The accounting uses the historical mini rate for non-read input.
 
 | Route | Wrong / errors / refusals | Model calls | Completed / attempted reads | Uncached input | Cache reads | Cache writes | Output | Tokens / pass | USD / pass |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| LangChain4j tools | 5 / 3 / 0 | 27 | 30 / 32 | 19,658 | 1,024 | unreported | 2,327 | — | — |
+| LangChain4j tools | 5 / 3 / 0 | 27 | 30 / 32 | 19,658 | 1,024 | unreported | 2,327 | n/a | n/a |
 
 ### [Structured report with SQL hint](../services/flows/follow-up/pilot/mini-lc-1.jsonl)
 
@@ -164,9 +170,9 @@ write count. The accounting uses the historical mini rate for non-read input.
 
 | Route | Wrong / errors / refusals | Model calls | Completed / attempted reads | Uncached input | Cache reads | Cache writes | Output | Tokens / pass | USD / pass |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| LangChain4j tools | 2 / 6 / 0 | 34 | 17 / 23 | 25,008 | 10,496 | unreported | 5,214 | — | — |
+| LangChain4j tools | 2 / 6 / 0 | 34 | 17 / 23 | 25,008 | 10,496 | unreported | 5,214 | n/a | n/a |
 
-## What changes when you adopt this approach?
+## Application changes
 
 - For a new calculation over existing fields, the application can keep its registered
   Action and Spring service implementations. In the [pair example](../services/flows/recovery/four-recovery.jsonl)
@@ -214,7 +220,7 @@ application lines against the frozen fixed implementation. Replay every complete
 recovery draft against all six [additional portfolios](../services/flows/recovery/holdout.json)
 in GraalVM without filtering late products. Report initial failures separately.
 These portfolios were already available to the experimenter and stay out of the model prompt.
-A replay tests reuse, not fresh authoring or human time saved.
+Replay measures reuse. It provides no estimate of fresh generation or human time saved.
 
 Run two supplemental LangChain4j SQL controls on GPT-4.1 mini (2025-04-14), original
 prompt and structured with the SQL hint. These 16 attempts extend historical controls

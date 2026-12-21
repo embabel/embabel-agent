@@ -36,7 +36,7 @@ class SummaryTest(unittest.TestCase):
             check["main"]()
         report = (ROOT / "docs/four-way-pilot.md").read_text()
         tables = [part for part in output.getvalue().strip().split("\n\n") if part.startswith("|")]
-        self.assertEqual(11, len(tables))
+        self.assertEqual(12, len(tables))
         for table in tables:
             self.assertIn(table, report)
         for index, name in [(0, "matched-pilot"), (2, "recovery-pilot")]:

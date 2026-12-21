@@ -1,6 +1,6 @@
-# How much application code do two support queues need?
+# Four integrations used 24 to 28 lines each for two support queues
 
-**Code Mode took 25 lines, within the 24–28 lines for the three tool integrations.**
+Code Mode took 25 lines, within the 24–28 lines for the three tool integrations.
 None needed a handwritten tool wrapper. The fixed Embabel Action took 51 lines for both
 jobs and used no model. Each generated program used one model turn. The outreach program made
 six service calls and the refund program made four. Both used a new support assignment
@@ -20,12 +20,12 @@ and [four Spring services](../services/examples/scenarios/FollowUp.kt). The appl
 already owns the read-only SQL boundary, incident state, support ownership and offers.
 The result in both cases is an ordered list of customers, integer scores in cents and routes.
 
-* **Outreach** ranks west-region customers with at least 600 cents of net paid spend.
+* Outreach ranks west-region customers with at least 600 cents of net paid spend.
   Order O1 has two lines and two refunds. Joining the raw tables would count both twice.
   C17 and C24 tie at 1,000 and sort by ID. At 900 or more, check incidents before
   choosing a route. C17 needs team-violet, C24 gets review-27. C39 qualifies at exactly
   600 and gets review-12 without an incident lookup. Its pending 5,000-cent order is excluded.
-* **Refund escalation** ranks west-region customers with at least 100 cents refunded on
+* Refund escalation ranks west-region customers with at least 100 cents refunded on
   paid orders. Check incidents even for a customer at the threshold. SQL returns C17 at
   150 and C39 at 100. Only C17 has an open incident, so return one row and never request
   an offer. A closed incident leaves the queue empty even when both refunds still qualify.
@@ -33,13 +33,13 @@ The result in both cases is an ordered list of customers, integer scores in cent
 The original and changed-data expectations check the SQL rows, required proxy calls,
 customer arguments, dependency order, typed result and unnecessary reads. A pending
 250-cent order drops C17 to 750 and bypasses its incident check for outreach. An empty
-store permits only SQL. After the live run we also added a synthetic assignment rule.
+store permits only SQL. A separate replay added a synthetic assignment rule.
 At minute 29 C17 belongs to team-violet. At minute 30 an unacknowledged incident reaches
 its response deadline and the service returns duty-manager. Both unchanged programs
 used that new route. The model never received this rule. This last check is an offline
 extension, separate from the original live grading.
 
-## How generated JavaScript calls existing Spring beans
+## JavaScript calls to Spring beans
 
 The [refund draft](../services/flows/follow-up/queue-drafts.jsonl) starts by writing
 a SQL statement. Here is the next part of that model output. The JavaScript decides
@@ -117,7 +117,7 @@ non-comment lines in [compiled Kotlin examples](../services/examples/scenarios/Q
 and the [existing Action](../services/examples/scenarios/FollowUp.kt). It includes
 annotations, braces, embedded SQL, typed result conversion and route-specific wiring.
 The examples live in test sources. This is a measure of code an application would own.
-The benchmark adds **zero production framework lines**.
+The benchmark adds zero production framework lines.
 
 All five examples start with the same services, result types and Spring container.
 Each dynamic path assumes its model client or sandbox provider is already available. Excluded are these shared prerequisites,
@@ -128,20 +128,20 @@ four annotations and one copy of the seven lines of descriptions. The fixed path
 neither. Shorter descriptions, wrapping and existing configuration can shift these
 small differences. These counts describe these implementations. They cannot estimate engineering time.
 
-* **Code Mode** uses six lines of [opt-in discovery](../services/main/spring/EnableCodeModeServices.kt)
+* Code Mode uses six lines of [opt-in discovery](../services/main/spring/EnableCodeModeServices.kt)
   and sandbox configuration plus an eight-line Action. Spring discovers annotated reads
   when the context starts. The Action scopes four types. The generated JavaScript chooses
   calls at runtime. An arbitrary unannotated service does not automatically become callable.
-* **Classic Embabel** injects four beans and calls `withToolObjects`. Its
+* Classic Embabel injects four beans and calls `withToolObjects`. Its
   [extractor](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/core/support/toolUtils.kt)
-  reuses Spring AI annotations on this classpath. **Spring AI 2.0.3** registers the beans
+  reuses Spring AI annotations on this classpath. Spring AI 2.0.3 registers the beans
   directly with [ChatClient tools](https://docs.spring.io/spring-ai/reference/2.0/api/tools.html).
-  **LangChain4j 1.25.0** uses [annotated tools](https://docs.langchain4j.dev/tutorials/tools/)
+  LangChain4j 1.25.0 uses [annotated tools](https://docs.langchain4j.dev/tutorials/tools/)
   and a typed [AI Service](https://docs.langchain4j.dev/tutorials/ai-services/).
   Its Kotlin result decoding also uses the Jackson 2 Kotlin module. All four dynamic
   approaches accept the second question as input within the existing service scope
   and result type. A new service or output contract could require edits.
-* **Fixed Embabel** takes a job enum and encodes the two queries and control flows.
+* Fixed Embabel takes a job enum and encodes the two queries and control flows.
   The first count includes the selector. Adding refunds costs one enum entry, one
   branch and a 13-line method. This is a useful baseline for stable jobs, with no
   inference cost or generated-code worker. It cannot interpret a new request by itself.
@@ -159,8 +159,8 @@ could change the application cost.
 
 ## Two fresh Code Mode requests
 
-We capped each job at one GPT-6 Luna request, 1,024 output tokens, a 16 KiB
-request body and 45 seconds for HTTP. We used structured draft output, reasoning effort
+Each job allowed one GPT-6 Luna request, 1,024 output tokens, a 16 KiB
+request body and 45 seconds for HTTP. The settings included structured draft output, reasoning effort
 set to `none`, no retries and the registered Action with a local Rhino worker. Outreach includes the
 same SQL aggregation hint as the matched Luna pilot. No customer IDs or expected routes
 are in the questions. Both returned HTTP 200 and passed on the original data.

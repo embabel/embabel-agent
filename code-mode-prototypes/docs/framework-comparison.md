@@ -1,14 +1,21 @@
-# Framework comparison and code mode decision memo
+# Code mode combines generated programs with Spring proxy calls inside an Action
 
 ## Decision
 
-Preview the design behind an explicit opt-in. Do not ship it now. The case rests on one narrow difference. A planned, scoped, typed Action can let a model-written program call existing Spring proxies on the waiting caller thread, so the tested Spring method security and transaction cases apply as they do for ordinary calls. Competing stacks document pieces of this. OpenAI's Programmatic Tool Calling is strong counterevidence: generated code plus preserved tool policy is not unique to us. We have not tested an equivalent in any of them.
+Limit the proposed preview to approved reads. The [Spring tests](../services/spring.md)
+show that dispatch on the waiting caller thread preserves the tested security
+and transaction behavior. Other frameworks also support generated programs
+and tool policy. The evidence does not establish JVM exclusivity.
 
-For a JVM team, the concrete outcome is a typed Action result, a caller proxy context and a deployment choice (local, child process or remote worker) in one Java or Kotlin codebase. Scope cannot grant credentials or guarantee every advisor runs. Tests must keep separate permission checks as application responsibilities.
+The tables describe documentation checked on 2026-12-18. A missing entry
+means the cited page did not describe that capability. The [live benchmark](four-way-pilot.md)
+compares a smaller set of implementations on synthetic tasks.
 
-This is a capability map from vendor pages checked on 2026-12-18 and from this repo. It is not a benchmark and does no cross-framework comparison of results. A blank cell or "not on the checked page" means that page is silent, not that the feature is absent. "Base" means the merge base of this branch and main, the common ancestor described in the [review guide](review-guide.md). "Branch" means the framework changes in `embabel-agent-api` since that point. "Prototype" means `code-mode-prototypes`, which is not shipped.
+“Base” refers to the Agent baseline in the [review guide](review-guide.md).
+“Branch” covers changes to `embabel-agent-api`. “Prototype” covers the separate
+`code-mode-prototypes` module.
 
-## Whole frameworks
+## Framework capabilities
 
 | Framework | Unit of work | Who coordinates | State and types | Where business logic enters | Documented strength |
 | --- | --- | --- | --- | --- | --- |
@@ -25,7 +32,7 @@ For measured results, see the [four-way study](four-way-pilot.md) over the same 
 
 ## Execution matrix
 
-"Workspace" means files and shell. It is distinct from tools that generated code can call. A workspace row can still be useful, it solves a different problem.
+"Workspace" means files and shell. It is distinct from tools that generated code can call. The table records workspace access separately.
 
 | System | Generated code calls app tools | Where it runs | Typed final result | Policy on those calls | Packaging |
 | --- | --- | --- | --- | --- | --- |
@@ -48,7 +55,7 @@ For measured results, see the [four-way study](four-way-pilot.md) over the same 
 | [OpenAI Agents SDK Programmatic Tool Calling](https://openai.github.io/openai-agents-python/tools/#programmatic-tool-calling) | Yes. A supported Responses model writes JavaScript that calls only explicitly allowed tools (`allowed_callers`). One result returns to the model | Fresh hosted V8, no Node.js APIs, filesystem or network. Rejected by Chat Completions and non-Responses backends | Return values of qualifying tools are validated against a strict object schema before the program sees them | Normal nested lifecycle: guardrails, hooks, timeouts, concurrency limits, approvals, sessions and `RunState` pause and resume. Page advises keeping high-impact tools as direct calls | Core SDK |
 | [LangChain4j GraalVM](https://docs.langchain4j.dev/integrations/code-execution-engines/graalvm-polyglot/) | Not on the checked page | In process, documented as inherently dangerous | Not on the checked page | Not on the checked page | Add-on |
 
-### What a JVM team gets from Embabel
+### JVM integration
 
 The prototype already does this work. The comparison rows above show where each alternative stops on its checked page.
 
@@ -62,7 +69,7 @@ The prototype already does this work. The comparison rows above show where each 
 | OpenAI Agents SDK | Programmatic Tool Calling with nested lifecycle and approvals | Same goal of preserved policy. Ours adds Spring proxies, a typed Action and JVM deployment choices. Not shown better |
 | Cloudflare | Replay and optional compensation | Outer Spring transaction rollback for enlisted work, with limits below |
 
-Pydantic AI and OpenAI Agents are close. Their nested hooks are documented, so each can intercept tool calls. Spring interception differs in kind. Spring decides on the proxy, with `@PreAuthorize` before the body and `@PostAuthorize` after, using the host's authentication. Pydantic's pages describe hooks and approvals, not an application security context. We did not test either side against the other.
+Pydantic AI and OpenAI Agents document hooks that can intercept nested tool calls. Spring decides on the proxy, with `@PreAuthorize` before the body and `@PostAuthorize` after, using the host's authentication. The Pydantic documentation covers hooks and approvals. This review did not compare their behavior under the same security context.
 
 ## Trust and isolation
 
@@ -72,58 +79,53 @@ Pydantic AI and OpenAI Agents are close. Their nested hooks are documented, so e
 | JavaScript isolate (JDK 25, Graal native image) | `UNTRUSTED` policy, fresh VM and heap, no host objects | Same process. No wall deadline or process memory cap. Platform native runtime to trust |
 | GraalVM service worker | `UNTRUSTED` isolate inside a child JVM, JSON callbacks and external deadline | Host OS privileges, native dependency trust and aggregate resource limits. Refuses `NO_NETWORK` |
 | Child JVM Rhino | Separate process, host mediated callbacks | Runs under the host account. A child process alone does not isolate files or network |
-| Remote Node worker | Separate machine and container | Worker and Docker host are inside the trust boundary. The hash check shows consistency, not attestation |
+| Remote Node worker | Separate machine and container | Worker and Docker host are inside the trust boundary. The hash verifies consistency. It provides no attestation. |
 
 The first two share in-process risk and neither has service callbacks. There is no default safe JavaScript engine. None is shipped.
 
-## Controls and effects, then live report
+## Service calls and effects
 
 These are separate runs and should not be read together. The effects table uses fixed JavaScript. The live comparison below is a different test.
 
 | Effect test | Result | Source |
 | --- | --- | --- |
-| View only caller, `@PreAuthorize` | Body not entered, 0 rows, `BEFORE_INVOCATION` | [Write timing](method-security.md#when-did-the-denial-happen) |
-| `@PostAuthorize` refusal | Body ran, 1 row stays with the service's own transaction, 0 rows under an outer code-mode transaction, `AFTER_INVOCATION` | [Write timing](method-security.md#when-did-the-denial-happen) |
-| Exception after insert, nested pre-check | Rolled back, timing `UNKNOWN`, write may have run | [Write timing](method-security.md#when-did-the-denial-happen) |
+| View only caller, `@PreAuthorize` | Body not entered, 0 rows, `BEFORE_INVOCATION` | [Write timing](method-security.md#denial-timing) |
+| `@PostAuthorize` refusal | Body ran, 1 row stays with the service's own transaction, 0 rows under an outer code-mode transaction, `AFTER_INVOCATION` | [Write timing](method-security.md#denial-timing) |
+| Exception after insert, nested pre-check | Rolled back, timing `UNKNOWN`, write may have run | [Write timing](method-security.md#denial-timing) |
 | Conflicting retry | A real Action retried after the first commit gave two rows with insert every time and one row with a unique key and prior-result lookup | [Retry test](qualification.md) |
 | Outer [transaction](../services/transactions.md) | Rolls back enlisted work only. External effects and independent transactions can survive | [Transactions](../services/transactions.md) |
 | SQL scope | Argument checks only, the source must enforce row scope | [Method security](method-security.md) |
 
 Use pre-authorization for writes and reconcile before retrying.
 
-**Combined recorded test** ([query and services](query-and-services.md)). For the original synthetic fixture, the first request needed 1 live author request for the program, against 4 live model responses per tool loop. All three approaches made 6 calls. Order O2 then became pending, so customer C17 dropped from 1,000 to 750 cents. The same program, replayed deliberately and not cached automatically, skipped an incident lookup and changed route without a new draft or author request, using 5 calls instead of 6. The loops used a text adapter around the catalog, so there is no policy parity with the program path. This is not one overall live run, and we did not measure cost, speed or accuracy.
+The [follow-up example](query-and-services.md) used one live generation and
+four live responses per tool loop on the original data. Each path made six
+service calls. After an order became pending, the saved program made five calls.
+The text adapter used a different policy path. The [matched benchmark](matched-pilot.md)
+records usage for separate fresh requests.
 
-Method-security AOP results are in the [effects table](method-security.md) and the retry result is the [retry test](qualification.md). Neither is part of the live test. The [renewal comparison](what-changes.md) records nine loop combinations and 39 local controls with a [runner](../tools/comparison/check.py). A single SQL question is fine with a [direct return tool](sample-comparison.md).
+The [renewal comparison](what-changes.md) uses scripted responses.
+The [local runner](../tools/comparison/check.py) covers 39 controls.
 
-## Cost of trusted validation
+## Validation and maintenance
 
-Typed decoding checks the declared shape. A host that needs the business answer verified can add an optional acceptance check, which is extra work. The local median demo duplicated a small computation as an independent oracle, and the [local execution notes](local-execution.md) say a fixed calculation belongs in ordinary code. You also pay for model authoring, a worker, a policy surface and program review.
+Typed decoding checks the shape of the result. The [median example](local-execution.md)
+repeats the calculation to verify the answer. Include that work along with
+worker maintenance, policy checks and program review when comparing approaches.
 
-## Best case for and against
-
-For. The reuse of the Spring proxy on the caller thread, inside one planned and typed Action, keeps existing authorization and transactions in force. A reviewed program is replayable on new data without another authoring request.
-
-Against. OpenAI Agents, Pydantic AI and Microsoft already document code with tool callbacks and hooks or middleware. OpenAI's page also documents approvals, pause and resume and schema validation on nested calls. Deep Agents documents interpreter composition. Cloudflare documents replay and compensation. Microsoft's page limits middleware coverage and says so, which supports the need for host side policy but does not show Spring does it better. Our evidence is synthetic, comes from one team, and no matched suite exists.
-
-## Conditional judgment
-
-- Against Spring AI core, Agent Utils and LangGraph, the prototype adds a program path they do not document on the checked pages.
-- Against Deep Agents, Pydantic AI, Microsoft and OpenAI Agents, the Spring-specific gain is reuse of existing proxy policy for JVM users. A team without Spring loses that gain, not the rest of the value. A stable typed Action inside planning, an optional provider, and replay with fresh checks and receipts do not depend on proxies. The sandbox also runs standalone with no agent or model ([standalone example](../sandbox/README.md)). The demonstrated Action example is [DiscountActionTest](../services/examples/live/DiscountActionTest.kt), which takes an `OperationContext` and uses Spring services. Equivalent integration on a non-Spring service stack is unproven, and `ServiceCatalog` imports Spring. We make no claim of a Spring-free dependency or of superiority in a head-to-head test. Users without Spring should next evaluate the standalone sandbox with their own provider and service wrappers.
-- Against Cloudflare, the gain is JVM integration only. Its replay and approvals are a different design.
-
-## Use or avoid
-
-- Use it when the question needs a new combination of existing Spring operations and a reviewable program is worth one authoring request.
-- Avoid it for a fixed rule: write an ordinary Action.
-- Avoid it for one query: use a [direct return tool](sample-comparison.md).
+| Requirement | Starting point |
+| --- | --- |
+| Stable rule | Implement the rule in an ordinary Action. |
+| Single query | Return the rows from a [direct query tool](sample-comparison.md). |
+| New combinations of existing reads | Compare dynamic tool selection with the cost of authoring and checking a reusable program. |
+| Spring advice | Exercise the actual proxy under the required caller context. The [discount example](../services/examples/live/DiscountActionTest.kt) uses Spring. |
+| Execution without an agent | Evaluate the [standalone sandbox](../sandbox/README.md). The service catalog still imports Spring. |
 
 ## Gates before any release
 
 1. Read only first, as [qualification](qualification.md) recommends.
-2. Pre authorization on every write, an operation key and reconciliation.
+2. Preauthorization on every write, an operation key and reconciliation.
 3. A shipped engine with deadline and memory controls, verified in the deployment.
 4. Data policy for prompts, results and the worker operator.
 5. Quotas and call budgets, since the isolate has no wall deadline or process cap.
-6. A matched acceptance suite with unseen requests, refusals and equal batching for each approach.
-
-Revisit the decision if the matched suite shows tool loops need no more developer change, or if no maintained engine with these controls appears.
+6. Extend the [matched tests](four-way-pilot.md) to unseen requests, refusals and equivalent batch operations.

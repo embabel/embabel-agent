@@ -1,29 +1,26 @@
-# Calling application services from code mode
+# The host invokes registered Spring proxies on behalf of the worker
 
-What happens when JavaScript running on another machine calls `inventoryService.available("tea")`?
+When a program calls `inventoryService.available("tea")`, the worker sends
+the operation name and arguments to the host. The host checks the call,
+invokes the registered Spring proxy and checks the reply before returning it.
+The bean, transaction and caller credentials stay in the application.
 
-The worker sends an operation name and arguments back to our application. The host checks
-the call and invokes the Spring proxy we registered. If the host can release the answer,
-the worker gets a number and carries on. The bean, the transaction and the caller's
-credentials stay in the application.
+These examples use the [standalone sandbox](../sandbox/README.md).
 
-The examples below use the [standalone sandbox](../sandbox/README.md). Pick the question
-you want to try.
-
-| Question | Example |
+| Task | Example |
 | --- | --- |
-| Can Spring find all the reads? | [Opt in and describe the services](../docs/api-review.md#let-spring-find-the-reads) |
-| Can I set the scope once? | [An investigation and a smaller triage Action](#an-environment-for-each-action) |
-| Can I pass the beans I already have? | [Three renewal services](#select-services-inside-an-action) |
-| What happens if the worker dies after a write? | [Discounts, rollback and retries](transactions.md) |
-| Which advice runs and whose transaction is it? | [The same Spring proxy called directly and through a worker](spring.md) |
-| How do I run it on another machine? | [Docker over SSH](remote.md#reproduce-on-another-machine) |
-| What if I can't verify an answer or a shipment? | [Accessible venues and order fulfillment](workflows.md) |
-| Can I keep the program and run it tomorrow? | [Supplied and retained code in Kotlin and Java](#inspect-a-program-and-run-it-later) |
+| Discover annotated reads | [Opt in and describe the services](../docs/api-review.md#spring-service-discovery) |
+| Set scope per Action | [An investigation and a smaller triage Action](#an-environment-for-each-action) |
+| Select existing beans | [Three renewal services](#select-services-inside-an-action) |
+| Recover a lost reply | [Discounts, rollback and retries](transactions.md) |
+| Check advice and transactions | [The same Spring proxy called directly and through a worker](spring.md) |
+| Run a remote worker | [Docker over SSH](remote.md#reproduce-on-another-machine) |
+| Report incomplete results | [Accessible venues and order fulfillment](workflows.md) |
+| Reuse a supplied program | [Supplied and retained code in Kotlin and Java](#inspect-a-program-and-run-it-later) |
 
 ## An environment for each Action
 
-To opt into every annotated Spring read, use [`@EnableCodeModeServices`](../docs/api-review.md#let-spring-find-the-reads)
+To opt into every annotated Spring read, use [`@EnableCodeModeServices`](../docs/api-review.md#spring-service-discovery)
 and supply a sandbox. `@CodeModeService` describes the service. `@CodeModeRead` selects a method
 and can describe its result. `@CodeModeParam` explains the argument. The
 [stock example](examples/environment/ServiceIntentTest.kt) changes the descriptions and observes
@@ -79,7 +76,7 @@ public static class StockAgent {
 
 ### Register the environment
 
-Here is the [Spring configuration](../docs/api-review.md#start-with-a-registered-environment)
+Here is the [Spring configuration](../docs/api-review.md#provider-registration)
 for the Kotlin investigation. Supply a `ServiceSandbox` bean and the managed `Services`
 receiver. The factory builds the views for the current process and caller each time
 the Action calls `codeMode()`.
@@ -371,14 +368,14 @@ a different environment is a new application decision to trust that binding.
 
 ## Who supplies each part
 
-| Question | How the catalog works |
+| Topic | Catalog behavior |
 |---|---|
-| Which services are available? | A `ProgrammingEnvironment` supplies the initial catalog. Otherwise start empty. `ServiceCatalog.discover(spring)` finds views marked `@CodeModeService`. Use `from(spring, Usage::class.java)` to select exact public views, or `of(bean)` for annotated reads of selected instances. |
-| What can the model see? | `environment.describe()` renders input and result shapes, service and method descriptions, positional parameter names and types, parameter notes and call limits. `catalog.functions` exposes structured metadata. The current prompt includes the entire selected catalog. |
-| How do names become calls? | [ServiceSandbox](main/api/ServiceSandbox.kt) installs JavaScript functions at execution. They turn positional arguments into a JSON object. The sandbox carries the operation and arguments to the application and enforces the call count. [ServiceCatalog](main/api/ServiceCatalog.kt) validates and invokes the selected method on the retained receiver. |
-| Who decides access? | Selected reads are enabled by default. Writes require `allowWrite` and a host predicate. Use `withAccess` for an additional host check before dispatch and again before returning a value. Choose a narrower catalog when the model must not learn a signature. No authorization data is stored in a program. |
-| What does a result establish? | [WireType](main/api/WireType.kt) checks the declared shape. [ServiceEnvironment](main/api/ServiceEnvironment.kt) passes the decoded candidate and successful calls to a domain check, required for writes. Only publish values whose evidence is sufficient for the next Action. |
-| What changes on reuse? | The selected names, descriptions, types, budgets and application version enter the sandbox compatibility fingerprint. A removed or changed operation refuses an old program, even for an unused entry. Equivalent catalogs with different managed receivers work. Bump the application version for otherwise invisible changes. |
+| Available services | A `ProgrammingEnvironment` supplies the initial catalog. Otherwise start empty. `ServiceCatalog.discover(spring)` finds views marked `@CodeModeService`. Use `from(spring, Usage::class.java)` to select exact public views, or `of(bean)` for annotated reads of selected instances. |
+| Model input | `environment.describe()` renders input and result shapes, service and method descriptions, positional parameter names and types, parameter notes and call limits. `catalog.functions` exposes structured metadata. The current prompt includes the entire selected catalog. |
+| Dispatch | [ServiceSandbox](main/api/ServiceSandbox.kt) installs JavaScript functions at execution. They turn positional arguments into a JSON object. The sandbox carries the operation and arguments to the application and enforces the call count. [ServiceCatalog](main/api/ServiceCatalog.kt) validates and invokes the selected method on the retained receiver. |
+| Access checks | Selected reads are enabled by default. Writes require `allowWrite` and a host predicate. Use `withAccess` for an additional host check before dispatch and again before returning a value. Choose a narrower catalog when the model must not learn a signature. No authorization data is stored in a program. |
+| Result validation | [WireType](main/api/WireType.kt) checks the declared shape. [ServiceEnvironment](main/api/ServiceEnvironment.kt) passes the decoded candidate and successful calls to a domain check, required for writes. Only publish values whose evidence is sufficient for the next Action. |
+| Reuse | The selected names, descriptions, types, budgets and application version enter the sandbox compatibility fingerprint. A removed or changed operation refuses an old program, even for an unused entry. Equivalent catalogs with different managed receivers work. Bump the application version for otherwise invisible changes. |
 
 The service catalog builds on the [sandbox provider SPI](../sandbox/main/spi/SandboxProvider.kt). It derives signatures and dispatch from the services you select. The program digest identifies
 the original author response and contract. The worker also receives the generated JavaScript

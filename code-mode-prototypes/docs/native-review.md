@@ -1,28 +1,27 @@
-# Review of native code mode
+# The native Action API delegates execution to an application provider
 
-**Decision for the team.** Keep the native Action call and make the provider an application choice. Start with a read-only preview. Hold general write support until the host can reconcile a lost reply and an Action retry against a durable business operation. The [retry example](qualification.md#one-action-history-entry-two-commits) produced two committed labels for one Action history entry.
+Keep the native Action call and make the provider an application choice. Start with a read-only preview. Hold general write support until the host can reconcile a lost reply and an Action retry against a durable business operation. The [retry example](qualification.md#one-action-history-entry-two-commits) produced two committed labels for one Action history entry.
 
-**How much can change behind one signature?** The [local comparison](what-changes.md)
+The [local comparison](what-changes.md)
 ran three earlier model drafts through a single registered `RenewalReview.review`.
 One checked every customer, one kept a running winner and one calculated a
 median. The same Spring receivers served all three. A second check ran both
-Embabel tool loops against those reads. The [proxy and REST checks](what-changes.md#what-happens-to-our-spring-advice)
+Embabel tool loops against those reads. The [proxy and REST checks](what-changes.md#spring-advice-and-transaction-context)
 cover separate fixtures. None of these runs required a new model request.
 
 A typed criteria Action with the right operators can cover all three requests.
-The design question is whether we want to keep extending those operators or
-let the model supply a computation within the existing service and result contract.
+A generated program can supply a new computation within the existing service and result contract.
 
-## What developers get
+## Action registration
 
 A developer declares the operations once, beside the agent or Action. The framework registers those names against the actual Action. When the Action calls `context.codeMode().createObject<Investigation>(request.text)`, the application provider offers a current view of the allowed reads. A model chooses a computation. Service calls run on the host, where the application still owns authorization and result acceptance.
 
-- [Kotlin and Java API](api-review.md#declare-a-scope-once) shows the class default, the narrower sibling Action and the Java class token.
-- [Spring registration](api-review.md#start-with-a-registered-environment) shows the one provider bean. There is no delegate, agent constructor dependency or implicit bean scanning for guest functions.
+- [Kotlin and Java API](api-review.md#declared-service-scope) shows the class default, the narrower sibling Action and the Java class token.
+- [Spring registration](api-review.md#provider-registration) shows the one provider bean. There is no delegate, agent constructor dependency or implicit bean scanning for guest functions.
 - [Provider contract](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) defines the request. [Service provider](../services/main/api/ProgrammingEnvironment.kt) shows how to project the catalog. [Standalone authoring](../services/main/api/ServicePrograms.kt) is a separate, application-controlled path.
 - [Qualification](qualification.md#native-action-api-verification) gives the tested revision, commands, pass counts and skips. Read the [authorization evidence](method-security.md) before considering writes.
 
-## What ran remotely
+## Remote tests
 
 These are the model's five JavaScript drafts for the [reviewed implementation](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7). They ran in separate Linux workers with the same host API. The worker received bindings to host callbacks. Spring beans, database connections and the caller's credentials stayed in the host process. The examples used synthetic inputs.
 
@@ -142,7 +141,7 @@ function main(input) {
 
 </details>
 
-## What changed after review
+## API revisions
 
 The review covered the [initial change](https://github.com/embabel/embabel-agent/compare/fd466c6ea3ac57ff2e4d9557fb7da64f95cbfb7c...5905e2a66d7379383bf1bb228bb3672c94ba471f) and the [revised change](https://github.com/embabel/embabel-agent/compare/fd466c6ea3ac57ff2e4d9557fb7da64f95cbfb7c...ecb9fb58bc493e276832e0384e578cb0aea80cb7). The [correction commit](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc493e276832e0384e578cb0aea80cb7) isolates the response to the first pass.
 
@@ -159,21 +158,21 @@ The review covered the [initial change](https://github.com/embabel/embabel-agent
 
 An independent check identified a compatibility issue for annotated agents with `PlannerType.SUPERVISOR`. The platform registers a synthetic supervisor while its tool and goal methods run as their original Actions. The original identity check refused those calls. The [follow-up](https://github.com/embabel/embabel-agent/commit/34d442515963699b88608753193525b199f5492e) includes the supervisor's direct children in the unique identity check. See [follow-up evidence](qualification.md#supervisor-and-test-context-verification). The [supervisor test](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) covers two distinct selections, another agent's same-named child and duplicate membership.
 
-| Product question | Decision |
+| Topic | Decision |
 | --- | --- |
-| How do I unit-test the one-line call without Spring? | Use the [test context factory](api-review.md#test-a-registered-action) with a registered Action and a recording provider. |
-| Does a restriction follow the process into a new state? | The method declaration applies to one Action. Set a state class scope to constrain its Actions. A nested state inherits its enclosing class's upper bound. |
-| Can an Action implementation drop the scope? | The annotation reader refuses an unsupported method manager. Supervisor dispatch previously refused the original Action before authoring. It did not grant broader access. A custom replacement that discards metadata is outside this result. |
-| Which `CodeMode` do I import? | Native calls require no import for the return type. The older [contract experiment](../sandbox/README.md) retains a different helper with the same simple name. Use a qualified import when comparing both. |
-| Is provider interchangeability proved? | The dispatch SPI is exercised with a recording provider and the service implementation. A reusable provider conformance suite remains a release gate. |
+| Unit testing without Spring | Use the [test context factory](api-review.md#action-tests) with a registered Action and a recording provider. |
+| Scope across state changes | The method declaration applies to one Action. Set a state class scope to constrain its Actions. A nested state inherits its enclosing class's upper bound. |
+| Scope enforcement | The annotation reader refuses an unsupported method manager. Supervisor dispatch previously refused the original Action before authoring. It did not grant broader access. A custom replacement that discards metadata is outside this result. |
+| Imports | Native calls require no import for the return type. The older [contract experiment](../sandbox/README.md) retains a different helper with the same simple name. Use a qualified import when comparing both. |
+| Provider compatibility | The dispatch SPI is exercised with a recording provider and the service implementation. A reusable provider conformance suite remains a release gate. |
 
 ## Trust and release boundaries
 
-**Provider authors.** Treat the provider as trusted application code. A request records which Action is running and its declared selection. The provider must enforce it in authoring, linking and host dispatch. Validate permissions at each call. The annotation cannot constrain a replacement provider, an arbitrary Spring bean or standalone application code. The host still needs to vet what each read can disclose.
+Treat the provider as trusted application code. A request records which Action is running and its declared selection. The provider must enforce it in authoring, linking and host dispatch. Validate permissions at each call. The annotation cannot constrain a replacement provider, an arbitrary Spring bean or standalone application code. The host still needs to vet what each read can disclose.
 
-**Framework maintainers.** Registration for annotated methods currently relies on `MultiTransformationAction`. The identity check explicitly recognizes direct children of the built-in annotated supervisor. Nested wrappers, custom planners and the separate `SupervisorInvocation` API need their own qualification. Decide whether to introduce a shared registration contract when a second supported wrapper needs one. The sandbox examples share outcome and assessment types with the Agent module. The [proposed module split](delivery-and-release.md) remains a release task.
+Framework maintainers. Registration for annotated methods currently relies on `MultiTransformationAction`. The identity check explicitly recognizes direct children of the built-in annotated supervisor. Nested wrappers, custom planners and the separate `SupervisorInvocation` API need their own qualification. Decide whether to introduce a shared registration contract when a second supported wrapper needs one. The sandbox examples share outcome and assessment types with the Agent module. The [proposed module split](delivery-and-release.md) remains a release task.
 
-**Application teams.** A write needs a current host grant and an assessed run. A successful transaction cannot promise exactly-once business effects across Action retries. A local JavaScript child process shares host permissions. Choose a worker with independently qualified controls for untrusted workloads.
+Application teams. A write needs a current host grant and an assessed run. A successful transaction cannot promise exactly-once business effects across Action retries. A local JavaScript child process shares host permissions. Choose a worker with independently qualified controls for untrusted workloads.
 
 ## Review method
 

@@ -1,10 +1,10 @@
-# Which user can call a Spring bean from code mode?
+# Spring method security checks the caller on each proxied request
 
 An approved method can still reject the current caller. In the renewal test a model wrote one JavaScript program. With `renewal:apply`, the caller applied a 1,000-cent discount. With only `renewal:view`, the same program reached the Spring proxy, Spring refused the call before the method body, and the database contained zero discount rows. The worker ran on a separate Linux host. The proxy, authentication and database stayed in the application.
 
-## Where the decision happens
+## Authorization checks
 
-The host registers the **managed Spring proxy**, enables method security with `@EnableMethodSecurity` and establishes the authenticated caller. The application can expose a method to the model and still restrict which argument values a caller may supply.
+The host registers the managed Spring proxy, enables method security with `@EnableMethodSecurity` and establishes the authenticated caller. The application can expose a method to the model and still restrict which argument values a caller may supply.
 
 ```kotlin
 @CodeModeRead("Read the statement belonging to the authenticated owner", maxCalls = 1)
@@ -21,7 +21,7 @@ Here `#p0` is the first argument supplied by the program. Spring reads `authenti
 | [Result authorization](../services/examples/aop/ResultSecurityTest.kt) | Alice and Bob requested Bob's statement with the same JavaScript | Both reads ran. `@PostAuthorize` withheld Bob's result from Alice. The host sent only `{"kind":"denied"}` to her worker. Its fallback was discarded. Bob got his detail. |
 | [Region grant](../services/examples/scenarios/QueryBeanTest.kt) | Replayed [saved SQL totals](../services/flows/sql-totals.js) with a west-only grant, then changed the grant to east | West returned three rows. The east request caused no additional proxy entry. Once granted, the identical east request returned C41 with 1,500 cents. |
 
-The Spring comparisons cover direct invocation, local JavaScript in a child JVM and remote Node.js. The region comparison uses the two workers and an explicit host `.withAccess` rule. It checks the bound argument before dispatch. **It cannot force arbitrary SQL to include a region predicate.** Enforce data scope at the source for SQL, Cypher and virtual reads. The tests use synthetic data and do not establish general row or field isolation.
+The Spring comparisons cover direct invocation, local JavaScript in a child JVM and remote Node.js. The region comparison uses the two workers and an explicit host `.withAccess` rule. It checks the bound argument before dispatch. It cannot force arbitrary SQL to include a region predicate. Enforce data scope at the source for SQL, Cypher and virtual reads. The tests use synthetic data and do not establish general row or field isolation.
 
 ## Wiring and dispatch
 
@@ -46,7 +46,7 @@ An Action declaring `@CodeModeScope(PersonalStatements::class)` can use `context
 
 [SpringServiceSandbox](../services/main/spring/TransactionalServiceSandbox.kt) always uses caller dispatch and supplies the transaction manager for `.transactional()`. Standalone `Sandbox` keeps its provider-thread default. On the tested provider threads the caller's authentication was missing. On the waiting thread the proxy saw the original security context, JDBC resources and MDC. No token went to the worker. Use this mode with synchronous, blocking-capable callers and narrowly scoped grants.
 
-## When did the denial happen?
+## Denial timing
 
 The [write test](../services/examples/aop/WriteAuthorizationTest.kt) runs one supplied JavaScript program on the local child JVM and six distinct remote Node.js workers. It catches any bridge exception and returns the expected amount. The test checks the host receipt, actual method entry, successful insert and a separate H2 query after the sandbox returns. Each case starts with an empty table.
 
@@ -54,14 +54,14 @@ The [write test](../services/examples/aop/WriteAuthorizationTest.kt) runs one su
 | --- | --- | --- | ---: | --- | --- |
 | View only, refused by `@PreAuthorize` | No | No | 0 | `BEFORE_INVOCATION` | false |
 | Apply and view allowed | Yes | Yes | 1 | null | true |
-| Apply allowed, result refused by `@PostAuthorize` | Yes | Yes | **1** | `AFTER_INVOCATION` | true |
-| Same result refusal, outer code-mode transaction | Yes | Yes | **0** | `AFTER_INVOCATION` | true |
+| Apply allowed, result refused by `@PostAuthorize` | Yes | Yes | 1 | `AFTER_INVOCATION` | true |
+| Same result refusal, outer code-mode transaction | Yes | Yes | 0 | `AFTER_INVOCATION` | true |
 | Body throws `AccessDeniedException` after insert | Yes | Yes | 0 | `UNKNOWN` | true |
 | Nested bean refuses its own pre-check after insert | Yes | Yes | 0 | `UNKNOWN` | true |
 
 The allowed case returned `ACCEPTED` and 1,000 cents. Every other case returned `AUTHORIZATION_DENIED` with no value. In this configuration the service's own transaction committed before Spring's post-check. The outer code-mode transaction rolled back the enlisted insert on denial. In the last two cases the service transaction rolled back on an exception. A nested method's pre-check cannot establish that the outer method never ran.
 
-**Use pre-authorization for writes.** A post-check can withhold the return value after an effect. Neither the phase nor the possible-write flag proves commit. Reconcile prior effects before retrying. External effects and independent transactions can survive an outer rollback.
+Use pre-authorization for writes. A post-check can withhold the return value after an effect. Neither the phase nor the possible-write flag proves commit. Reconcile prior effects before retrying. External effects and independent transactions can survive an outer rollback.
 
 ## Host contract
 

@@ -1,16 +1,15 @@
-# Running code mode on a remote worker
+# A remote worker runs the program while services stay on the host
 
-How does the program get back to a Spring bean when the container has networking
-disabled? It uses the same stream the host opened to start the worker. The
-application never opens a callback endpoint.
+The worker sends service requests over the stream the host opened to start it.
+The container runs with networking disabled. The application needs no callback endpoint.
 
 The [native investigation Action](examples/environment/InvestigationTest.kt)
 calls `context.codeMode()` with either worker. The [lower-level example](examples/live/ServiceCodeModeTest.kt)
 separates `ServicePrograms(context).write(environment, task)` from
-`sandbox.run(environment, program, policy)` so we can reuse the draft.
+`sandbox.run(environment, program, policy)` so the application can reuse the draft.
 Both choose the provider when wiring the sandbox.
 
-## Follow a call from the worker to Spring
+## Callback sequence
 
 1. The application on an ARM64 Mac used the [same prompt](flows/renewals.prompt.txt) to
    request [fresh JavaScript](flows/renewals.remote.js) once. It kept the three Spring

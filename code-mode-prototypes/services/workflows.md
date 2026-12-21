@@ -1,6 +1,6 @@
-# Accessible venues and order fulfillment
+# Venue and shipment Actions check business outcomes before returning a result
 
-What should an Action return when one fact is missing? What if the service has already booked the shipment? We used two applications to see where we needed more than a typed result.
+The venue Action must report an unverified entrance. The shipment Action must reconcile a booking when the carrier loses the reply. Each requires business checks beyond the result type.
 
 Each example uses an isolated Embabel Action, one live model request and a fresh remote
 container per execution. The first execution runs inside the Action. Subsequent executions
@@ -43,8 +43,8 @@ lookup and release outside the guest catalog. The carrier is an in-memory simula
 | Explicit decline returned | `ACCEPTED` with `DECLINED` | Verify the decision and release only the matching hold. |
 | Booking recorded, service throws | `FAILED` without a value | Keep the hold while lookup is unavailable. Confirm the existing booking when lookup recovers. |
 
-The carrier failure happens **inside a host callback**. The renewal experiment lost
-the **worker** after the host returned successfully. Both can leave a committed effect.
+The carrier failure happens inside a host callback. The renewal experiment lost
+the worker after the host returned successfully. Both can leave a committed effect.
 The [fulfillment tests](examples/scenarios/FulfillmentTest.kt) also try an unauthorized
 order, another order's hold and a fabricated decline after catching a failed call.
 The fixture demonstrates the decision to reconcile. It supplies no durable recovery
@@ -52,7 +52,7 @@ after JVM loss, distributed transaction or automatic compensation.
 
 [Author prompt](flows/fulfillment.prompt.txt) · [Three-worker trace](flows/fulfillment_remote-live.txt)
 
-## What these cases ask of the API
+## Application requirements
 
 Keep the execution status, typed business decision and host evidence separate. An Action
 that receives a verified decline has a reliable answer. An Action with no report may

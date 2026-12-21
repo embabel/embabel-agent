@@ -1,4 +1,4 @@
-# Spring Expression Language renewal worker
+# The SpEL worker returns customer IDs from a single expression
 
 Each process evaluates one SpEL expression and exits. The expression must return
 a collection of string IDs. The worker wraps that collection in the host's

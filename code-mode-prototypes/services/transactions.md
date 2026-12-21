@@ -1,6 +1,6 @@
-# Discounts, rollback and retries
+# Retrying a discount requires a record of the original write
 
-What if we lose the reply just after the discount is applied? We tried two ways of handling it. The first lets the service commit and looks up the result on retry. The second keeps both writes in one host transaction until the program finishes.
+A worker can lose a reply after a discount commits. The first example looks up the committed result on retry. The second keeps both writes in a host transaction until the program finishes.
 
 ## Apply a discount and recover a lost reply
 

@@ -1,11 +1,8 @@
-# Standalone sandbox
+# The sandbox can run a supplied program without a model
 
-If you already have the program, why call a model?
-
-Suppose we need to check access to two records. The program asks the host to read
-each one. It returns nothing. The host knows which reads it authorized and which
-records it withheld, so it can build a useful report even if the program says
-everything went fine.
+A supplied program can run without a model. In the access example the program
+requests two records and returns no result. The host builds a report from the
+reads it approved and the records it withheld.
 
 ## Kotlin
 
@@ -45,8 +42,7 @@ host calls, see the [data-only options](../docs/local-execution.md).
 
 ## Reuse a program the model wrote
 
-We asked for five quiet places in Ghent. We could verify three. Should we throw
-away a perfectly good program because we couldn't find five places?
+The application verified three of the five requested places in Ghent.
 
 The [places example](examples/CodeModeUseCasesTest.kt) keeps the program and runs
 it in Antwerp with different interests, fresh grants and a new directory lookup.
@@ -83,7 +79,7 @@ Follow the [live Action](examples/live/LiveCodeModeTest.kt) from the
 [prompt](flows/action-live.prompt.txt) to the [generated JavaScript](flows/action-live.js)
 and [recorded calls](flows/sandbox_action-live.txt). The live test never reads the recording.
 
-## What the model writes
+## Generated program
 
 The host asks for one synchronous `main(input, host)`. It supplies a task, entry and result descriptions, operation signatures and call limits. The author receives no rows or city values in this example. The guest receives only the projected input and these functions via `host.call`.
 
@@ -104,7 +100,7 @@ A reply can also be `withheld`, `denied` or `failed`. The program can submit ref
 | [Checking record access](flows/sandbox_record-access.txt) | Supplied code asks for two records and returns nothing | One release and one withheld read produce an incomplete report. A change in access takes effect on the next run. |
 | [Scoring](flows/sandbox_scoring.txt) | Pure scoring with zero operations | An unmet isolation requirement stops authoring. Weights are input. Changing the formula requires a new draft. The judge checks row coverage and finite scores and derives ties. It cannot certify an arbitrary formula. |
 
-The offline cases use fixed drafts where needed. **Only the opt-in Action calls a live author.** The directory, vault and classifier are the shared sample services in both runs. The classifier is deterministic. No second model is involved.
+The offline cases use fixed drafts where needed. Only the opt-in Action calls a live author. The directory, vault and classifier are the shared sample services in both runs. The classifier is deterministic. No second model is involved.
 
 ## Responsibilities and wiring
 
@@ -142,7 +138,7 @@ Inject `Sandbox` and the contract into the agent. Construct `CodeMode(context, s
 
 Each execution binds a new scope. The digest covers exact source and a fingerprint of the entry convention, contract version, input and result descriptions, operation names, signatures and budgets. It carries no authority. Bump the version if semantics change invisibly. `Program.supplied` binds new source to the declaration the application chose. Retain the original `Program` for compatibility checks. The sample keeps it in memory. It has no durable artifact registry or signature verification.
 
-## What a provider can support
+## Provider capabilities
 
 | Need | Covered by this slice | Where to extend it |
 |---|---|---|
@@ -188,4 +184,4 @@ The trusted executable reads a prompt from stdin in a temporary directory and wr
 
 The isolated platform runs a real annotated Action once with retries disabled. It uses a test `LlmOperations` adapter for generation. A separate worker runs the exact draft. The [replay test](examples/worker/ReplayTest.kt) re-executes the same input using only recorded replies, checks each operation and argument string in order, consumes every turn and compares the terminal output. It detects changed requests, unused calls and changed output. The Antwerp run uses live sample services with a fresh scope. Replay and reuse answer different questions.
 
-**Test boundary.** Rhino runs interpreted JavaScript in a fresh child JVM with a cleared environment, a 32 MiB Java heap, restricted bindings, bounded frames and a timer. The process still runs under the host account. This is a test fixture with no OS filesystem or network isolation. It refuses `NO_NETWORK`. A timeout requests worker termination and interrupts the bridge. It gives no guarantee that a host callback stopped or an effect was undone. Use only synthetic inputs and trusted test services. No remote server, durable recovery, production sandbox or Spring auto-configuration was exercised.
+Test boundary. Rhino runs interpreted JavaScript in a fresh child JVM with a cleared environment, a 32 MiB Java heap, restricted bindings, bounded frames and a timer. The process still runs under the host account. This is a test fixture with no OS filesystem or network isolation. It refuses `NO_NETWORK`. A timeout requests worker termination and interrupts the bridge. It gives no guarantee that a host callback stopped or an effect was undone. Use only synthetic inputs and trusted test services. No remote server, durable recovery, production sandbox or Spring auto-configuration was exercised.

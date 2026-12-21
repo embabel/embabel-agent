@@ -1,6 +1,6 @@
-# Code mode qualification report
+# The qualification tests cover Action registration, service access and recovery
 
-**Release recommendation.** Start the read-only preview work in the [delivery plan](delivery-and-release.md). Keep general write access off. The most important failure survived a successful transaction and an accepted result.
+Release recommendation. Start the read-only preview work in the [delivery plan](delivery-and-release.md). Keep general write access off. The most important failure survived a successful transaction and an accepted result.
 
 The tables report historical runs. The commands and file links use the current checkout.
 Older logs and the CSV retain the original package and trace names. When reproducing
@@ -9,11 +9,11 @@ and build its matching framework snapshot.
 
 ## Typed scopes and Spring discovery
 
-The [stock example](api-review.md#does-the-model-use-the-descriptions) asks the same question
-twice. We changed which method described today's stock. The live author chose the matching
+The [stock example](api-review.md#method-selection-from-descriptions) asks the same question
+twice. The second prompt moved today's stock description to the other method. The live author chose the matching
 method both times. The [recorded callbacks](../services/flows/service-intent/trace.txt) came
 from two remote Linux workers. Each made one call and the Action returned 17 units in both cases.
-After moving catalog validation to startup, we repeated the test with fresh drafts and workers.
+A repeat with startup catalog validation used fresh drafts and workers.
 The prompts matched the recordings byte for byte. The new programs differed in whitespace
 and made the same two choices.
 
@@ -45,7 +45,7 @@ The [live-model run](https://github.com/embabel/embabel-agent/commit/ecb9fb58bc4
 | Remote-enabled selection | 95 | 0 | 22 suites. Twelve cases use the remote worker. The other cases run on the host or use local workers. |
 | Independent integer provider | 10 | 0 | Packaged separately against the updated contract |
 
-Five fresh model drafts ran on off-machine Linux workers. See the [captured JavaScript](native-review.md#what-ran-remotely).
+Five fresh model drafts ran on off-machine Linux workers. See the [captured JavaScript](native-review.md#remote-tests).
 
 - The [agent default](../services/examples/environment/InvestigationTest.kt) used seven functions. The delegated classifier used a scripted response.
 - [Triage](../services/examples/environment/ScopedInvestigationTest.kt) ran twice. The annotation and per-call selection produced byte-identical prompts. The drafts differed only in semicolons. Separate workers made the same five host calls in order and returned the same tier, status and support handoff.
@@ -74,9 +74,9 @@ mvn -f code-mode-prototypes/pom.xml '-Dtest=InvestigationTest,ScopedInvestigatio
 
 ### Reproduce the native runs
 
-For the original naming and test set, see [the live-model revision](https://github.com/embabel/embabel-agent/tree/ecb9fb58bc493e276832e0384e578cb0aea80cb7) from the first table. The commands below use the current example names. They include the original framework entry-point tests and enable the live refund case alongside the other remote examples. The CSV marks remote cases by the worker that each test exercised. A test may also contain local controls. The column counts cases, not how many workers they launched.
+For the original naming and test set, see [the live-model revision](https://github.com/embabel/embabel-agent/tree/ecb9fb58bc493e276832e0384e578cb0aea80cb7) from the first table. The commands below use the current example names. They include the original framework entry-point tests and enable the live refund case alongside the other remote examples. The CSV marks remote cases by the worker that each test exercised. A test may also contain local controls. The column counts test cases. Each case can launch multiple workers.
 
-Use JDK 21 and Maven 3.9. Run the [framework build](../README.md#build-and-run) from the same checkout first. The examples below omit the local cache settings. The recorded runs used an isolated Maven repository backed by a prefilled dependency cache. Set `-Dmaven.gitcommitid.skip=true` if a linked worktree prevents reading Git metadata.
+Use JDK 21 and Maven 3.9. Run the [framework build](../README.md#build-and-run) from the same checkout first. The examples below omit the local cache settings. The recorded runs used an isolated Maven repository backed by a prefilled dependency cache. Set `-Dmaven.gitcommitid.skip=true` if the build cannot read Git metadata.
 
 From the repository root, run the selected framework tests and the local prototype. Leave the optional author and worker variables unset. Each module writes its own `target/surefire-reports/TEST-*.xml`. Keep the local reports before rerunning a subset.
 
@@ -100,7 +100,7 @@ Compare the adjacent `program.js` files and the host assertions in [ScopedInvest
 
 ## Earlier sandbox evidence
 
-**Scope of the evidence.** The results below predate the [native Action API](api-review.md). They describe the revisions listed in [Builds and scope](#builds-and-scope). Treat the Agent 1.5.5 run as historical evidence. The new examples require the matching `embabel-agent-api` from this branch.
+The results below predate the [native Action API](api-review.md). They describe the revisions listed in [Builds and scope](#builds-and-scope). Treat the Agent 1.5.5 run as historical evidence. The new examples require the matching `embabel-agent-api` from this branch.
 
 ## One Action history entry, two commits
 
@@ -111,7 +111,7 @@ Compare the adjacent `program.js` files and the host assertions in [ScopedInvest
 | Author calls | 2 | 2 |
 | Service dispatches | 2 | 2 |
 | Label numbers returned | 1, 2 | 1, 1 |
-| Committed rows | **2** | **1** |
+| Committed rows | 2 | 1 |
 | Action history entries | 1 | 1 |
 
 The same assertions passed in a local child JVM and across two distinct remote workers per variant. [The Action retry template surrounds execution](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/core/support/AbstractAgentProcess.kt#L635-L668) and records history afterward. A receipt covers a single attempt. `maxCalls = 1` cannot protect a later attempt. This experiment covers sequential retries. Concurrent contenders, restart, payload conflicts and duplicate event publication remain open.
@@ -139,7 +139,7 @@ The payout service uses H2 on the host. Each case starts with 800 cents in the p
 
 An [earlier independent draft](../services/flows/payout.js) produced [the same balances](../services/flows/payout_remote-live.txt) and is the offline fixture. It had a different source hash. The fulfillment author returned the same bytes as the existing fixture. Matching a few examples does not establish general correctness or exactly-once behavior.
 
-## What broke and what changed
+## Failures and fixes
 
 | Observed failure or missing case | Behavior on the review branch | Regression evidence |
 | --- | --- | --- |
@@ -152,7 +152,7 @@ An [earlier independent draft](../services/flows/payout.js) produced [the same b
 
 ## Builds and scope
 
-The framework base was [Agent main at 7c224f2a](https://github.com/embabel/embabel-agent/commit/7c224f2a1f7650170997154a0682a064a49942ac). The API and its required upstream modules were installed into a scratch Maven repository with their tests skipped. Prototype tests were run separately with automatic Surefire reruns disabled. The snapshot build still uses Skills 1.5.5 for the experimental script bridge. The host was macOS ARM64. The live author was a fresh Codex CLI invocation in an empty working directory for each synthetic request. These are overlapping runs. Do not sum their counts.
+The framework base was [Agent main at 7c224f2a](https://github.com/embabel/embabel-agent/commit/7c224f2a1f7650170997154a0682a064a49942ac). The API and its required upstream modules were installed into a scratch Maven repository with their tests skipped. Prototype tests were run separately with automatic Surefire reruns disabled. The snapshot build still uses Skills 1.5.5 for the experimental script bridge. The host was macOS ARM64. The live author was a separate model process in an empty directory for each synthetic request. These are overlapping runs. Do not sum their counts.
 
 | Revision and lane | Passed | Skipped | What ran |
 | --- | ---: | ---: | --- |
@@ -164,11 +164,11 @@ The framework base was [Agent main at 7c224f2a](https://github.com/embabel/embab
 | 36b4a480, JDK 21, focused integration check | 41 | 0 | Eight suites covering the service grant race, Java decisions, opt-in rules, payout with a new live draft, service parity, transactions, environment selection and remote worker loss. |
 | 36b4a480, separate JDK 21 integer build | 10 | 0 | Four evaluator tests and six worker tests using an installed prototype JAR. The production SPI still needs extraction. |
 
-All successful runs had zero errors and failures. The live lane's 20 skips were separately gated renewal-language, replay and other author experiments, including SpEL and SCI. Local runs also skipped remote tests. We did not run the full framework suite, Windows CI, an external security assessment, a production database or artifact promotion.
+All successful runs had zero errors and failures. The live lane's 20 skips were separately gated renewal-language, replay and other author experiments, including SpEL and SCI. Local runs also skipped remote tests. The runs excluded the full framework suite, Windows CI, external security review, production databases and artifact promotion.
 
 ## Reproduce and reject incomplete evidence
 
-Start with JDK 21 and the project's Maven repositories. Build the framework from the same checkout, even if another snapshot with the same version is already installed. The prototype report checker reads only the prototype's Surefire reports. Run the framework tests separately to check registration and [Spring provider selection](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/spi/support/SpringCodeModeProviderTest.kt). Use a scratch Maven repository for staging and `-Dmaven.gitcommitid.skip=true` when the metadata plugin cannot read a linked worktree.
+Start with JDK 21 and the project's Maven repositories. Build the framework from the same checkout, even if another snapshot with the same version is already installed. The prototype report checker reads only the prototype's Surefire reports. Run the framework tests separately to check registration and [Spring provider selection](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/spi/support/SpringCodeModeProviderTest.kt). Use a scratch Maven repository for staging and `-Dmaven.gitcommitid.skip=true` when the metadata plugin cannot read Git metadata.
 
 ```sh
 mvn -pl embabel-agent-api -am -DskipTests install

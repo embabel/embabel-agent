@@ -1,11 +1,8 @@
-# Using code mode in an Embabel Action
+# An Action can select Spring services for a generated program
 
-If the question changes tomorrow, do I have to write another Action?
-
-We [tried three renewal requests](renewal-results.md) with one Action. The application
-supplied the services and the result type. The model decided which methods to call
-and wrote the code to combine the results. We could change the question without
-adding a new reporting method.
+One Action handled [three renewal requests](renewal-results.md). The application
+supplied the services and result type. The model generated a different program
+for each request.
 
 ```kotlin
 context.codeMode()
@@ -15,32 +12,32 @@ context.codeMode()
 
 The [query and service example](query-and-services.md) uses the shorter
 `context.codeMode().createObject<FollowUpReport>(request.content)` form.
-Its scope comes from the registered Action. You can also [let Spring discover all annotated reads](#let-spring-find-the-reads).
+Its scope comes from the registered Action. You can also [let Spring discover all annotated reads](#spring-service-discovery).
 
-If the same services should be available every time, [declare the scope once](#declare-a-scope-once).
-For an existing program, [skip authoring](#separate-authoring-from-execution).
+If the same services should be available every time, [declare the scope once](#declared-service-scope).
+For an existing program, [skip authoring](#program-generation-and-execution).
 
 The experimental [entry point](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt),
 [scope annotation](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeScope.kt)
 and [provider SPI](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt)
 are in `embabel-agent-api`. [Build the adapters and workers separately](../README.md#build-and-run).
-See [why we chose this API](alternatives.md).
+See [API alternatives](alternatives.md).
 
-## What stays fixed?
+## Action contract
 
 The caller supplies the same input type and expects the same result type. In the
 [renewal comparison](what-changes.md), the generated program changed which calls
 it made and how it combined their replies. Nobody added a report-specific method.
-If you want to include order counts alongside IDs, you still have to change the DTO.
+Including order counts alongside IDs requires a DTO change.
 
 With the service adapter, `createObject` checks the candidate before constructing
 a Kotlin data class or Java record. An undeclared field, even in a nested list
 item, rejects the candidate. A fabricated ID can fit the schema. If a decision
 depends on the reads or their values, use `run` with an application assessment.
-See [the MVC tests](what-changes.md#could-javascript-add-a-field-to-my-rest-response)
+See [the MVC tests](what-changes.md#http-response-validation)
 for what can reach a REST client.
 
-## Let Spring find the reads
+## Spring service discovery
 
 If every Action should see the same approved reads, put
 [`@EnableCodeModeServices`](../services/main/spring/EnableCodeModeServices.kt) on one Spring configuration
@@ -89,17 +86,17 @@ A plain method, an `@LlmTool` alone, a class description or an `@CodeModeWrite` 
 The author gets descriptions, so keep private data out of them. A description guides generation.
 The service still enforces authorization and the read contract.
 
-**Adding a read expands every unscoped Action in that application.** For a smaller catalog, pass
+Adding a read expands every unscoped Action in that application. For a smaller catalog, pass
 the injected beans to `withServices`, declare `@CodeModeScope(AccountLedger::class)`, or register a
 caller-specific provider. An explicit scope applies before the model sees any descriptions.
 An Action can only narrow an agent's scope. The scan gives no access to raw Spring objects,
 framework metadata lists or write grants.
 
-### Does the model use the descriptions?
+### Method selection from descriptions
 
-We asked how many units of K9 could ship today. Both methods took a SKU and returned an integer.
-Only their descriptions told the author which one represented available units. We swapped those
-descriptions in the prompt and switched the matching fixture implementations.
+The request specified units of K9 available to ship today. Both methods took a SKU and returned an integer.
+Only their descriptions told the author which one represented available units. The second run swapped the
+descriptions and corresponding fixture implementations.
 
 | Live draft | Where today's stock was described | Only remote callback | Typed result |
 | --- | --- | --- | --- |
@@ -122,7 +119,7 @@ and set `CODE_MODE_ENV_AUTHOR` to an absolute path to a trusted author command.
 Run `mvn -Dtest=ServiceIntentTest#remoteLive test` and check that the test ran without a skip.
 The prompts and returned JavaScript are under `target/live-stock-first` and `target/live-stock-second`.
 
-## Start with a registered environment
+## Provider registration
 
 Register one [`ProgrammingEnvironment`](../services/main/api/ProgrammingEnvironment.kt) as a Spring bean. The platform resolves the provider on each call. The provider factory receives the current `OperationContext`, so facts, permissions and service receivers can differ by caller. For example, a service owner can expose one inventory method.
 
@@ -155,7 +152,7 @@ fun programmingEnvironment(
 
 The host chooses a sandbox bean and its worker. The views in the example are application code. Registering an agent alone never starts a worker or exposes other Spring beans. A platform without a provider can run ordinary Actions. Calling `codeMode()` then fails before authoring. Multiple Spring providers need a unique candidate, for example an explicit primary.
 
-## Declare a scope once
+## Declared service scope
 
 The [investigation agent](../services/examples/environment/InvestigationTest.kt) needs only the operation context. Registration reads the class and method annotations. `ESCALATE` is the registered name of the support Action.
 
@@ -204,13 +201,13 @@ public static class StockAgent {
 
 A manual provider can rebuild the catalog for the current caller on each call. The Spring scan shares the approved read catalog and projects it to the current scope. A declaration cannot grant a write, recover a revoked binding or make `createObject` writable. A missing requested service view or explicitly selected method fails before the model runs. A selector on the invocation can narrow the declared scope further. Even `withAllApproved()` stays inside it. See the [scope tests](../services/examples/environment/DeclaredScopeTest.kt).
 
-**Registration and execution.** [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) attaches an immutable [selection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeSelection.kt) to the Action it creates. Nested states inherit the enclosing class's effective scope. Two paths to a shared state must agree on its effective scope, or registration fails. A method restriction applies to that Action only. If a narrowed triage method returns a state, put the restriction on the state class as well to constrain its own Actions. It does not derive the class from an operation name. The current process must contain exactly one Action with that name and it must be the executing instance. Unregistered contexts and ambiguous matches are refused. See the [registration tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) for custom names and proxy behavior.
+Registration and execution. [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) attaches an immutable [selection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeSelection.kt) to the Action it creates. Nested states inherit the enclosing class's effective scope. Two paths to a shared state must agree on its effective scope, or registration fails. A method restriction applies to that Action only. If a narrowed triage method returns a state, put the restriction on the state class as well to constrain its own Actions. It does not derive the class from an operation name. The current process must contain exactly one Action with that name and it must be the executing instance. Unregistered contexts and ambiguous matches are refused. See the [registration tests](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopeRegistrationTest.kt) for custom names and proxy behavior.
 
-**Provider contract.** The framework creates a [CodeModeRequest](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) from the registered Action. The provider receives one request containing the context and its effective selection. The service provider applies the selection to the caller's current catalog before authoring, linking and host dispatch. A custom provider runs as trusted application code and must enforce the same rules. An annotation cannot constrain an arbitrary provider.
+Provider contract. The framework creates a [CodeModeRequest](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) from the registered Action. The provider receives one request containing the context and its effective selection. The service provider applies the selection to the caller's current catalog before authoring, linking and host dispatch. A custom provider runs as trusted application code and must enforce the same rules. An annotation cannot constrain an arbitrary provider.
 
-**Migrating an earlier example.** Remove `CodeModeSupport`, `environment.forAgent(...)` and the environment constructor parameter. Import `com.embabel.agent.api.annotation.CodeModeScope`. Register the provider once on the platform. Recompile consumers against this branch. The assessment, call and receipt types now live in `com.embabel.agent.api.codemode`. The [native API](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) takes a two-argument assessment in Kotlin and Java.
+Migrating an earlier example. Remove `CodeModeSupport`, `environment.forAgent(...)` and the environment constructor parameter. Import `com.embabel.agent.api.annotation.CodeModeScope`. Register the provider once on the platform. Recompile consumers against this branch. The assessment, call and receipt types now live in `com.embabel.agent.api.codemode`. The [native API](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) takes a two-argument assessment in Kotlin and Java.
 
-## Test a registered Action
+## Action tests
 
 Use a [recording provider](../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/codemode/OperationContextCodeModeTest.kt) when testing the framework call alone. For authoring and callbacks, register a real provider and script the model draft as in the [Java inventory test](../services/examples/java/JavaInvocationTest.java). Neither fixture needs a live model.
 
@@ -237,7 +234,7 @@ val report = investigator.investigate(request, context)
 
 For annotated agents with `PlannerType.SUPERVISOR`, the built-in [supervisor](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/SupervisorAgentFactory.kt) registers a synthetic Action that owns the original tools and goal. The identity check includes those exact children. Each keeps its own scope. This covers direct children. Nested wrappers, `SupervisorInvocation` and custom method managers need separate qualification.
 
-## Select at the call site
+## Service selection at invocation
 
 The [triage Action](../services/examples/environment/ScopedInvestigationTest.kt) picks five functions from that catalog. It leaves knowledge retrieval and delegated AI out of this request.
 
@@ -270,7 +267,7 @@ var triage = context.codeMode()
         .createObject(task, Triage.class);
 ```
 
-## Limit what one invocation can see
+## Invocation scope
 
 Choose the scope in application code before passing the task to the author. Without a bound declaration, a manually registered environment requires a selector or an explicit `withAllApproved()`. Omitting both fails before a model call.
 
@@ -283,7 +280,7 @@ Choose the scope in application code before passing the task to the author. With
 | `withActions(escalation)`, `withAgents("support")` | Filter the [framework metadata adapters](../services/main/api/FrameworkCatalog.kt) by approved platform names. The model can suggest a handoff. Only the application can initiate one through this example. |
 | `withAllApproved()` | Choose the full declared scope or, without a declaration, the factory's approved view. `createObject` still exposes only reads. An assessed `run` can also use the factory's write grants. |
 
-Pass method references in **one** `withOperations` call. `withViews` and `withOperations` narrow the same selection. Different selectors compose. A repeated selector can only narrow its previous set. Exact method references take precedence over a whole receiver in either order. Empty lists grant nothing in that group. Unknown names, attempts to restore a removed operation and attempts to select `actions.list` or `agents.list` as generic operations fail before authoring. Each selection returns a new invocation. Start a fresh invocation for a different scope.
+Pass method references in one `withOperations` call. `withViews` and `withOperations` narrow the same selection. Different selectors compose. A repeated selector can only narrow its previous set. Exact method references take precedence over a whole receiver in either order. Empty lists grant nothing in that group. Unknown names, attempts to restore a removed operation and attempts to select `actions.list` or `agents.list` as generic operations fail before authoring. Each selection returns a new invocation. Start a fresh invocation for a different scope.
 
 Service selection uses host identities. `withServices` matches the injected instance, including a proxy.
 A class literal selects a registered view by exact type. A Kotlin reference such as `Tools::incident`
@@ -323,7 +320,7 @@ The pricing grant survives because the exact receiver remains selected. The ledg
 
 The [author](../services/main/api/ServicePrograms.kt) includes the task text in the prompt. Treat it as untrusted. A request can influence which granted operations the model tries and with what arguments. Keep the factory scoped to the caller, choose the smallest useful selection, and enforce permissions and argument checks in the host. The [selection tests](../services/examples/environment/ProgrammingEnvironmentPolicyTest.kt) show that text asking for additional services or writes cannot add them to the prompt's declarations or the worker bindings. They do not establish that every use of a granted method is safe.
 
-## Choose a language the worker supports
+## Worker languages
 
 JavaScript is the default. The [renewal comparison](../services/examples/languages/RenewalComparison.kt) pairs the provider and language when constructing the environment. All profiles use the same Action.
 
@@ -340,7 +337,7 @@ val report = context.codeMode()
 
 The provider advertises one language ID. Configure the language on the environment. The native invocation is language independent. The adapter-specific API also supports `withLanguage(language)` on an explicit invocation or a `ServiceEnvironment`. A mismatch refuses the request before authoring.
 
-### Which customers qualify for a renewal discount?
+### Renewal eligibility
 
 For a filter, SpEL can express the whole query in one line. The following examples illustrate the guest syntax for the same three reads.
 
@@ -369,11 +366,11 @@ Now ask for customers below the median order count. The program must retain the 
 
 The SpEL and SCI adapters accept only the three renewal reads and convert an ID sequence into the declared report. Arbitrary environments would require additional binding and type conversion work. See the [actual generated programs and results](renewal-results.md) and [language and provider responsibilities](architecture.md#language-and-provider-responsibilities).
 
-## Choose how to accept the result
+## Result acceptance
 
-- **`createObject<T>`** returns a decoded value only for `ACCEPTED`. Both setup paths project reads only. Use an assessed `run` for writes. If execution returns any other status, inspect `CodeModeException.outcome`. Authoring errors can propagate directly.
-- **`run<T>`** returns a [`CodeModeOutcome<T>`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt). Supply a [`ResultAssessment<T>`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) that checks the decoded candidate against the ordered calls whose replies the host released. A valid DTO can still contain an invented customer ID.
-- **`transactional()`** selects the Spring execution boundary. It requires a configured transaction manager and adds no authority. See [transaction semantics](architecture.md#transactions-and-worker-loss).
+- `createObject<T>` returns a decoded value only for `ACCEPTED`. Both setup paths project reads only. Use an assessed `run` for writes. If execution returns any other status, inspect `CodeModeException.outcome`. Authoring errors can propagate directly.
+- `run<T>` returns a [`CodeModeOutcome<T>`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt). Supply a [`ResultAssessment<T>`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) that checks the decoded candidate against the ordered calls whose replies the host released. A valid DTO can still contain an invented customer ID.
+- `transactional()` selects the Spring execution boundary. It requires a configured transaction manager and adds no authority. See [transaction semantics](architecture.md#transactions-and-worker-loss).
 
 ### A write-only receiver
 
@@ -423,7 +420,7 @@ var outcome = context.codeMode()
         .run(task, Integer.class, (amount, calls) -> verifyPosting(amount, calls));
 ```
 
-## Separate authoring from execution
+## Program generation and execution
 
 For a standalone sandbox with no service catalog, see the [typed contract examples in Kotlin and Java](../sandbox/README.md). A caller with a program and a provider needs no model or agent process.
 
@@ -450,21 +447,21 @@ Supplying source and reusing a retained `Program` both skip the author. Rebuild 
 The [seven proposed follow-on features](future-work.md) explore what this API would need
 to support saving, reviewing, sharing and scheduling a program.
 
-## Apply host policy
+## Host policy
 
 An application can bind a [sandbox policy](hardening.md) to a trusted request scope, then inject the resulting sandbox into its programming environment. On `AUTHORIZATION_DENIED`, inspect the [denial phase on the receipt](method-security.md) and check `outcome.writeMayHaveRun` across the whole attempt before considering a retry. A refusal after a service executes can leave a write even though the result is absent.
 
 ## Decisions for maintainers
 
-| Question | Prototype choice | Trade-off |
+| Topic | Prototype choice | Trade-off |
 | --- | --- | --- |
-| How should an Action get code mode? | Use the native `OperationContext.codeMode()` member. Bind a provider on the platform. | The framework owns the fluent API and SPI. An application still chooses the execution backend. |
-| How should an Action specialize the agent's scope? | Select a complete subset of the class declaration. Reject additions before authoring. | An Action must repeat the service types it keeps. Omitted methods and metadata rows stay hidden. |
-| How do I select services? | Use an injected bean, a declaring type or an unbound Kotlin method reference. | `withActions` and `withAgents` still select metadata rows by platform name. |
-| Which thread handles callbacks? | Default service dispatch to the caller. Keep the standalone sandbox on the provider thread by default. | Synchronous Spring calls see the caller's authority, MDC and any ambient transaction. A blocking method can hold the caller. |
-| Can a second selection replace the catalog? | Narrow by receiver identity and preserve surviving grants on both paths. | Replacing a catalog or switching to unrelated receivers requires a fresh invocation. |
-| Should all approved methods be available automatically? | Only applications that opt into the Spring scan get all annotated reads by default. | Adding a read expands that catalog. Select a narrow view or exact method references when that matters. |
-| Should `@LlmTool` also expose a code-mode method? | Keep independent opt-ins. With both annotations, the method can be invoked through both surfaces. | Enforce policy in the shared service and account for both access paths. |
-| What does a Java assessment receive? | Native `run` takes a two-argument `ResultAssessment<O>`. The standalone [`ServiceAssessment<I, O>`](../services/main/api/ServiceEnvironment.kt) also receives a reconstruction of the projected input. | Java callers of the native API never need to name `kotlin.Unit`. |
-| Which operations need business validation? | Require assessment for every write. Encourage it for decisions consumed by other Actions. | The host defines what evidence is sufficient. |
-| What should remain experimental? | Keep language adapters, remote transport and transaction integration replaceable. | Each combination needs evidence for its actual binding, failure and context behavior. |
+| Entry point | Use the native `OperationContext.codeMode()` member. Bind a provider on the platform. | The framework owns the fluent API and SPI. An application still chooses the execution backend. |
+| Scope inheritance | Select a complete subset of the class declaration. Reject additions before authoring. | An Action must repeat the service types it keeps. Omitted methods and metadata rows stay hidden. |
+| Service selection | Use an injected bean, a declaring type or an unbound Kotlin method reference. | `withActions` and `withAgents` still select metadata rows by platform name. |
+| Callback thread | Default service dispatch to the caller. Keep the standalone sandbox on the provider thread by default. | Synchronous Spring calls see the caller's authority, MDC and any ambient transaction. A blocking method can hold the caller. |
+| Repeated selection | Narrow by receiver identity and preserve surviving grants on both paths. | Replacing a catalog or switching to unrelated receivers requires a fresh invocation. |
+| Default access | Only applications that opt into the Spring scan get all annotated reads by default. | Adding a read expands that catalog. Select a narrow view or exact method references when that matters. |
+| Tool annotations | Keep independent opt-ins. With both annotations, the method can be invoked through both surfaces. | Enforce policy in the shared service and account for both access paths. |
+| Java assessment | Native `run` takes a two-argument `ResultAssessment<O>`. The standalone [`ServiceAssessment<I, O>`](../services/main/api/ServiceEnvironment.kt) also receives a reconstruction of the projected input. | Java callers of the native API never need to name `kotlin.Unit`. |
+| Business validation | Require assessment for every write. Encourage it for decisions consumed by other Actions. | The host defines what evidence is sufficient. |
+| Experimental features | Keep language adapters, remote transport and transaction integration replaceable. | Each combination needs evidence for its actual binding, failure and context behavior. |

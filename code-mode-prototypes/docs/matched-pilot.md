@@ -1,4 +1,4 @@
-# Matched follow-up pilot
+# The follow-up benchmark compares generated JavaScript with dynamic tool calls
 
 ## GPT-6 Luna with LangChain4j and the GraalVM worker
 
@@ -20,7 +20,7 @@ used LangChain4j on both earlier SQL prompts. It passed 0/8 on each.
 
 ## Earlier GPT-6 Luna run · four cases, two runs each
 
-Code Mode averaged **864 tokens per question**, about 73% fewer than either tool loop.
+Code Mode averaged 864 tokens per question, about 73% fewer than either tool loop.
 It passed all eight trials. The program chose subsequent reads inside the worker, so
 intermediate service replies stayed out of the model conversation.
 
@@ -37,7 +37,7 @@ Tokens include input, cache reads, cache writes and output, counting each once.
 Time covers the whole trial, including local worker startup for Code Mode. Prices are
 API list estimates. Actual charges are unknown.
 
-Across these same trials, the estimated **cost per correct result** was $0.000228 for
+Across these same trials, the estimated cost per correct result was $0.000228 for
 Code Mode, $0.000465 for Embabel tools and $0.000615 for Spring AI. This divides all
 model spend by the number of passes. The table divides by all eight attempts instead.
 On GPT-4.1 mini, no route passed a nonempty case. The result depends on the model and workload.
@@ -55,7 +55,7 @@ shows how the generated refund program follows changing targets in one Spring co
 Each matrix used the same four cases and two repeats. All passing trials had empty
 results. These costs include incorrect answers and errors.
 
-**Original prompt**
+Original prompt
 
 | Route | Right | Model calls / question | Tokens / question | List USD / question | Median time |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -63,7 +63,7 @@ results. These costs include incorrect answers and errors.
 | Embabel tools | 0/8 (0%) | 2.8 | 2,277 | $0.00117730 | 4.134 s |
 | Spring AI tools | 0/8 (0%) | 3.4 | 2,862 | $0.00148570 | 5.053 s |
 
-**Structured output and SQL guidance**
+Structured output and SQL guidance
 
 | Route | Right | Model calls / question | Tokens / question | List USD / question | Median time |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -94,13 +94,13 @@ Use Claude Haiku 4.5 (`claude-haiku-4-5-20251001`), temperature 0, 1,024 output 
 - Embabel uses its default tool loop and native provider tool calls through a test `LlmMessageSender`.
 - Spring AI 2.0.3 uses its normal `ChatClient` tool-calling advisor. Its dynamic calls and the Embabel calls receive the same tool definitions and callbacks.
 
-The same test Anthropic Messages adapter captures usage at the HTTP boundary for all three. All routes call the synthetic services through the same Spring proxies and catalog bindings. The local guest route also applies the sandbox's dispatch and release checks. The conventional routes have equivalent fixture access, service validation and per-tool call limits, with separate dispatch implementations. The test does not establish policy parity for restricted workloads. Tool schemas and result history are part of the conventional prompts; positional API signatures and JavaScript rules are part of authoring. The test retains these differences.
+The same test Anthropic Messages adapter captures usage at the HTTP boundary for all three. All routes call the synthetic services through the same Spring proxies and catalog bindings. The local guest route also applies the sandbox's dispatch and release checks. The conventional routes have equivalent fixture access, service validation and per-tool call limits, with separate dispatch implementations. The test does not establish policy parity for restricted workloads. Tool schemas and result history are part of the conventional prompts. Positional API signatures and JavaScript rules are part of authoring. The test retains these differences.
 
 Pricing is an estimate at standard Claude API list prices in USD per million tokens. Use $1 base input, $5 output, $0.10 cache reads and $1.25 five-minute cache writes. A one-hour cache write costs $2. The pilot requests no cache writes and records the provider's write count. An unexpected nonzero cache-write count needs separate duration accounting before pricing. Actual billed amounts and subscription costs are outside this measurement. [Claude Haiku 4.5](https://platform.claude.com/docs/en/models/haiku-4-5/overview)
 
 ## Anthropic attempt
 
-The authorized Claude API credential returned HTTP 401 (`authentication_error`) on the first recorded Code Mode request at 22:37:41 UTC on December 20, 2026. The adapter observed the response in 270 ms. No model answer or usage fields were returned and no service call ran. The matrix stopped before either conventional route. The [sanitized failure record](../services/flows/follow-up/pilot/access-failure.jsonl) retains the observed request fields. Trial start and elapsed time are unavailable in that extract.
+The Anthropic API returned HTTP 401 (`authentication_error`) on the first recorded Code Mode request at 22:37:41 UTC on December 20, 2026. The adapter observed the response in 270 ms. No model answer or usage fields were returned and no service call ran. The matrix stopped before either conventional route. The [sanitized failure record](../services/flows/follow-up/pilot/access-failure.jsonl) retains the observed request fields. Trial start and elapsed time are unavailable in that extract.
 
 The preceding harness invocation created 24 errored case records between 22:37:09 and 22:37:14 UTC. A recorder bug threw when the response omitted model metadata. That invocation lost the HTTP statuses and usage before writing its case records, so the number of requests received by the provider, token usage and charges for that invocation are unknown. The recorder now preserves missing values and aborts on access or rate-limit errors. Neither invocation supports a claim about relative cost, speed or accuracy.
 
@@ -108,11 +108,9 @@ The preceding harness invocation created 24 errored case records between 22:37:0
 
 The offline tests use scripted model replies to verify that both dynamic loops see the same tool names, descriptions and schemas, call the catalog through the proxied SQL service and pass its reply back into the conversation. The prior recordings cover the historical JavaScript and text-adapted loops. They remain separate from this pilot. The test fixtures use known synthetic variations. There was no independent held-out team workload, denied workload, batch control, generic sandbox tool, MCP or remote timing trial, or Lisp comparison.
 
-The framework snapshot build and both historical replay tests also completed on a private Linux fleet verify job against the rebased tip. The execution used a protocol 2 bundle. The queued adapter cook was cancelled before execution, and the adapter was implemented locally.
+A separate Linux build installed the same framework snapshot and passed both replay tests.
 
-## Reproduce
-
-Run from the review worktree using a current Maven and JDK 21. The build stamp flag accommodates linked Git worktrees.
+Use JDK 21 and Maven 3.9 or later. Start in the repository root.
 
 ```sh
 mvn -Dmaven.gitcommitid.skip=true -pl embabel-agent-api -am -DskipTests install
@@ -136,16 +134,13 @@ One output row represents one trial. The process appends each row before startin
 Use the same frozen cases, two repeats, oracle and route ordering with `CODE_MODE_PILOT_PROVIDER=openai`.
 Pin `gpt-4.1-mini-2025-04-14` through OpenAI Chat Completions for all three routes, with temperature 0,
 native function calling, 1,024 completion tokens, and the same six-request, 16 KiB and 45-second limits.
-The 144-request budgeting scenario is approximately $1.18 at 16,384 input and 1,024 output tokens each;
-measure spend from provider usage. OpenAI's prompt total includes cached inputs. Subtract the reported
+The 144-request budgeting scenario is approximately $1.18 at 16,384 input and 1,024 output tokens each.
+Measure spend from provider usage. OpenAI's prompt total includes cached inputs. Subtract the reported
 cache reads to obtain uncached input. OpenAI does not report a separate cache write token field via
 this endpoint. Price the observed usage at $0.40 uncached input, $0.10 cached input, and $1.60 output
 per million tokens. [GPT-4.1 mini pricing](https://developers.openai.com/api/docs/models/gpt-4.1-mini)
 
-Codex CLI serves as an access and usage smoke test. The ChatGPT sign-in rejected GPT-5.4 mini and the
-successful GPT-6.2 Sol one-word smoke test returned 21,308 input tokens and 5 output tokens, with no cache
-reads. The matched replication uses direct API calls to a cheaper shared model with native tool definitions.
-Codex subscription usage is outside the benchmark price estimate.
+The estimate excludes subscription usage and access checks outside the trial matrix.
 
 ### Sensitivity protocol
 
@@ -231,7 +226,7 @@ Use `--provider openai` for the two GPT-4.1 mini files. Rates are standard API l
 The trial clock includes fixture setup, orchestration and worker startup where applicable.
 These fixtures share a local dataset and grading oracle. Repeats measure variation on the same
 fixtures, so they give no independent workload sample or confidence interval. The query control
-runs through the same dynamic loops; a direct-return query tool could skip the final formatting
+runs through the same dynamic loops. A direct-return query tool could skip the final formatting
 round trip and was outside this matrix.
 
 ### GPT-6 Luna result

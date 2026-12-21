@@ -1,28 +1,30 @@
-# Which customers need a call from support?
+# Generated JavaScript uses SQL results to select Spring service calls
 
-A customer spent 1,000 cents and has an open incident. Send them to support.
-Now mark a 250-cent order pending. The incident is still open. Should we even
-ask about it?
+The [follow-up Action](../services/examples/scenarios/FollowUp.kt) returns a support
+or offer route for each qualifying customer. The model writes one JavaScript
+function from the request and the approved method signatures. The worker runs it.
+The application executes SQL and invokes the Spring proxies on the caller thread.
 
-**One registered Embabel Action asked a model for a program. Four remote
-workers ran that program against four states of the application.** The
-model implemented the caller's 900-cent threshold. At 750 the code skipped
-the incident check and looked up an offer. Embabel's default and parallel
-tool loops returned the same typed reports on these synthetic fixtures.
+## Local replay
 
-This is an experiment on the Agent test platform. [Replay it locally](#run-the-demo)
-or compare the first report with the two live loops below. We measured turns
-and service calls on one business question. For later experiments, see the
-[matched token and cost pilot](matched-pilot.md) and [application code for two
-business questions](application-lines.md).
+From the repository root, use JDK 21 and Maven 3.9 or later. Leave the optional
+`CODE_MODE_*` settings unset. The first command installs the matching Agent API.
+The tests use synthetic data and saved model responses. They require no API key,
+SSH server or Docker installation.
 
-[Action and services](../services/examples/scenarios/FollowUp.kt) ·
-[Author prompt](../services/flows/follow-up/prompt.txt) ·
-[Generated JavaScript](../services/flows/follow-up/program.js) ·
-[Remote calls](../services/flows/follow-up/remote.txt) ·
-[Tool loop calls](../services/flows/follow-up/loops.txt)
+```sh
+mvn -Dmaven.gitcommitid.skip=true -pl embabel-agent-api -am -DskipTests install
+cd code-mode-prototypes
+mvn '-Dtest=FollowUpActionTest#local,FollowUpLoopsTest#recorded' test
+```
 
-## What did we write?
+Both tests should pass with zero skips. The [Action test](../services/examples/scenarios/FollowUpActionTest.kt)
+runs the saved program in a local Rhino child JVM with the user's OS permissions.
+The [loop test](../services/examples/scenarios/FollowUpLoopsTest.kt) replays the
+model decisions through Embabel's default and parallel loops. Both tests call
+the services and check the results.
+
+## Action scope
 
 ```kotlin
 @Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
@@ -32,56 +34,30 @@ fun review(request: UserInput, context: OperationContext): FollowUpReport =
     context.codeMode().createObject<FollowUpReport>(request.content)
 ```
 
-This is the current typed declaration. The original recording selected the same four operations by name.
-Today the JavaScript author also gets a reminder to keep service names free of local variables.
-The replay checks that the rest of the prompt still matches the recording.
+The application registers the Action and supplies four proxied services.
+`@CodeModeScope` limits the service types available to this Action. The
+[programming environment](../services/main/api/ProgrammingEnvironment.kt) resolves
+the approved methods. The [Spring discovery example](application-lines.md#one-context-one-program-changing-targets)
+uses annotated reads and keeps the same proxies as the targets change.
 
-The application owns the four reads and `FollowUpReport`, a list of customer IDs,
-net cents and routes. The question supplied the business rule. Use paid orders
-in the west, include totals of at least 600 cents, check incidents only from
-900 cents up and get the support route only for an open incident. Otherwise
-look up an offer. Nothing is sent, booked or applied.
+| Operation | Business rule |
+| --- | --- |
+| `salesReports.sql` | Sum paid order lines minus refunds for each western customer. Include net spend of at least 600 cents. |
+| `incidentDesk.active` | Check for an open incident only at 900 cents or more. |
+| `supportTeam.owner` | Return the assigned support route for an open incident. |
+| `offerDesk.quote` | Return the offer route for every other qualifying customer. |
 
-The [test](../services/examples/scenarios/FollowUpActionTest.kt) registers the
-agent and provider in Spring, reads the Action metadata, runs an Embabel
-`AgentProcess` on the test platform and checks its single history entry.
-[LiveAuthor](../sandbox/examples/live/LiveAuthor.kt) implements the test
-platform's model boundary. During the first Action, it sends the actual
-authoring prompt to the configured executable and returns a fresh draft.
-The author saw the task, types, relationships and method descriptions. It knew
-orders could have several lines and refunds. It saw no fixture rows or routes.
+The [prompt](../services/flows/follow-up/prompt.txt) contains the task, types and
+service descriptions. Customer rows and routes stay out of the authoring request.
+The recorded prompt predates the current instruction against shadowing service
+names. The replay checks the rest of the prompt against the recording.
 
-## Who chooses which methods run?
+## Service dispatch
 
-The host registers Spring receivers. [OperationContext.codeMode()](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt#L78-L83)
-asks the provider for an invocation in the current context. The
-[environment](../services/main/api/ProgrammingEnvironment.kt) applies the
-registered scope. In this test the catalog contains four explicitly supplied
-receivers. In the [watchlist example](../services/examples/live/ServiceCodeModeTest.kt#L82-L94)
-the application discovers annotated services from Spring. The [trace](../services/flows/service-catalog_remote-live.txt)
-shows four available operations and three used. Other [context views](api-review.md#start-with-a-registered-environment)
-can expose facts or metadata that the host has approved.
-
-The Action doesn't prescribe the call sequence. Method descriptions and return
-types tell the model that a query yields customer IDs and scores and that an
-incident check yields a Boolean. The task tells it what to do with those values.
-The actual rows and incident replies determine the calls. Both tool loops
-can also choose operations. They return intermediate data to the model for its
-next choice. The program makes those choices in the worker.
-
-The [blocking Spring AI control](../tools/comparison/ProxyComparison.java#L49-L57)
-preselected a particular method and supplied the call. It tested proxy advice.
-It tells us nothing about a model's ability to select or combine services in
-Spring AI. For that comparison we'd need a live Spring AI tool loop with the
-same operations.
-
-## What did the model write?
-
-The [program](../services/flows/follow-up/program.js) sums lines and refunds
-separately per order, joins the totals, groups by customer and filters with
-`HAVING`. The [SQL service](../services/examples/scenarios/QueryBeans.kt) binds
-the region and minimum and runs SQLite on the host. The worker receives three
-aggregate rows. Here is its actual decision inside the loop.
+The [generated SQL](../services/flows/follow-up/program.js) aggregates lines and
+refunds separately per order before joining them. Joining both detail tables first
+would count some amounts more than once. The [SQL service](../services/examples/scenarios/QueryBeans.kt)
+binds the region and minimum and returns customer IDs and scores.
 
 ```javascript
 if (s >= 900 && incidentDesk.active(c)) {
@@ -91,144 +67,118 @@ if (s >= 900 && incidentDesk.active(c)) {
 }
 ```
 
-C17 and C24 tied at 1,000 cents. Only C17 had an incident. C39 qualified at
-600 cents and went straight to offers. The test checks the ordered rows, the
-exact service and customer for each lookup, the dependency order and the
-returned route. It would fail if the program guessed the right result and
-made an unnecessary lookup. Those are test assertions. The Action's
-`createObject` checks the type and shape. A production caller that needs to
-verify the business answer should supply an [assessment](api-review.md).
+```mermaid
+sequenceDiagram
+    participant A as Embabel Action
+    participant M as Model
+    participant W as JavaScript worker
+    participant H as Application
+    A->>M: Request and approved signatures
+    M-->>A: JavaScript with SQL
+    A->>W: Run program
+    W->>H: salesReports.sql
+    H-->>W: Customers and scores
+    loop Each customer
+        opt Score at least 900 cents
+            W->>H: incidentDesk.active
+            H-->>W: Open or closed
+        end
+        alt Open incident
+            W->>H: supportTeam.owner
+        else Closed or below threshold
+            W->>H: offerDesk.quote
+        end
+        H-->>W: Route
+    end
+    W-->>A: Report rows
+```
 
-## What happened when the data changed?
+The [linker](../services/main/spi/ServiceLanguage.kt) exposes JavaScript functions.
+Each function sends an operation name and JSON arguments to the host. The host
+checks access and calls the Spring proxy. The worker receives the released value.
+The program has no reference to the Spring context or the database connection.
 
-We made one fresh authoring request for the original case. For each subsequent
-case the test supplied that exact draft to the registered Action using a scripted
-author. Each case started a fresh remote Linux x64 container. The host checked
-the worker's container ID, linked source digest, ordered operations and Spring
-advice on the waiting caller thread. The four worker IDs differ. The linked
-source hash stays the same. This is deliberate replay. It requires no automatic
-cache or retry.
+## Results on changed data
 
-| Change from the original fixture | What happened | Calls on each path | New author requests | Default loop responses | Parallel loop responses |
+The [remote recording](../services/flows/follow-up/remote.txt) used one fresh draft
+and three explicit replays in separate containers. The source digest stayed the
+same. Each [tool loop](../services/flows/follow-up/loops.txt) made fresh model
+requests for each case. Response counts include the final report.
+
+| Order and incident state | Result | Service calls per route | New drafts | Default loop responses | Parallel loop responses |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Original | C17 to support, C24 and C39 to offers | 6 | 1 | 4 | 4 |
-| Order O2 became pending | C17 fell to 750, moved behind C24 and skipped the incident check | 5 | 0 | 4 | 4 |
-| C17's incident closed | Same scores. C17 still needed the check but got an offer | 6 | 0 | 4 | 4 |
-| No orders | Empty report. Only the query ran | 1 | 0 | 2 | 2 |
+| Original | C17 went to support at 1,000 cents. C24 and C39 received offer routes. | 6 | 1 | 4 | 4 |
+| Order O2 pending | C17 fell to 750 cents. The program skipped the incident check and selected an offer. | 5 | 0 | 4 | 4 |
+| C17 incident closed | C17 still qualified for the check and received an offer. | 6 | 0 | 4 | 4 |
+| No orders | Only the query ran. The report was empty. | 1 | 0 | 2 | 2 |
 
-These are small synthetic fixtures. The totals include each loop's final
-response. Zero means that the host supplied the existing program. For the
-first request alone, compare **one draft with four model responses**.
-We didn't measure a latency, price or accuracy advantage.
+The test checks each customer ID, score, route and dependent call. An unnecessary
+lookup fails the test even if the report is correct. `createObject` checks the
+result shape. Applications that require business validation must supply an
+[assessment](api-review.md#example-of-an-assessed-write).
 
-## Did we give the tools a fair shot?
+## Comparison limits
 
-We used the same Claude-2 executable on a fleet machine, business question,
-operation descriptions, call limits, fixture data and result checks. Each
-approach could write its own SQL. The numerical limits match. The [tool adapter](../services/examples/scenarios/FollowUpLoopsTest.kt)
-wraps the same catalog operations under short names, counts calls with an
-atomic counter and invokes the catalog directly. It doesn't traverse the
-worker's [policy and receipt path](../services/main/api/ServiceEnvironment.kt).
-We haven't demonstrated policy parity. Each case has equivalent Spring proxies. Both loops share a fixture per case. The Action runs in its own
-application context. The [driver](../services/examples/scenarios/CombinedLoops.kt)
-uses Embabel's `ToolLoopFactory` and a text-to-tool-call adapter. Each turn is
-a fresh model invocation with the accumulated history. These are real framework
-loops with live model decisions at the SPI boundary. We didn't test a vendor's
-native tool-calling API or run the loops inside another Action.
+The [original comparison](../services/examples/scenarios/CombinedLoops.kt) used a
+shared text adapter. Both loops could generate SQL and batch independent reads.
+They sent the [intermediate replies](../services/flows/follow-up/loop-final-prompt.txt)
+back to the model. The program made its decisions in the worker. The loops invoked
+the catalog directly and bypassed the worker's authorization and receipt handling.
 
-The [loop prompt](../services/flows/follow-up/loop-prompt.txt) asks for independent
-calls together. Both [default](../services/flows/follow-up/default-original.jsonl)
-and [parallel](../services/flows/follow-up/parallel-original.jsonl) requested the
-query, then two incident checks and C39's offer together, then the remaining
-routes together. The fourth response assembled the report. The parallel loop
-could overlap independent calls. The generated program made synchronous
-round trips. All three made six proxy calls.
+The original run measured calls. Replay skips generation, so turn counts alone
+cannot establish a cost advantage. The [four-way benchmark](four-way-pilot.md#sql-and-dependent-service-calls)
+uses fresh requests for every trial, native tool calls and a GraalVM child JVM.
+It compares Embabel, Spring AI and LangChain4j on the same model. Its query-only
+control replaces the closed-incident case.
 
-The host ran on macOS ARM64. Docker over SSH started the Linux workers on
-a separate x86-64 fleet machine. Node ran with a read-only filesystem, no
-network and a watchdog. See the [launch flags](../services/examples/remote/RemoteProvider.kt#L59-L95).
-This test registers Spring CGLIB proxies with recording advice. It checks
-caller-thread execution. The [method security](method-security.md) and
-[transaction](../services/transactions.md) cases are separate tests.
+The text adapter rejected [a reply with prose before the JSON](../services/flows/follow-up/rejected-response.txt).
+The table uses the complete rerun with stricter output instructions.
+The [first draft](../services/flows/follow-up/first-draft.js) also
+[passed all four cases](../services/flows/follow-up/first-run.txt).
+The [verification record](../services/flows/follow-up/verification.txt) covers
+a [separate generation](../services/flows/follow-up/verification-draft.js).
 
-The [last loop prompt](../services/flows/follow-up/loop-final-prompt.txt)
-contains customer IDs, amounts, incident flags and routes. The JavaScript
-author didn't need those replies. The remote worker did receive them.
-The worker ran with container networking disabled and used the existing
-[attached stream](../services/remote.md) for host calls. A worker operator
-remains inside the data trust boundary. The database was a disposable synthetic
-projection with query-only mode, attachment disabled, statement and execution
-limits and a ten-row cap. The worker cannot secure SQL executed by the host. A bound region
-alone cannot enforce row access. [Review the query limits](query-beans.md#limits-of-the-result).
+## Optional worker and model tests
 
-**A failed attempt matters.** Our initial default-loop run on the pending order
-included [prose before the JSON](../services/flows/follow-up/rejected-response.txt).
-Our text adapter rejected it before dispatch. This was a format error at the
-adapter boundary. We kept the failure, tightened the common
-[output instructions](../tools/fleet-author.sh) and reran the comparison from
-scratch. The table covers the complete rerun. The [first draft](../services/flows/follow-up/first-draft.js)
-also passed [all four remote cases](../services/flows/follow-up/first-run.txt)
-using a different SQL strategy. No manual edits or response extraction were
-needed for either program. The JSONL files contain the parsed model responses,
-one line per turn. Offline replay runs real tools against those saved decisions.
+| Test | Requirements |
+| --- | --- |
+| [GraalVM service worker](../providers/javascript-isolate/README.md#run-the-worker-checks) | A JDK 25 child and the native isolate image. The host stays on JDK 21. |
+| [Remote replay](../services/remote.md#reproduce-on-another-machine) | A Linux Docker host configured through `CODE_MODE_SANDBOX_SSH`. Run `mvn '-Dtest=FollowUpActionTest#remoteReplay' test`. |
+| Fresh draft and live loops | The Docker host and a model executable that implements the contract below. Model requests can incur charges. |
 
-## When would I use this?
+The [model adapter](../sandbox/examples/live/LiveAuthor.kt) launches the executable
+without arguments in a temporary directory. It reads one prompt from standard input.
+It must exit successfully within five minutes and write only the requested JavaScript
+or JSON object to standard output, up to 65,536 bytes. Send diagnostics to standard
+error. The loops include synthetic service replies in later prompts.
 
-If a single query answers the question, start with a [direct-return tool](sample-comparison.md#can-the-model-write-the-query-either-way).
-If the business rule is stable, an ordinary Action can batch the reads, avoid a
-worker and keep replies out of model context. Here the question itself supplied
-a new combination of application operations. We got an executable rule we could
-inspect and run against new data. An ordinary tool loop can answer the same
-question and adapt its next decision with a model. Which trade is useful depends
-on how often the rule changes and where those intermediate results may go.
-
-## Verification on a clean checkout
-
-The [Surefire summary](../services/flows/follow-up/verification.txt) lists all five
-demo tests, the Linux worker IDs, the macOS host platform and model turns.
-This run used a rebuilt Agent API and a [fresh draft](../services/flows/follow-up/verification-draft.js).
-Both loop implementations again took four, four, four and two responses.
-The separate default build passed 228 tests and skipped 53 opt-in tests.
-All 20 selected framework tests and [39 local comparison cases](../services/flows/comparison-results.txt)
-passed. The demo tests also run in the default build where applicable, so the
-counts overlap.
-
-## Run the demo
-
-Use JDK 21 and [build the matching framework](../README.md#build-and-run).
-From `code-mode-prototypes`, replay both the Action and the tool decisions
-locally without a model or Docker.
-
-```sh
-mvn -Dtest=FollowUpActionTest#local,FollowUpLoopsTest#recorded test
-```
-
-To replay the saved program remotely without a model, configure the
-[Docker-over-SSH worker](../services/remote.md#reproduce-on-another-machine)
-and run the following command.
-
-```sh
-mvn -Dtest=FollowUpActionTest#remoteReplay test
-```
-
-For fresh generation use a trusted model command that reads the prompt from
-stdin and returns only JavaScript or JSON as requested. The included adapter
-requires an SSH alias with an authenticated `claude-2` executable. The model
-host may be different from the Docker host. Substitute your own aliases.
-The live loops send synthetic service replies to the model and incur model
-usage. Inspect the data and the selected worker first.
+From `code-mode-prototypes`, set the Docker SSH alias and the absolute path to the
+executable. The model command runs on the application host by default.
 
 ```sh
 export CODE_MODE_SANDBOX_SSH=your-docker-host
-export CODE_MODE_FLEET_HOST=your-model-host
-export CODE_MODE_SCENARIO_AUTHOR="$PWD/tools/fleet-author.sh"
+export CODE_MODE_SCENARIO_AUTHOR=/absolute/path/to/model-command
 export CODE_MODE_FOLLOW_UP_LOOPS=1
-mvn clean test -Dtest=FollowUpActionTest,FollowUpLoopsTest
+mvn clean test '-Dtest=FollowUpActionTest,FollowUpLoopsTest'
 python3 tools/check-qualification.py follow-up
 ```
 
-The last check requires all five tests with no skips. Look under
-`target/live-follow-up` for the draft, prompts and model responses. New
-generations may take different paths or fail. The recorded run used JDK 21,
-Maven 3.9.9 and a preinstalled Node 26.15.0 mounted read-only into a Linux
-container. It didn't require network access from JavaScript.
+The check requires all five tests to run. Inspect `target/live-follow-up` for the
+draft, prompts and responses. A remote worker can read the data the host releases.
+The [SQL restrictions](query-beans.md#limits-of-the-result) apply in the application.
+Worker isolation cannot enforce database permissions.
+
+### Remote model command
+
+To run the model command over SSH, replace the local executable setting above
+with these exports before starting Maven.
+
+```sh
+export CODE_MODE_AUTHOR_SSH=your-model-host
+export CODE_MODE_REMOTE_AUTHOR=/absolute/path/to/model-command
+export CODE_MODE_SCENARIO_AUTHOR="$PWD/tools/ssh-author.sh"
+```
+
+The [wrapper](../tools/ssh-author.sh) requires noninteractive SSH authentication
+and a command path without spaces or arguments. It forwards the prompt and reads
+the response. The remote command supplies its own configuration and credentials.

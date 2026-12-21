@@ -1,4 +1,4 @@
-# Local integer formulas on the JVM
+# The local JVM provider evaluates bounded integer formulas
 
 This reference implementation runs a small arithmetic language. It needs no model, Spring context,
 container or script engine. Use it for a score or other calculation on one number. An application

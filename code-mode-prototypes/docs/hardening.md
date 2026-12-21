@@ -1,4 +1,4 @@
-# Sandbox policy and failure semantics
+# The host checks each service call and decides whether to accept the result
 
 The host owns permission to run, call a service, send data back to the worker and accept a result. Keep the grant and the identity that issued it on the host. Each decision can change while a program runs.
 
@@ -8,7 +8,7 @@ The [qualification record](qualification.md) covers disconnects during applicati
 
 The native [`OperationContext.codeMode()`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/OperationContext.kt) uses the current platform's `CodeModeProvider`. Spring resolves the provider on each call. Register the [`ProgrammingEnvironment`](../services/main/api/ProgrammingEnvironment.kt) below as a bean to supply the example implementation. Without a provider, the framework cannot author or run a program. Ambiguous providers fail lookup.
 
-An agent's `@CodeModeScope` sets a default and an upper bound. An Action declaration may narrow it or stand alone. The framework records the effective selection on the registered Action. The example provider applies it to the current caller's catalog before describing or linking any services. Missing operations fail before authoring. An undeclared Action needs an explicit selection unless the application enabled the [scanned read catalog](api-review.md#let-spring-find-the-reads). Test [scope enforcement](../services/examples/environment/DeclaredScopeTest.kt) separately from [Spring method authorization](method-security.md). Each provider implementation is responsible for honoring the selection.
+An agent's `@CodeModeScope` sets a default and an upper bound. An Action declaration may narrow it or stand alone. The framework records the effective selection on the registered Action. The example provider applies it to the current caller's catalog before describing or linking any services. Missing operations fail before authoring. An undeclared Action needs an explicit selection unless the application enabled the [scanned read catalog](api-review.md#spring-service-discovery). Test [scope enforcement](../services/examples/environment/DeclaredScopeTest.kt) separately from [Spring method authorization](method-security.md). Each provider implementation is responsible for honoring the selection.
 
 Configure a [SandboxPolicy](../sandbox/main/api/SandboxPolicy.kt) when constructing the sandbox. The examples assume an application-owned `grant` for one request. A singleton must resolve the current grant correctly every time. Use caller dispatch for thread-bound identity or capture an explicit request-scoped authority.
 
@@ -43,7 +43,7 @@ The default predicate allows all phases. The default limits are 256 KiB per UTF-
 
 Checks must tolerate repetition. A throwing predicate fails closed. Use the service catalog and argument-specific predicates to authorize individual operations. The stage check receives only the boundary. It cannot identify a particular operation or principal on its own. Keep policy checks and input projection free of side effects.
 
-## What can be retried?
+## Retry conditions
 
 A denied guest request does not establish whether a write occurred. Consult the [receipt](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt) and reconcile with the business service. Both service calls below return a denied guest reply.
 
@@ -95,7 +95,7 @@ Use the annotations in `com.embabel.agent.api.annotation`. The old script servic
 parameter annotations are now `@CodeModeService`, `@CodeModeRead` and `@CodeModeParam`.
 For a fixed alias, pass `name` explicitly. Descriptions are the first positional argument.
 
-A class in `@CodeModeScope` selects **all currently approved methods on that declaring type**.
+A class in `@CodeModeScope` selects all currently approved methods on that declaring type.
 Replacing a single method name with the entire class can therefore widen an Action. For a
 single operation, use an interface declaring just that operation or narrow the call with
 `withOperations(InventoryService::available)`. Keep the same injected proxy when calling
@@ -103,6 +103,6 @@ single operation, use an interface declaring just that operation or narrow the c
 A Kotlin write grant now takes an unbound method reference. A Java grant takes a registered
 view with exactly one eligible write. No scan supplies write grants.
 
-Only enable [application-wide read discovery](api-review.md#let-spring-find-the-reads) when every
+Only enable [application-wide read discovery](api-review.md#spring-service-discovery) when every
 unscoped Action should see the descriptions of every annotated read. Spring authorization still
 runs on the callback. It cannot retract descriptions already sent to the author.

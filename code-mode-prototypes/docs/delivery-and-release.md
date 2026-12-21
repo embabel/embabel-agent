@@ -1,12 +1,12 @@
-# Getting code mode into Embabel Agent
+# The proposed release separates the Agent API from execution providers
 
-**Current status.** This branch adds an experimental `OperationContext.codeMode()` API and `CodeModeProvider` SPI to [embabel-agent-api](../../embabel-agent-api/). The [service integration](../services/) and [standalone sandbox](../sandbox/) still build outside the reactor, with installation and deployment disabled by default. Neither the native API nor those implementations have been released.
+This branch adds an experimental `OperationContext.codeMode()` API and `CodeModeProvider` SPI to [embabel-agent-api](../../embabel-agent-api/). The [service integration](../services/) and [standalone sandbox](../sandbox/) still build outside the reactor, with installation and deployment disabled by default. Neither the native API nor those implementations have been released.
 
-**Recommendation.** Target an opt-in preview of bounded calculations and read-only service programs. Keep the existing Agent starter unchanged. Decide separately whether to support writes.
+The proposed preview requires explicit opt-in and supports bounded calculations and read-only service programs. Keep the existing Agent starter unchanged. Decide separately whether to support writes.
 
 The [evidence and reproduction guide](qualification.md) covers release checks. The [application walkthrough](api-review.md) shows Java and Kotlin. The [team review](team-review.md) summarizes the decisions.
 
-## What a user should get
+## Proposed distributions
 
 A developer can ask an Action to compute something the developer did not preprogram, using only an application-defined vocabulary. In a travel agent, that might mean finding accessible venues inside a changing walking limit. The developer should be able to replace the worker without rewriting the Action. A developer with an existing program should be able to use the sandbox without an LLM or Agent process.
 
@@ -15,11 +15,11 @@ A developer can ask an Action to compute something the developer did not preprog
 | Optional local formulas | Evaluate a bounded integer expression in a stock JDK 21 process, without Docker or credentials | A separate provider artifact implements a closed language. No service binding, general JavaScript, file or network operation in that language. Enforce admission and concurrency limits in the application. A shared JVM remains a shared failure domain. |
 | Read-only code mode | Generate JavaScript once, run it on selected projected facts and service reads, inspect the typed result and evidence | Require an explicitly configured and qualified worker. A missing provider, language or required control refuses the request. No ambient bean discovery or fallback. |
 | Standalone sandbox | Supply or retain an exact program, bind fresh input and authority for each run | No right to reuse an old grant. Recheck language, contract, current policy, limits and result. Changing business semantics requires a new contract version. |
-| Later previews | Transactional writes, JavaScript isolates, additional languages | Version and qualify each separately. The JDK 25 isolate is data-only. SpEL and SCI have narrower experimental contracts. |
+| Later previews | Transactional writes, JavaScript isolates, additional languages | Version and qualify each separately. The JDK 25 [in-process evaluator](../providers/javascript-isolate/README.md) accepts data only. The separate [service worker](../providers/javascript-isolate/README.md#service-worker) supports callbacks. SpEL and SCI have narrower experimental contracts. |
 
-Java and Kotlin Actions call `context.codeMode()` directly. At registration, the framework records the effective `@CodeModeScope` on each Action. A class declaration supplies the default and the maximum. An Action may select a subset or declare its own scope when the class has none. The [opt-in Spring scan](api-review.md#let-spring-find-the-reads) defaults to all annotated reads. With a manual catalog, an undeclared Action must select its operations or call `withAllApproved()`. The Spring scan shares one read catalog. Service authorization runs on each callback. Use a caller-specific provider to restrict which descriptions reach the model. The service provider filters host bindings as well as model instructions. Selecting operations cannot grant a write or execute an Action from the metadata lists. Each provider is trusted application code. Before qualifying another provider, test that its author prompt, linked functions and host callbacks all respect the same selection.
+Java and Kotlin Actions call `context.codeMode()` directly. At registration, the framework records the effective `@CodeModeScope` on each Action. A class declaration supplies the default and the maximum. An Action may select a subset or declare its own scope when the class has none. The [opt-in Spring scan](api-review.md#spring-service-discovery) defaults to all annotated reads. With a manual catalog, an undeclared Action must select its operations or call `withAllApproved()`. The Spring scan shares one read catalog. Service authorization runs on each callback. Use a caller-specific provider to restrict which descriptions reach the model. The service provider filters host bindings as well as model instructions. Selecting operations cannot grant a write or execute an Action from the metadata lists. Each provider is trusted application code. Before qualifying another provider, test that its author prompt, linked functions and host callbacks all respect the same selection.
 
-**Decisions for the first review**
+Decisions for the first review
 
 1. Approve separate data-only and callback-capable execution contracts. Decide whether the bounded formula provider should be an explicit dependency or bundled in a dedicated formula starter. Recommend an explicit dependency until its compatibility tests are published.
 2. Keep `createObject` for accepted reads. Require `run` and a host assessment for consequential answers and every write. Preserve the existing narrowing behavior of repeated `withServices` calls, including the grants on selected receivers.
@@ -37,7 +37,7 @@ The branch places the entry point, scope metadata, assessment and receipt types,
 | `embabel-agent-code-mode-spring`, auto-configuration and dedicated starter | Code mode plus the selected Spring facilities | Spring integration maintainers own proxy discovery, transaction coordination, explicit configuration and application overrides. Follow the [JDBC starter precedent](../../embabel-agent-starters/embabel-agent-starter-jdbc/pom.xml). No automatic selection by classpath order. |
 | Sandbox contract tests and Agent test support | Published public APIs and test fixtures | Runtime and provider maintainers share a versioned provider test kit. Keep model stubs, H2, runtime authors and example workers outside production JARs. |
 
-**Implementation repositories** own each runtime, native dependencies or worker image, transport, packaging, patch policy and operations. A provider must compile against the SPI alone. Pin tested versions in a compatibility matrix. The Agent BOM should manage the framework modules and may recommend compatible provider versions without pulling engines into ordinary apps. The [integer](../providers/integer/pom.xml) and [isolate](../providers/javascript-isolate/pom.xml) projects are independent builds in this checkout. Neither proves a released SPI dependency or a separate repository yet.
+Implementation repositories own each runtime, native dependencies or worker image, transport, packaging, patch policy and operations. A provider must compile against the SPI alone. Pin tested versions in a compatibility matrix. The Agent BOM should manage the framework modules and may recommend compatible provider versions without pulling engines into ordinary apps. The [integer](../providers/integer/pom.xml) and [isolate](../providers/javascript-isolate/pom.xml) projects are independent builds in this checkout. Neither proves a released SPI dependency or a separate repository yet.
 
 ### Extraction blockers
 
@@ -59,10 +59,10 @@ These are proposed review windows beginning after scope approval. Each row can s
 | Week 4 or later | Agent, runtime and provider owners review the read-only candidate with the security reviewer. | Publish the supported matrix, migration notes and operational runbook. Require successful mandatory lanes on the exact candidate, a clean upgrade and rollback rehearsal, and an owner for incident response. Defer any provider that fails its own checks. |
 | Separate track | Spring and application owners propose write support after a review of the effects model. | Pass the additional write gates below, including a real target database and a crash/restart rehearsal. Do not delay the read-only delivery to include writes. |
 
-### How to judge the preview
+### Preview criteria
 
-Use the [matched renewal exercise](what-changes.md#what-happened-when-we-ran-the-tool-loops)
-as a control. Give each approach the same new requests, reads and result contract.
+Use the [scripted renewal test](what-changes.md#scripted-tool-loop-results) to check call sequences.
+Use the [four-way benchmark](four-way-pilot.md) to compare fresh model requests. Give each approach the same new requests, reads and result contract.
 Count changes to application code, grants and validators separately from initial
 setup. A team may reasonably prefer code mode if it supports more new requests
 without a deployment at comparable quality and acceptable cost. Give typed
@@ -75,21 +75,21 @@ Gate any release on authorization, isolation and recovery evidence.
 
 Before qualifying a second `CodeModeProvider`, publish a reusable test suite for authoring and dispatch. Use the [service catalog scope tests](../services/examples/environment/DeclaredScopeTest.kt) as a starting point. Check that a narrower Action hides excluded operations from the model and the worker, that the host refuses calls to them, that `withAllApproved()` cannot restore them and that a declared write still needs current approval. Run a deliberately nonconforming provider as a negative control. The recording provider in the framework tests verifies dispatch only.
 
-## How to cut a release
+## Release procedure
 
-1. **Pull requests.** Extend the existing [Build workflow](../../.github/workflows/maven.yml) with deterministic module tests, a consumer matrix, a dependency check and source/binary compatibility checks. Require ordinary reactor tests and explicit sandbox checks. No remote credentials or live model required in PR jobs. Never run unreviewed PR code in the credentialed lane.
-2. **Protected integration.** On a reviewed revision, provision a disposable worker, pin the image and run the remote and live checks in [the qualification guide](qualification.md). Also test concurrency ceilings, abandoned workers, cleanup, data egress rules and actual OS controls. Archive sanitized evidence with revision, JDK, image digest and provider version. Missing required tests block that lane. A newer draft cannot erase the failure of a previous draft.
-3. **Snapshots.** Gate the [snapshot deployment](../../.github/workflows/deploy-snapshots.yml) on the same tested commit, including manual dispatch. Deployment currently skips tests. Publish framework artifacts first, then build independent providers against the staged SPI. Verify downstream checks explicitly. A dispatch event alone proves no consumer passed.
-4. **Candidate.** Freeze the SPI, tag the reviewed source following project conventions and stage signed artifacts, sources, API docs, checksums, licenses, dependency inventory and release notes. Verify signatures and run the consumer matrix against the staged artifacts. Run the current and previous supported providers against the new host. Test an old retained program under new policy, including explicit refusal for an incompatible version.
-5. **Promotion.** The release maintainer confirms the project's stable publication procedure before using it. Promote the tested artifacts unchanged to the project's release channel. Publish the BOM, supported provider combinations, Java and Kotlin quickstarts and migration notes together. Keep the preview out of the default starter. The stable promotion workflow remains unverified in this checkout.
+1. Pull requests. Extend the existing [Build workflow](../../.github/workflows/maven.yml) with deterministic module tests, a consumer matrix, a dependency check and source/binary compatibility checks. Require ordinary reactor tests and explicit sandbox checks. No remote credentials or live model required in PR jobs. Never run unreviewed PR code in the credentialed lane.
+2. Protected integration. On a reviewed revision, provision a disposable worker, pin the image and run the remote and live checks in [the qualification guide](qualification.md). Also test concurrency ceilings, abandoned workers, cleanup, data egress rules and actual OS controls. Archive sanitized evidence with revision, JDK, image digest and provider version. Missing required tests block that lane. A newer draft cannot erase the failure of a previous draft.
+3. Snapshots. Gate the [snapshot deployment](../../.github/workflows/deploy-snapshots.yml) on the same tested commit, including manual dispatch. Deployment currently skips tests. Publish framework artifacts first, then build independent providers against the staged SPI. Verify downstream checks explicitly. A dispatch event alone proves no consumer passed.
+4. Candidate. Freeze the SPI, tag the reviewed source following project conventions and stage signed artifacts, sources, API docs, checksums, licenses, dependency inventory and release notes. Verify signatures and run the consumer matrix against the staged artifacts. Run the current and previous supported providers against the new host. Test an old retained program under new policy, including explicit refusal for an incompatible version.
+5. Promotion. The release maintainer confirms the project's stable publication procedure before using it. Promote the tested artifacts unchanged to the project's release channel. Publish the BOM, supported provider combinations, Java and Kotlin quickstarts and migration notes together. Keep the preview out of the default starter. The stable promotion workflow remains unverified in this checkout.
 
 Keep compatible additions additive. Changing operation meaning, wire shape, effect, language ABI, numeric interpretation or default access must trigger a compatibility review and explicit versioning. Refuse incompatible retained programs and let the application decide whether to re-author. Document deprecations and a replacement before removing any supported method. Include Kotlin default arguments and Java overloads in binary compatibility tests.
 
 ## Security and write gates
 
-**Before supporting any worker** the provider owner must demonstrate the advertised execution location, resource limits, filesystem and network controls, identity separation, cleanup and transport integrity on every supported platform. A profile is a declaration. The prototype trusts the provider and remote operator. Test approved input and output projections, current grants, a changing principal and tenant isolation across pooled runs. Use synthetic fixtures. No automatic access to Spring context, blackboard, tools, model credentials or raw host exceptions.
+Before supporting any worker the provider owner must demonstrate the advertised execution location, resource limits, filesystem and network controls, identity separation, cleanup and transport integrity on every supported platform. A profile is a declaration. The prototype trusts the provider and remote operator. Test approved input and output projections, current grants, a changing principal and tenant isolation across pooled runs. Use synthetic fixtures. No automatic access to Spring context, blackboard, tools, model credentials or raw host exceptions.
 
-**Before supporting writes** require all of the following.
+Before supporting writes require all of the following.
 
 - A trusted operation ID survives Action retries, process restart and redelivery. The service binds it to tenant, caller, operation and payload, enforces uniqueness atomically and can return the previous outcome. Test concurrent duplicates and the same ID with changed arguments. A model-selected ID or a per-run call count cannot supply this guarantee.
 - Test a second failed callback, remote loss, revocation while waiting, failed assessment, outer rollback and exceptions on each side of commit. Check durable records and published events independently. Use an application transaction for enlisted data and an outbox or explicit reconciliation for external publication. Test a real database, isolation level, lock deadline and pool pressure. A Spring read-only flag cannot police a mislabelled method.

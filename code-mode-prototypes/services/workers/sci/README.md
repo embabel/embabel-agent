@@ -1,4 +1,4 @@
-# Renewal worker for SCI
+# The SCI worker evaluates a Clojure expression for each renewal request
 
 This example evaluates a model-authored Clojure expression with `sci.core/eval-string`.
 The trusted outer script runs on [Babashka 1.13.232](https://github.com/babashka/babashka/releases/tag/v1.13.232).

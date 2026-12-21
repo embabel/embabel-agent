@@ -1,10 +1,10 @@
-# Local code mode with no service authority
+# Local calculations can run without service access
 
-For the first release, I’d make a data-only starter available as an explicit opt-in. Keep managed service calls on the worker path. An absent engine or unavailable isolation mode must fail closed. Do not install, select or downgrade an engine based on a model’s output.
+The proposed starter supports explicitly enabled data-only calculations. Keep managed service calls on the worker path. An absent engine or unavailable isolation mode must fail closed. Do not install, select or downgrade an engine based on a model’s output.
 
-## A calculation the model chose
+## Median calculation
 
-We asked for the number of customers whose order count is strictly below the median. A dedicated [Action](../sandbox/examples/live/LocalMedian.kt) used a live model once. It supplied only a [task and input shape](../sandbox/flows/local-median/prompt.txt). The [draft](../sandbox/flows/local-median/program.js) sorted a copy and averaged the middle pair for an even number of customers. The same program ran in a fresh isolate for each input.
+The request specified a count of customers with fewer orders than the median. A dedicated [Action](../sandbox/examples/live/LocalMedian.kt) used a live model once. It supplied only a [task and input shape](../sandbox/flows/local-median/prompt.txt). The [draft](../sandbox/flows/local-median/program.js) sorted a copy and averaged the middle pair for an even number of customers. The same program ran in a fresh isolate for each input.
 
 | Order counts | Median | Accepted count |
 | --- | ---: | ---: |

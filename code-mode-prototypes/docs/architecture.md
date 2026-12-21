@@ -1,6 +1,6 @@
-# Code mode architecture
+# The Action defines the scope and the provider runs the program
 
-The framework registers an Action and its scope. The application supplies a provider. In this example the [service catalog](../services/README.md) turns approved methods into functions for a program, and the [sandbox](../sandbox/README.md) runs that program. See [the API](api-review.md) for the call site and [alternatives](alternatives.md) for why we split the work this way.
+The framework registers an Action and its scope. The application supplies a provider. In this example the [service catalog](../services/README.md) turns approved methods into functions for a program, and the [sandbox](../sandbox/README.md) runs that program. See [the API](api-review.md) for the call site and [alternatives](alternatives.md) for the design decisions.
 
 A developer declares an Embabel Action with typed inputs and outputs. The planner can select that Action as usual. Inside it, the application supplies a task and an approved programming environment. A model writes a program that chooses which functions to call, in what order and how to combine their results. The Action decides what to publish to the agent process. Listing an Action or agent in the guest does not cause the planner to run it.
 
@@ -16,7 +16,7 @@ decides whether to invoke each service and release its reply.
 
 1. [AgentMetadataReader](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/AgentMetadataReader.kt) binds declarations while it has the target class and the reflective method. A method may supply its own scope or narrow its enclosing declaration. An invalid or wider declaration stops registration. The annotation reader currently binds scoped methods to `MultiTransformationAction`. Other action implementations cannot silently discard the declaration. A nested state inherits its enclosing class's selection, including the allowed metadata rows. A shared state needs the same effective selection on every path. Method scopes apply only to that method.
 2. [PlatformServices](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/PlatformServices.kt) defaults to no provider. [Spring](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/support/SpringContextPlatformServices.kt) resolves a unique candidate on every call, respecting its bean scope. A missing provider fails when code mode is requested. No worker is auto-installed.
-3. The [service adapter](../services/main/api/ProgrammingEnvironment.kt) asks the application for a catalog on each call. The optional [Spring scan](api-review.md#let-spring-find-the-reads) validates one read catalog at startup. A scoped proxy still resolves its current target when called. It projects the catalog to the registered service types and metadata rows before building a fluent invocation. The provider is trusted to enforce this contract. The framework alone cannot constrain an arbitrary provider implementation.
+3. The [service adapter](../services/main/api/ProgrammingEnvironment.kt) asks the application for a catalog on each call. The optional [Spring scan](api-review.md#spring-service-discovery) validates one read catalog at startup. A scoped proxy still resolves its current target when called. It projects the catalog to the registered service types and metadata rows before building a fluent invocation. The provider is trusted to enforce this contract. The framework alone cannot constrain an arbitrary provider implementation.
 4. Scope follows the Action instance, including custom names. For annotated agents using the built-in [supervisor](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/SupervisorAgentFactory.kt), the registered supervisor owns a snapshot of its tool and goal Actions. The [request](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) checks unique name and exact identity across the top-level Actions and these direct children. A same-named replacement fails before authoring. A different wrapper, method manager or DSL must preserve registration metadata and needs its own qualification.
 
 ## One execution
@@ -102,9 +102,9 @@ The [remote example](../services/examples/remote/RemoteProvider.kt) launches a d
 
 ## Program identity and reuse
 
-- **Generate a program.** The fluent API checks provider admission, requests one draft and runs it. `ServicePrograms.write` can instead return the program for inspection before execution.
-- **Supply a program.** `environment.program(source)` binds application-supplied source to the declared contract. This step provides no proof of correctness or provenance.
-- **Reuse a program.** The sandbox compares the original program fingerprint against the current contract before starting. A change to the advertised operations, even an unused one, can invalidate the program. Bump the application version for changes in meaning that leave visible signatures unchanged.
+- Generate a program. The fluent API checks provider admission, requests one draft and runs it. `ServicePrograms.write` can instead return the program for inspection before execution.
+- Supply a program. `environment.program(source)` binds application-supplied source to the declared contract. This step provides no proof of correctness or provenance.
+- Reuse a program. The sandbox compares the original program fingerprint against the current contract before starting. A change to the advertised operations, even an unused one, can invalidate the program. Bump the application version for changes in meaning that leave visible signatures unchanged.
 
 A program digest includes its source and contract fingerprint. The remote transport can have a different source hash after linking. Neither conveys authority. Rebuild bindings for the current caller and repeat all access checks when reusing a program. Reuse can observe different facts, make different calls and produce new effects.
 

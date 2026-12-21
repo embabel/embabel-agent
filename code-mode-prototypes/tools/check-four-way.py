@@ -57,9 +57,9 @@ def accounting(groups, provider="openai-luna"):
             n = usage[field]["observed"]
             return f"{n:,}" if n is not None else "unreported"
         cost = summary["list_price_usd_per_correct"]
-        usd = f"${Decimal(cost):.8f}" if cost else "—"
+        usd = f"${Decimal(cost):.8f}" if cost else "n/a"
         tokens = summary["tokens_per_correct"]
-        per_pass = f"{tokens:,.1f}" if tokens is not None else "—"
+        per_pass = f"{tokens:,.1f}" if tokens is not None else "n/a"
         print(f"| {LABELS[route]} | {counts} | {summary['model_requests']} | "
               f"{summary['completed_service_calls']} / {summary['attempted_service_calls']} | "
               f"{total('input_tokens')} | {total('cache_read_input_tokens')} | "
@@ -84,6 +84,16 @@ def changes(groups):
         base, regional, pair = (hits[j] for j in ORACLE["JOBS"])
         print(f"| {LABELS[route]} | {base}/4 | {regional}/4 | {pair}/4 | {regional + pair}/8 | "
               f"{sum(n == 4 for n in (regional, pair))}/2 |")
+
+
+def changed_job_usage(groups):
+    print("| Route | Trials | Model requests | Total tokens | Completed service reads |")
+    print("| --- | ---: | ---: | ---: | ---: |")
+    for route, rows in groups.items():
+        changed = [r for r in rows if r["case"].split("_")[0] in ("REGIONAL", "CAPACITY")]
+        summary = PILOT["summarize"](changed, "openai-luna")
+        print(f"| {LABELS[route]} | {len(changed)} | {summary['model_requests']} | "
+              f"{summary['total_tokens']:,} | {summary['completed_service_calls']} |")
 
 
 def check_replay(code):
@@ -122,6 +132,8 @@ def main():
     sql_sensitivity(sql)
     print()
     changes(recovery)
+    print()
+    changed_job_usage(recovery)
     print()
     check_replay(recovery["CODE_MODE"])
     for index, variant in enumerate(("original", "structured_with_sql_hint")):

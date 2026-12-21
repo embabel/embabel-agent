@@ -1,6 +1,6 @@
-# Spring proxies and the caller thread
+# The callback thread determines which Spring transaction a service joins
 
-Calling through a proxy and running on the caller’s thread are separate decisions. We tested both by changing one thing at a time.
+Calling through a proxy and running on the caller’s thread are separate decisions. The tests vary the receiver and dispatch thread independently.
 
 One model-written JavaScript program ran in 16 fresh Linux containers over Docker SSH.
 Each worker asked the same Spring CGLIB proxy in the host JVM to apply a $10 renewal
@@ -35,7 +35,7 @@ to the guest. The host service has the caller's ambient authority, so keep the m
 selection and write grants narrow. Reuse of thread state also means a service can
 change that state. A method should restore any temporary changes as it would on a direct call.
 
-## What the tests observed
+## Test results
 
 [SecuredPricing](examples/aop/SecuredPricing.kt) combines `@CodeModeWrite`,
 `@PreAuthorize("hasAuthority('renewal:apply')")` and `@Transactional` with an
@@ -81,7 +81,7 @@ program's outcome and the transaction's outcome.
   transaction rollback-only removed it.
 - A simulated worker exit before receiving the reply yielded `INDETERMINATE`. The
   application marked its transaction rollback-only and the row disappeared.
-- Without an outer transaction, we paused the service for 5.4 seconds after inserting.
+- Without an outer transaction, the service paused for 5.4 seconds after inserting.
   The five-second worker deadline expired. The owner finished the call without
   interruption, recorded a receipt and observed one committed row before returning
   `TIMED_OUT`. The explicit provider path retains its earlier race.
