@@ -37,6 +37,9 @@ import io.a2a.spec.TaskState
 import io.a2a.spec.TaskStatusUpdateEvent
 import io.a2a.spec.TextPart
 import io.a2a.spec.UnsupportedOperationError
+import io.micrometer.observation.Observation
+import io.micrometer.observation.ObservationHandler
+import io.micrometer.observation.ObservationRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -65,11 +68,13 @@ class AutonomyA2ARequestHandlerTest {
     private fun handlerWith(
         taskStateManager: TaskStateManager,
         objectMapperHolder: EmbabelObjectMapperHolder = EmbabelObjectMapperHolder.createDefault(),
+        observationRegistry: ObservationRegistry = ObservationRegistry.NOOP,
     ) = AutonomyA2ARequestHandler(
         autonomy = autonomy,
         agenticEventListener = mockk<AgenticEventListener>(relaxed = true),
         streamingHandler = A2AStreamingHandler(objectMapperHolder, taskStateManager),
         taskStateManager = taskStateManager,
+        observationRegistry = observationRegistry,
         objectMapperHolder = objectMapperHolder,
     )
 
@@ -175,6 +180,20 @@ class AutonomyA2ARequestHandlerTest {
             val response = handler.handleJsonRpc(GetTaskRequest("req-2", TaskQueryParams("task-1")))
 
             assertEquals(TaskState.FAILED, (response.result as Task).status.state)
+        }
+
+        @Test
+        fun `task fails when the launch fails before the agent runs`() {
+            // Starting the request's observation throws: the launch fails after the task is registered as running
+            val failingHandler = handlerWith(taskStateManager, observationRegistry = observationThatFailsToStart())
+
+            val response = failingHandler.handleJsonRpc(sendMessage("task-1", "hello"))
+
+            assertInstanceOf(InternalError::class.java, response.error)
+            assertEquals("req-1", response.id)
+            // The task does not stay working, which would refuse every later message as already running
+            assertFalse(taskStateManager.isTaskActive("task-1"))
+            verify(exactly = 0) { autonomy.chooseAndRunAgent(any(), any()) }
         }
 
         @Test
@@ -299,6 +318,20 @@ class AutonomyA2ARequestHandlerTest {
 
             assertEquals(listOf("working", "working", "completed"), first.awaitClosed().states())
             verify(exactly = 1) { autonomy.chooseAndRunAgent(any(), any()) }
+        }
+
+        @Test
+        fun `task fails and its stream closes when the launch fails before the agent runs`() {
+            // Starting the stream's observation throws: the launch fails after the task is registered as running
+            val failingHandler = handlerWith(taskStateManager, observationRegistry = observationThatFailsToStart())
+
+            val failed = SseCapture(failingHandler.handleJsonRpcStream(SendStreamingMessageRequest("req-1", params("task-1", "hello"))))
+
+            // The task does not stay working, which would refuse every later message as already running:
+            // it fails, and its stream closes
+            assertEquals(listOf("failed"), failed.awaitClosed().states())
+            assertFalse(taskStateManager.isTaskActive("task-1"))
+            verify(exactly = 0) { autonomy.chooseAndRunAgent(any(), any()) }
         }
 
         @Test
@@ -492,6 +525,16 @@ class AutonomyA2ARequestHandlerTest {
 
     private fun resubscribe(handler: AutonomyA2ARequestHandler, taskId: String) =
         SseCapture(handler.handleJsonRpcStream(TaskResubscriptionRequest("req-2", TaskIdParams(taskId))))
+
+    /** An observation registry whose observations throw when they start, failing the launch of a task. */
+    private fun observationThatFailsToStart() = ObservationRegistry.create().apply {
+        observationConfig().observationHandler(object : ObservationHandler<Observation.Context> {
+            override fun supportsContext(context: Observation.Context) = true
+            override fun onStart(context: Observation.Context) {
+                throw IllegalStateException("observation failed").apply { stackTrace = emptyArray() }
+            }
+        })
+    }
 
     /** A deliberate agent failure, without stack frames: the handler's ERROR log stays one line. */
     private fun boom() = IllegalStateException("boom").apply { stackTrace = emptyArray() }
