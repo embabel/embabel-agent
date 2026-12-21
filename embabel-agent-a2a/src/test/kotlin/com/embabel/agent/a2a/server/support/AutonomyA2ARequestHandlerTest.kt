@@ -36,6 +36,7 @@ import io.a2a.spec.TaskResubscriptionRequest
 import io.a2a.spec.TaskState
 import io.a2a.spec.TaskStatusUpdateEvent
 import io.a2a.spec.TextPart
+import io.a2a.spec.UnsupportedOperationError
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -46,7 +47,9 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import tools.jackson.databind.PropertyNamingStrategies
@@ -172,6 +175,31 @@ class AutonomyA2ARequestHandlerTest {
             val response = handler.handleJsonRpc(GetTaskRequest("req-2", TaskQueryParams("task-1")))
 
             assertEquals(TaskState.FAILED, (response.result as Task).status.state)
+        }
+
+        @Test
+        fun `a message sent to a running task is rejected and the task keeps running`() {
+            blockAgent()
+            val first = CompletableFuture.supplyAsync({ handler.handleJsonRpc(sendMessage("task-1", "hello")) }, virtualThreads)
+            assertTrue(agentStarted.await(5, TimeUnit.SECONDS))
+
+            try {
+                // On its own thread: a second agent run would block until the first agent is released
+                val second = CompletableFuture
+                    .supplyAsync({ handler.handleJsonRpc(SendMessageRequest("req-2", params("task-1", "again"))) }, virtualThreads)
+                    .get(5, TimeUnit.SECONDS)
+
+                // The client learns that its message was not delivered, and the running task is left untouched
+                assertInstanceOf(UnsupportedOperationError::class.java, second.error)
+                assertEquals("req-2", second.id)
+                assertTrue(taskStateManager.isTaskActive("task-1"))
+            } finally {
+                finishAgent.countDown()
+            }
+
+            val task = first.get(5, TimeUnit.SECONDS).result as Task
+            assertEquals(TaskState.COMPLETED, task.status.state)
+            verify(exactly = 1) { autonomy.chooseAndRunAgent(any(), any()) }
         }
     }
 
@@ -451,6 +479,7 @@ class AutonomyA2ARequestHandlerTest {
     }
 
     private val agentStarted = CountDownLatch(1)
+    private val virtualThreads = Executors.newVirtualThreadPerTaskExecutor()
     private val finishAgent = CountDownLatch(1)
 
     private fun blockAgent(result: () -> AgentProcessExecution = { execution("done") }) {

@@ -126,7 +126,10 @@ class AutonomyA2ARequestHandler(
         logger.info("Handling message send request with intent: '{}'", intent)
         val taskId = ensureTaskId(params.message.taskId)
         val contextId = ensureContextId(params.message.contextId)
-        taskStateManager.registerTask(taskId, contextId)
+        // A running task cannot take another message; see handleMessageStream
+        if (!streamingHandler.startTask(taskId, contextId)) {
+            return JSONRPCErrorResponse(request.id, alreadyRunning(taskId))
+        }
 
         // Two separate correlation mechanisms flow through every A2A call:
         //   traceparent (W3C)  — OTel injects this into every outbound HTTP call automatically,
@@ -205,14 +208,7 @@ class AutonomyA2ARequestHandler(
         // Running a second agent instead would publish into the same task, and the first completion would
         // close both responses. A client that only wants to follow the running task uses tasks/resubscribe.
         val emitter = streamingHandler.openTaskStream(streamId, taskId, contextId, requestId)
-            ?: return errorStream(
-                requestId,
-                UnsupportedOperationError(
-                    null,
-                    "Task $taskId is already running and cannot take another message; use tasks/resubscribe to follow it",
-                    null,
-                ),
-            )
+            ?: return errorStream(requestId, alreadyRunning(taskId))
 
         val observation = Observation.createNotStarted(A2A_MESSAGE_STREAM, observationRegistry)
             .lowCardinalityKeyValue(A2A_METHOD_KEY, A2A_METHOD_STREAM_VALUE)
@@ -319,6 +315,16 @@ class AutonomyA2ARequestHandler(
             emitter
         }
     }
+
+    /**
+     * The error for a message to a task that is already running: this server cannot hand a running agent
+     * another message. UnsupportedOperationError, because the request is valid but this server does not support it.
+     */
+    private fun alreadyRunning(taskId: String) = UnsupportedOperationError(
+        null,
+        "Task $taskId is already running and cannot take another message; use tasks/resubscribe to follow it",
+        null,
+    )
 
     /**
      * A stream that sends [error] as its only event, answering [requestId], and then closes.

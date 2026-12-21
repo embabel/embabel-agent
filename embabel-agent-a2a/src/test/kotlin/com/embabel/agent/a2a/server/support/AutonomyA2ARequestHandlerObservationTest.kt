@@ -80,6 +80,7 @@ class AutonomyA2ARequestHandlerObservationTest {
         justRun { agenticEventListener.onPlatformEvent(any()) }
         justRun { streamingHandler.publishTaskEvent(any(), any()) }
         justRun { streamingHandler.closeStream(any()) }
+        every { streamingHandler.startTask(any(), any()) } returns true
         registry = TestObservationRegistry.create()
         handler = AutonomyA2ARequestHandler(
             autonomy, agenticEventListener, streamingHandler, mockk<TaskStateManager>(relaxed = true), registry

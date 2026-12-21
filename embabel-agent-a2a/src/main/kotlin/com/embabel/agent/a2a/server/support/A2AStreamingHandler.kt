@@ -100,6 +100,35 @@ class A2AStreamingHandler(
         requestId: Any?,
     ): SseEmitter? {
         logger.info("Opening SSE stream for streamId: {}, taskId: {}", streamId, taskId)
+        return claimTask(taskId) { subscribers ->
+            // Register the stream and the task before the lock is released,
+            // so that anything opening the task after this point sees it running
+            val emitter = openEmitter(streamId, requestId)
+            taskStateManager.registerTask(taskId, contextId, streamId)
+            subscribers.streamIds.add(streamId)
+            emitter
+        }
+    }
+
+    /**
+     * Starts the task without a stream, for message/send, or returns false when the task is already running.
+     *
+     * Decided under the task's lock, as in [openTaskStream]. Whichever request for the task takes the lock
+     * first runs it, whether it is a message/send or a message/stream; every later request for the task
+     * gets false or null until the task finishes.
+     */
+    fun startTask(taskId: String, contextId: String): Boolean =
+        claimTask(taskId) {
+            // Registered before the lock is released, so that anything opening the task after this point sees it running
+            taskStateManager.registerTask(taskId, contextId)
+        } != null
+
+    /**
+     * Registers the task as running by calling [start] under the task's lock, and returns its result,
+     * or returns null without calling it when the task is already running.
+     * [openTaskStream] and [startTask] both go through here, so a task is checked and registered in one step.
+     */
+    private fun <T : Any> claimTask(taskId: String, start: (TaskSubscribers) -> T): T? {
         while (true) {
             // The task's TaskSubscribers: the ids of the streams that receive the task's events, and the lock
             // that every publish, replay and registration for the task takes, so they run one at a time.
@@ -109,7 +138,8 @@ class A2AStreamingHandler(
                 // Between subscribersOf() above and taking the lock, another thread may have published the
                 // task's final event. publishTaskEvent then closes the task's streams and deletes the task's
                 // entry from taskSubscribers, so the TaskSubscribers we hold is no longer the task's entry.
-                // A stream added to it would never receive an event, because later publishes look up the
+                // Its lock would no longer keep out a request that holds the lock of the task's current entry,
+                // and a stream added to it would never receive an event, because later publishes look up the
                 // task's entry in taskSubscribers, and that is now a different TaskSubscribers.
                 // So go on only if the TaskSubscribers we hold is still the task's entry in taskSubscribers.
                 // If it is not, release the lock and go round the loop again: subscribersOf then returns
@@ -117,12 +147,8 @@ class A2AStreamingHandler(
                 if (taskSubscribers[taskId] === subscribers) {
                     // Already running: refuse. Nothing is registered, and the running task is left as it is.
                     if (taskStateManager.isTaskActive(taskId)) return null
-                    // Not running: this stream runs the task. Register the stream and the task before
-                    // releasing the lock, so that any stream opened for the task after this point sees it running.
-                    val emitter = openEmitter(streamId, requestId)
-                    taskStateManager.registerTask(taskId, contextId, streamId)
-                    subscribers.streamIds.add(streamId)
-                    return emitter
+                    // Not running: this request runs the task
+                    return start(subscribers)
                 }
             }
         }
