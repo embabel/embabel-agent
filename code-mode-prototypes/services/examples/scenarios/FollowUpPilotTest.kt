@@ -213,6 +213,7 @@ class FollowUpPilotTest {
 
 internal fun runPilotAction(
     task: String, spring: AnnotationConfigApplicationContext, model: ChatModel, structured: Boolean,
+    agentType: Class<*> = FollowUpAgent::class.java,
     record: (String) -> Unit = {},
 ): FollowUpReport {
     val author = object : LlmOperations by ScriptedLlmOperations() {
@@ -232,7 +233,7 @@ internal fun runPilotAction(
             return outputClass.cast(Draft(source))
         }
     }
-    val bean = spring.getBean(FollowUpAgent::class.java)
+    val bean = spring.getBean(agentType)
     val agent = AgentMetadataReader().createAgentMetadata(bean) as Agent
     val platform = IntegrationTestUtils.dummyAgentPlatform(author, spring)
     val process = platform.createAgentProcess(agent, ProcessOptions.DEFAULT, mapOf("request" to UserInput(task)))
@@ -257,7 +258,7 @@ private fun pilotTools(fixture: FollowUpFixture): List<Tool> = fixture.catalog.f
     }
 }
 
-private fun readReport(raw: String): FollowUpReport {
+internal fun readReport(raw: String): FollowUpReport {
     val body = pilotJson.readTree(raw)
     val rows = body.path("rows")
     require(body.size() == 1 && rows.isArray)
