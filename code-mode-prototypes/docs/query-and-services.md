@@ -12,7 +12,9 @@ tool loops returned the same typed reports on these synthetic fixtures.
 
 This is an experiment on the Agent test platform. [Replay it locally](#run-the-demo)
 or compare the first report with the two live loops below. We measured turns
-and service calls on one business question. We didn't benchmark cost or speed.
+and service calls on one business question. For later experiments, see the
+[matched token and cost pilot](matched-pilot.md) and [application code for two
+business questions](application-lines.md).
 
 [Action and services](../services/examples/scenarios/FollowUp.kt) ·
 [Author prompt](../services/flows/follow-up/prompt.txt) ·

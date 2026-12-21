@@ -1,5 +1,29 @@
 # Code mode and the standalone sandbox
 
+## GPT-6 Luna · four cases, two runs each
+
+Code Mode averaged **864 tokens per question**, about 73% fewer than either tool loop.
+It passed all eight trials. The program chose subsequent reads inside the worker, so
+intermediate service replies stayed out of the model conversation.
+
+| Route | Right | Model calls / question | Tokens / question | List USD / question | Median time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Embabel Code Mode | 8/8 (100%) | 1.0 | 864 | $0.00022780 | 2.913 s |
+| Embabel tools | 7/8 (87.5%) | 3.0 | 3,216 | $0.00040731 | 3.926 s |
+| Spring AI tools | 5/8 (62.5%) | 3.0 | 3,204 | $0.00038459 | 4.104 s |
+
+Each route attempted the same synthetic outreach cases, including an empty store and a
+query-only control. “Right” requires both the typed answer and the required service calls
+in dependency order. The means include failed trials. Calls count model requests.
+Tokens include input, cache reads, cache writes and output, counting each once.
+Time covers the whole trial, including local worker startup for Code Mode. Prices are
+API list estimates. Actual charges are unknown.
+
+This is a small pilot. On GPT-4.1 mini, every route failed every nonempty trial.
+See the [matched results and per-trial records](docs/matched-pilot.md) and the
+[application code comparison](docs/application-lines.md). Code Mode took 25 lines for
+two jobs, versus 24–28 for dynamic tools and 51 for a fixed Action.
+
 ## Review this change
 
 Code mode lets an Action ask a model for a program and run it against the application's own
@@ -23,8 +47,9 @@ sharing approved versions and recovering interrupted work. Which two would you u
 
 The main example is one registered Action with a combined query and services program. Both live
 tool loops answered the same question for comparison, and the demo page has every trace. Breadth cases follow below with links.
-[Compare the branch with its merge base](https://github.com/embabel/embabel-agent/compare/7c224f2a1f7650170997154a0682a064a49942ac...james/feat/code-mode-query-beans)
-(`7c224f2a1f7650170997154a0682a064a49942ac` to `james/feat/code-mode-query-beans`).
+The [current branch comparison](https://github.com/embabel/embabel-agent/compare/1ea24dadec3047571249c701fed293297bf1066c...james/feat/code-mode-query-beans)
+uses the tested main revision. The [original comparison](https://github.com/embabel/embabel-agent/compare/7c224f2a1f7650170997154a0682a064a49942ac...a3e2188e265a258f5f063127e4b1a386513d7094)
+preserves the earlier review baseline.
 Recorded runs and traces are readable on GitHub. Running anything yourself is optional,
 and the [review guide](docs/review-guide.md) lists build order, opt-in hazards and a copyable prompt for a coding agent.
 

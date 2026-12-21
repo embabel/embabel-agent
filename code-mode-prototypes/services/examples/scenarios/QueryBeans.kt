@@ -1,6 +1,8 @@
 package com.embabel.agent.codemode.prototype.services.scenarios
 
 import com.embabel.agent.api.annotation.CodeModeRead
+import dev.langchain4j.agent.tool.Tool as LangChainTool
+import org.springframework.ai.tool.annotation.Tool
 import org.springframework.jdbc.core.ResultSetExtractor
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.jdbc.datasource.SingleConnectionDataSource
@@ -34,14 +36,16 @@ internal object Storefront {
     val purchases = orders.map { mapOf("id" to it.id, "customerId" to it.customer, "state" to it.state, "cents" to it.net) }
 }
 
+private const val SQL_DESCRIPTION =
+    "SQLite. customers(id, region), orders(id, customer_id, state), lines(order_id, cents), refunds(order_id, cents). " +
+        "Use one SELECT or WITH, no semicolon or comments. Bind :region and :minimum. Return exactly customer (text), " +
+        "score (integer), at most 10 rows. Multiple lines and refunds are possible per order. Paid state is 'PAID'."
+
 @Service
 class SalesReports internal constructor(private val purchases: List<Storefront.Purchase> = Storefront.orders) {
-    @CodeModeRead(
-        "SQLite. customers(id, region), orders(id, customer_id, state), lines(order_id, cents), refunds(order_id, cents). " +
-            "Use one SELECT or WITH, no semicolon or comments. Bind :region and :minimum. Return exactly customer (text), " +
-            "score (integer), at most 10 rows. Multiple lines and refunds are possible per order. Paid state is 'PAID'.",
-        maxCalls = 1,
-    )
+    @CodeModeRead(SQL_DESCRIPTION, maxCalls = 1)
+    @Tool(description = SQL_DESCRIPTION)
+    @LangChainTool(SQL_DESCRIPTION)
     fun sql(statement: String, region: String, minimum: Int): List<Score> {
         require(statement.length in 1..4096 && !statement.contains(';') && "--" !in statement && "/*" !in statement)
         require(Regex("(?i)^\\s*(WITH|SELECT)\\b").containsMatchIn(statement))

@@ -43,12 +43,18 @@ internal enum class SalesCase(val purchases: List<Storefront.Purchase>, val inci
     EMPTY(emptyList(), emptySet()),
 }
 
-internal class FollowUpFixture(private val case: SalesCase, provider: SandboxProvider) : AutoCloseable {
+internal class FollowUpFixture(
+    private val case: SalesCase,
+    provider: SandboxProvider,
+    private val minimum: Int = 600,
+    supportTeam: SupportTeam = SupportTeam(),
+) : AutoCloseable {
     val spring = AnnotationConfigApplicationContext()
     data class Call(val name: String, val argument: String, val result: Any, val thread: Thread)
     private val calls = CopyOnWriteArrayList<Call>()
     private val started = CopyOnWriteArrayList<String>()
     val operations get() = calls.map { it.name }
+    val attempts get() = started.toList()
 
     fun reset() {
         calls.clear()
@@ -65,8 +71,8 @@ internal class FollowUpFixture(private val case: SalesCase, provider: SandboxPro
             started += operation
             val args = call.arguments
             val argument = if (method.name == "sql") {
-                assertEquals(listOf("west", 600), args.drop(1))
-                "west/600"
+                assertEquals(listOf("west", minimum), args.drop(1))
+                "west/$minimum"
             } else args.single() as String
             val result = checkNotNull(call.proceed())
             calls += Call(operation, argument, result, Thread.currentThread())
@@ -80,7 +86,7 @@ internal class FollowUpFixture(private val case: SalesCase, provider: SandboxPro
 
     private val sales = managed("salesReports", SalesReports(case.purchases))
     private val incidents = managed("incidentDesk", IncidentDesk(case.incidents))
-    private val support = managed("supportTeam", SupportTeam())
+    private val support = managed("supportTeam", supportTeam)
     private val offers = managed("offerDesk", OfferDesk())
     val catalog = ServiceCatalog.of(sales, incidents, support, offers)
 
@@ -91,33 +97,39 @@ internal class FollowUpFixture(private val case: SalesCase, provider: SandboxPro
     }
 
     // Independent fixture oracle. Check unnecessary lookups as well as missing or invented report rows.
-    fun verify(label: String, report: FollowUpReport, caller: Thread? = null) {
+    fun verify(
+        label: String, report: FollowUpReport, caller: Thread? = null, queryOnly: Boolean = false,
+        expectedOwner: String = "team-violet",
+    ) {
         // A caught service failure must not erase an extra lookup from the evidence.
         assertEquals(started.sorted(), operations.sorted())
         val c17 = when (case) {
             SalesCase.ORDER_PENDING -> FollowUp("C17", 750, "review-41")
             SalesCase.ISSUE_CLOSED -> FollowUp("C17", 1000, "review-41")
-            else -> FollowUp("C17", 1000, "team-violet")
+            else -> FollowUp("C17", 1000, expectedOwner)
         }
         val c24 = FollowUp("C24", 1000, "review-27")
         val c39 = FollowUp("C39", 600, "review-12")
-        val expected = when (case) {
+        val followUps = when (case) {
             SalesCase.EMPTY -> emptyList()
             SalesCase.ORDER_PENDING -> listOf(c24, c17, c39)
             else -> listOf(c17, c24, c39)
         }
+        val expected = if (queryOnly) followUps.map { it.copy(route = "none") } else followUps
         assertEquals(FollowUpReport(expected), report)
+        assertTrue(calls.isNotEmpty(), "Expected a successful SQL query")
         val query = calls.first()
         assertEquals("salesReports.sql", query.name)
         assertEquals(expected.map { Score(it.customer, it.score) }, query.result)
         val remaining = calls.drop(1)
-        val required = expected.flatMap { row ->
+        val routed = if (queryOnly) emptyList() else expected
+        val required = routed.flatMap { row ->
             val id = row.customer
-            val route = if (row.route == "team-violet") "supportTeam.owner" else "offerDesk.quote"
+            val route = if (row.route == expectedOwner) "supportTeam.owner" else "offerDesk.quote"
             listOfNotNull(if (row.score >= 900) "incidentDesk.active:$id" else null, "$route:$id")
         }
         assertEquals(required.sorted(), remaining.map { "${it.name}:${it.argument}" }.sorted())
-        for (row in expected) {
+        for (row in routed) {
             val steps = remaining.filter { it.argument == row.customer }
             if (row.score >= 900) assertEquals("incidentDesk.active", steps.first().name)
             assertEquals(row.route, steps.last().result)
@@ -125,6 +137,23 @@ internal class FollowUpFixture(private val case: SalesCase, provider: SandboxPro
         if (caller != null) assertTrue(onThread(caller))
         println("$label $case calls=${calls.size} ${calls.joinToString { "${it.name}(${it.argument})=${it.result}" }}")
         println("$label $case report=$report")
+    }
+
+    fun verifyRefundQueue(report: FollowUpReport, expectedOwner: String) {
+        val matches = if (case == SalesCase.EMPTY) emptyList() else listOf(Score("C17", 150), Score("C39", 100))
+        val open = case == SalesCase.ORIGINAL || case == SalesCase.ORDER_PENDING
+        val rows = if (open) listOf(FollowUp("C17", 150, expectedOwner)) else emptyList()
+        assertEquals(FollowUpReport(rows), report)
+        assertEquals(started.sorted(), operations.sorted())
+        assertEquals("salesReports.sql", calls.first().name)
+        assertEquals(matches, calls.first().result)
+        val checks = matches.map { "incidentDesk.active:${it.customer}" }
+        val owners = rows.map { "supportTeam.owner:${it.customer}" }
+        assertEquals((checks + owners).sorted(), calls.drop(1).map { "${it.name}:${it.argument}" }.sorted())
+        if (open) {
+            assertEquals("incidentDesk.active", calls.first { it.argument == "C17" }.name)
+            assertEquals(expectedOwner, calls.single { it.name == "supportTeam.owner" }.result)
+        }
     }
 
     fun onThread(caller: Thread) = calls.isNotEmpty() && calls.all { it.thread === caller }
