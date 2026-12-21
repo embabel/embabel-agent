@@ -1,5 +1,51 @@
 # Code mode and the standalone sandbox
 
+## GPT-6 Luna · new behavior from existing Spring beans
+
+A retention team changed its request twice. First it needed a representative customer
+near each region's median loss. Then it had only two outreach slots and needed a pair
+from different regions with different replacement products. One registered Action
+used the same three reads for all three questions.
+
+| Route | Right | Model calls / question | Tokens / question | List USD / question | Median time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Embabel Code Mode (GraalVM) | 12/12 (100%) | 1.0 | 1,212 | $0.00042592 | 5.478 s |
+| Embabel tools | 1/12 (8.3%) | 2.0 | 1,874 | $0.00010583 | 1.849 s |
+| Spring AI tools | 3/12 (25%) | 3.2 | 3,641 | $0.00014303 | 2.597 s |
+| LangChain4j tools | 2/12 (16.7%) | 3.0 | 3,286 | $0.00013635 | 2.235 s |
+
+On the **two new requirements**, Code Mode passed **8/8** live trials, Spring AI
+2/8, LangChain4j 0/8 and classic Embabel 0/8. Each route made all 24 required reads.
+All four needed zero new application lines. The fixed Kotlin implementation added
+67 lines for those two jobs and needs no model at runtime.
+
+The eight generated programs for the two new jobs passed **48/48** replays across
+six additional portfolios without more model calls. On the original recovery job
+the programs passed only **9/24** replays. Three drafts checked delivery deadlines
+too late and silently returned empty queues.
+
+Code Mode used fewer tokens but cost more per attempt and took longer on recovery.
+The generated JavaScript uses more output tokens than a short report.
+[Check the replays and failure cases](docs/four-way-pilot.md) before reusing a program.
+
+## GPT-6 Luna · SQL and dynamic routing
+
+| Route | Right | Model calls / question | Tokens / question | List USD / question | Median time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Embabel Code Mode (GraalVM) | 8/8 (100%) | 1.0 | 874 | $0.00023292 | 3.285 s |
+| Embabel tools | 7/8 (87.5%) | 3.0 | 3,210 | $0.00038730 | 3.927 s |
+| Spring AI tools | 7/8 (87.5%) | 3.4 | 3,869 | $0.00044161 | 4.694 s |
+| LangChain4j tools | 7/8 (87.5%) | 3.2 | 3,569 | $0.00042189 | 4.818 s |
+
+Code Mode used **79% fewer tokens per correct result than LangChain4j** on these
+eight attempts per route. The three conventional tool loops each passed seven.
+Their averages on the nonempty cross-service cases differed by less than 1.2%.
+Extra model requests on an empty store account for most of the gap among them.
+[Per-case breakdown and failures](docs/four-way-pilot.md#sql-and-dependent-service-calls)
+
+<details>
+<summary>Earlier three-route experiments with the Rhino worker</summary>
+
 ## How many tokens did it take to get a correct result?
 
 In the [SQL follow-up pilot](docs/matched-pilot.md#gpt-6-luna-result), classic Embabel
@@ -22,8 +68,7 @@ the JavaScript handled the intermediate results without another model request.
 
 The [recovery pilot](docs/recovery-pilot.md) below tests a different workload.
 Classic Embabel had no passes there, so its tokens per correct result are undefined.
-Spring AI was the external framework measured for live token usage.
-[LangChain4j](docs/application-lines.md) participated in the application code comparison.
+This earlier run compared Spring AI and Embabel. See the [four-way comparison](docs/four-way-pilot.md) for the subsequent LangChain4j results.
 
 ## New algorithms over existing Spring services
 
@@ -71,6 +116,8 @@ This is a small pilot. On GPT-4.1 mini, every route failed every nonempty trial.
 See the [matched results and per-trial records](docs/matched-pilot.md) and the
 [application code comparison](docs/application-lines.md). Code Mode took 25 lines for
 two jobs, versus 24–28 for dynamic tools and 51 for a fixed Action.
+
+</details>
 
 ## Review this change
 

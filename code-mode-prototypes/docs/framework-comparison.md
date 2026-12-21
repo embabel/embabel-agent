@@ -21,6 +21,8 @@ This is a capability map from vendor pages checked on 2026-12-18 and from this r
 | [Microsoft Agent Framework](https://learn.microsoft.com/en-us/agent-framework/overview/) | Agent or workflow step | Explicit graph or model | Sessions, context providers | Functions, MCP | Middleware and workflows |
 | [OpenAI Agents](https://openai.github.io/openai-agents-python/multi_agent/) and [ADK](https://google.github.io/adk-docs/agents/workflow-agents/) | Agent | Model or code orchestration. ADK adds fixed workflow agents | Not covered here | Tools | OpenAI Agents documents orchestration by code as more deterministic |
 
+For measured results, see the [four-way study](four-way-pilot.md) over the same Spring services.
+
 ## Execution matrix
 
 "Workspace" means files and shell. It is distinct from tools that generated code can call. A workspace row can still be useful, it solves a different problem.
@@ -29,6 +31,7 @@ This is a capability map from vendor pages checked on 2026-12-18 and from this r
 | --- | --- | --- | --- | --- | --- |
 | Embabel, [integer provider](../providers/integer/README.md) | No. One integer in and out | Direct method shares the JVM. The adapter starts a fresh child JVM with no OS restriction on files or network | Host assessment | None, no callbacks | Prototype |
 | Embabel, [JavaScript isolate](../providers/javascript-isolate/README.md) | No. JSON in, one int out | GraalVM isolate inside the same OS process, JDK 25 and native image | Host assessment | None, no callbacks | Prototype |
+| Embabel, [GraalVM service worker](../providers/javascript-isolate/README.md#service-worker) | Yes, through Spring proxies | Fresh JDK 25 child JVM and JavaScript isolate | Declared Action type | Host authorization, release checks and caller-thread dispatch | Prototype |
 | Embabel, [child JVM Rhino](../sandbox/examples/worker/RhinoProviderTest.kt) | Yes, through Spring proxies | Child process under the host account | Declared Action type | Spring advice on the waiting caller | Prototype |
 | Embabel, [off-machine Node worker](../services/remote.md) | Yes, host mediated | Docker worker on another machine, operator trusted | Declared type, host checked | [Spring method security](method-security.md) | Prototype |
 | [Spring AI core](https://docs.spring.io/spring-ai/reference/agents/index.html) | The checked pages document no generated program path. The tool loop is documented | Not applicable | Typed graph agent, incubating | Not applicable | Core |
@@ -67,6 +70,7 @@ Pydantic AI and OpenAI Agents are close. Their nested hooks are documented, so e
 | --- | --- | --- |
 | Integer provider (verified on JDK 21 per its README) | Fixed checked arithmetic, bounded source and stack | Direct use shares the JVM. The adapter has no network or file restriction |
 | JavaScript isolate (JDK 25, Graal native image) | `UNTRUSTED` policy, fresh VM and heap, no host objects | Same process. No wall deadline or process memory cap. Platform native runtime to trust |
+| GraalVM service worker | `UNTRUSTED` isolate inside a child JVM, JSON callbacks and external deadline | Host OS privileges, native dependency trust and aggregate resource limits. Refuses `NO_NETWORK` |
 | Child JVM Rhino | Separate process, host mediated callbacks | Runs under the host account. A child process alone does not isolate files or network |
 | Remote Node worker | Separate machine and container | Worker and Docker host are inside the trust boundary. The hash check shows consistency, not attestation |
 

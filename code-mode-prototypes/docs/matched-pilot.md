@@ -1,6 +1,24 @@
 # Matched follow-up pilot
 
-## GPT-6 Luna · four cases, two runs each
+## GPT-6 Luna with LangChain4j and the GraalVM worker
+
+This [four-way run](four-way-pilot.md) repeated every route and case with fresh
+model requests. Code Mode ran each new program in the [GraalVM worker](../providers/javascript-isolate/README.md#service-worker).
+The original Rhino experiments follow separately.
+
+| Route | Right | Model calls / question | Tokens / question | List USD / question | Median time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Embabel Code Mode (GraalVM) | 8/8 (100%) | 1.0 | 874 | $0.00023292 | 3.285 s |
+| Embabel tools | 7/8 (87.5%) | 3.0 | 3,210 | $0.00038730 | 3.927 s |
+| Spring AI tools | 7/8 (87.5%) | 3.4 | 3,869 | $0.00044161 | 4.694 s |
+| LangChain4j tools | 7/8 (87.5%) | 3.2 | 3,569 | $0.00042189 | 4.818 s |
+
+[All 32 trials](../services/flows/follow-up/pilot/four-sql.jsonl) include the
+generated programs, individual model counters and completed service names.
+The [supplemental mini runs](four-way-pilot.md#langchain4j-on-the-earlier-gpt-41-mini-sql-controls)
+used LangChain4j on both earlier SQL prompts. It passed 0/8 on each.
+
+## Earlier GPT-6 Luna run · four cases, two runs each
 
 Code Mode averaged **864 tokens per question**, about 73% fewer than either tool loop.
 It passed all eight trials. The program chose subsequent reads inside the worker, so

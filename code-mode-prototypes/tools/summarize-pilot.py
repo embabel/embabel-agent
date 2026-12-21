@@ -65,7 +65,8 @@ def summarize(trials, provider="anthropic"):
 
 
 def markdown(groups, provider):
-    labels = {"CODE_MODE": "Embabel Code Mode", "EMBABEL": "Embabel tools", "SPRING_AI": "Spring AI tools"}
+    labels = {"CODE_MODE": "Embabel Code Mode", "EMBABEL": "Embabel tools", "SPRING_AI": "Spring AI tools",
+              "LANGCHAIN4J": "LangChain4j tools"}
     lines = [
         "| Route | Right | Model calls / question | Tokens / question | List USD / question | Median time |",
         "| --- | ---: | ---: | ---: | ---: | ---: |",
@@ -86,7 +87,10 @@ def markdown(groups, provider):
             time = f"{seconds} s"
         mean_tokens = f"{tokens / count:,.0f}" if tokens is not None else "unavailable"
         mean_usd = f"${Decimal(cost) / count:.8f}" if cost is not None else "unavailable"
-        lines.append(f"| {labels.get(route, route)} | {right}/{count} ({percent}%) | "
+        label = labels.get(route, route)
+        if route == "CODE_MODE" and all(t.get("worker") == "graal-js-worker" for t in trials):
+            label += " (GraalVM)"
+        lines.append(f"| {label} | {right}/{count} ({percent}%) | "
                      f"{calls:.1f} | {mean_tokens} | {mean_usd} | {time} |")
     return "\n".join(lines)
 

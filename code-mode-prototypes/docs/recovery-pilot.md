@@ -1,5 +1,28 @@
 # Can a new request introduce a new algorithm?
 
+## Four-way repeat with GraalVM and LangChain4j
+
+| Route | Right | Model calls / question | Tokens / question | List USD / question | Median time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Embabel Code Mode (GraalVM) | 12/12 (100%) | 1.0 | 1,212 | $0.00042592 | 5.478 s |
+| Embabel tools | 1/12 (8.3%) | 2.0 | 1,874 | $0.00010583 | 1.849 s |
+| Spring AI tools | 3/12 (25%) | 3.2 | 3,641 | $0.00014303 | 2.597 s |
+| LangChain4j tools | 2/12 (16.7%) | 3.0 | 3,286 | $0.00013635 | 2.235 s |
+
+| Route | Recovery | Regional median | Constrained pair | Changed jobs passed | New jobs passing all four trials |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Code Mode (GraalVM) | 4/4 | 4/4 | 4/4 | 8/8 | 2/2 |
+| Embabel tools | 1/4 | 0/4 | 0/4 | 0/8 | 0/2 |
+| Spring AI tools | 1/4 | 0/4 | 2/4 | 2/8 | 0/2 |
+| LangChain4j tools | 2/4 | 0/4 | 0/4 | 0/8 | 0/2 |
+
+See [the four-way study](four-way-pilot.md) for the new ledgers, replay checks and
+cost per correct answer. The figures below preserve the earlier Rhino pilot and its
+separate prefetch and deadline experiments.
+
+## Original three-route experiment
+
+
 **Yes, within the operations and result type the application already provides.**
 One Embabel Action generated JavaScript for three different decisions. It passed 10 of
 12 live trials with no new Action or service method per request. The two conventional

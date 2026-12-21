@@ -1,5 +1,8 @@
 package com.embabel.agent.codemode.prototype.services.scenarios
 
+import com.embabel.agent.codemode.prototype.sandbox.spi.SandboxProvider
+import com.embabel.agent.codemode.prototype.sandbox.worker.GraalProvider
+import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
@@ -57,11 +60,23 @@ class HoldoutTest {
     @EnabledIfEnvironmentVariable(named = "CODE_MODE_RECOVERY_HOLDOUT", matches = "1")
     fun removeOnlyLateOptions() = replay("on-time-results", HoldoutCase::onTimeSnapshot)
 
-    private fun replay(name: String, input: (HoldoutCase) -> ChangeSnapshot) {
-        val path = Path.of("services", "flows", "recovery", "live.jsonl")
-        val drafts = Files.readAllLines(path).filter { it.isNotBlank() }.map { pilotJson.readTree(it) }
-            .filter { it.path("route").stringValue() == "CODE_MODE" && it.path("source").isString }
-        require(drafts.size == 10) { "Expected ten captured code-mode drafts, found ${drafts.size}" }
+    @Test
+    @EnabledIfEnvironmentVariable(named = "CODE_MODE_GRAAL_REPLAY", matches = ".+")
+    fun replayGraalDrafts() = replay("graal-results", HoldoutCase::snapshot, GraalProvider(),
+        Path.of(System.getenv("CODE_MODE_GRAAL_REPLAY")))
+
+    private fun replay(
+        name: String, input: (HoldoutCase) -> ChangeSnapshot,
+        provider: SandboxProvider = RhinoProvider(),
+        path: Path = Path.of("services", "flows", "recovery", "live.jsonl"),
+    ) {
+        val trials = Files.readAllLines(path).filter { it.isNotBlank() }.map { pilotJson.readTree(it) }
+            .filter { it.path("route").stringValue() == "CODE_MODE" }
+        val drafts = trials.filter { it.path("source").isString }
+        if (provider is GraalProvider) {
+            require(trials.size == 12 && trials.all { it.path("worker").stringValue() == provider.profile.name })
+            require(drafts.isNotEmpty())
+        } else require(drafts.size == 10) { "Expected ten captured code-mode drafts, found ${drafts.size}" }
         val cases = cases()
         val records = mutableListOf<Map<String, Any?>>()
         for (draft in drafts) {
@@ -77,7 +92,7 @@ class HoldoutTest {
                 var attempts = emptyList<String>()
                 var completed = emptyList<String>()
                 try {
-                    ChangeFixture(origin, input(case)).use { fixture ->
+                    ChangeFixture(origin, input(case), provider).use { fixture ->
                         try {
                             val model = ChatModel {
                                 val body = pilotJson.writeValueAsString(mapOf("source" to source))

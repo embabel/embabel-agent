@@ -1,5 +1,7 @@
 """Check the published per-question table against the complete matched ledger."""
 
+import contextlib
+import io
 import json
 from pathlib import Path
 import runpy
@@ -26,6 +28,20 @@ class SummaryTest(unittest.TestCase):
         table = PILOT["markdown"](groups, "openai-luna")
         for doc in ("README.md", "docs/matched-pilot.md"):
             self.assertIn(table, (ROOT / doc).read_text())
+
+    def test_four_way_tables(self):
+        check = runpy.run_path(str(ROOT / "tools/check-four-way.py"))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            check["main"]()
+        report = (ROOT / "docs/four-way-pilot.md").read_text()
+        tables = [part for part in output.getvalue().strip().split("\n\n") if part.startswith("|")]
+        self.assertEqual(11, len(tables))
+        for table in tables:
+            self.assertIn(table, report)
+        for index, name in [(0, "matched-pilot"), (2, "recovery-pilot")]:
+            self.assertIn(tables[index], (ROOT / "README.md").read_text())
+            self.assertIn(tables[index], (ROOT / f"docs/{name}.md").read_text())
 
     def test_other_model_tables(self):
         report = (ROOT / "docs/matched-pilot.md").read_text()

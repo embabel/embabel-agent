@@ -182,7 +182,9 @@ at both assignment times it also exercises classic Embabel scripted tool invocat
 and the Spring AI and LangChain4j tool loops with scripted model replies. The final
 scripted answers include the expected owner. The test checks actual proxy results
 independently. These checks establish that registration, dispatch and typed results
-work. They do not measure model quality, tool selection accuracy or LangChain4j usage.
+work. The [four-way live run](four-way-pilot.md) measures LangChain4j usage through
+AiServices with the same callback definitions as the other tool loops. It uses a
+separate adapter so all three loops send the same schemas to the model.
 
 ## Reproduce
 
