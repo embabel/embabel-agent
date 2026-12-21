@@ -36,6 +36,69 @@ its response deadline and the service returns duty-manager. Both unchanged progr
 used that new route. The model never received this rule. This last check is an offline
 extension, separate from the original live grading.
 
+## How generated JavaScript calls existing Spring beans
+
+The [refund draft](../services/flows/follow-up/queue-drafts.jsonl) starts by writing
+a SQL statement. Here is the next part of that model output. The JavaScript decides
+whether to ask for a support owner based on the reply from the incident desk.
+
+```javascript
+  var matches = salesReports.sql(statement, "west", 100);
+  var rows = [];
+  var i;
+  var match;
+  var isActive;
+  var assignedRoute;
+  for (i = 0; i < matches.length; i++) {
+    match = matches[i];
+    isActive = incidentDesk.active(match.customer);
+    if (isActive) {
+      assignedRoute = supportTeam.owner(match.customer);
+      rows.push({customer: match.customer, score: match.score, route: assignedRoute});
+    }
+  }
+```
+
+1. The [two-job example](../services/examples/scenarios/QueueApplications.kt) enables
+   [Spring discovery](../services/main/spring/EnableCodeModeServices.kt). At context
+   startup the scanner finds approved `@CodeModeRead` methods on services or their
+   interfaces. It retains managed receivers, including existing proxies. The matched
+   cost pilot instead supplied the four proxies in an explicit catalog.
+2. The [Action](../services/examples/scenarios/FollowUp.kt) narrows the catalog to
+   four types. The [author](../services/main/api/ServicePrograms.kt) gets signatures
+   and a task without model tools. The same fixture also carries tool annotations
+   for the comparison routes. Code Mode does not use them.
+3. For each execution the [JavaScript linker](../services/main/spi/ServiceLanguage.kt)
+   builds functions for the selected service operations. For example,
+   `supportTeam.owner(customer)` sends a named call and its arguments to the host.
+   These names come from the service view or its configured alias. The worker has
+   no Spring container or Java references.
+4. The [host binding](../services/main/api/ServiceCatalog.kt) decodes arguments and
+   [invokes the retained receiver](../services/main/spring/CodeModeMethodSecurity.kt).
+   Spring resolves the current target behind a scoped proxy when the call arrives.
+
+### One context, one program, changing targets
+
+The [scoped-proxy test](../services/examples/scenarios/ApplicationLinesTest.kt)
+keeps one Spring context, the same registered Action, both desk proxies and the saved
+refund program. It changes the target objects by ending a simulated caller scope
+between invocations. Spring creates the proxies. The test supplies no tool loop,
+handwritten callback or explicit catalog.
+
+| Snapshot | Returned queue | New support target created |
+| --- | --- | --- |
+| Open for 29 minutes | C17, 150, team-violet | Yes |
+| Open for 30 minutes | C17, 150, duty-manager | Yes |
+| Closed | Empty | No |
+
+The earlier deadline test built a fresh context per case. This replay isolates
+runtime target selection within one context. It does not add a new service to a
+running catalog, expose unannotated methods or make any new model requests.
+
+```sh
+mvn -Dtest=ApplicationLinesTest#generatedJavaScriptFollowsCurrentSpringTargets test
+```
+
 ## Count the application, including service exposure
 
 | Application | Descriptions | Method annotations | Wiring and workflow for first job | Outreach | Refunds added | Both |

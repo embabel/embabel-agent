@@ -6,6 +6,10 @@ Code Mode averaged **864 tokens per question**, about 73% fewer than either tool
 It passed all eight trials. The program chose subsequent reads inside the worker, so
 intermediate service replies stayed out of the model conversation.
 
+See [the generated JavaScript calling Spring beans](docs/application-lines.md#how-generated-javascript-calls-existing-spring-beans).
+One unchanged refund program followed the current Spring proxy targets as an incident
+reached its deadline and then closed.
+
 | Route | Right | Model calls / question | Tokens / question | List USD / question | Median time |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Embabel Code Mode | 8/8 (100%) | 1.0 | 864 | $0.00022780 | 2.913 s |

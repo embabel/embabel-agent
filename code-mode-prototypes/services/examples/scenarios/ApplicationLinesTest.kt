@@ -14,6 +14,8 @@ import dev.langchain4j.model.chat.ChatModel as LangChainModel
 import dev.langchain4j.model.chat.request.ChatRequest
 import dev.langchain4j.model.chat.response.ChatResponse as LangChainResponse
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.junit.jupiter.params.ParameterizedTest
@@ -25,7 +27,14 @@ import org.springframework.ai.chat.model.ChatResponse
 import org.springframework.ai.chat.model.Generation
 import org.springframework.ai.chat.prompt.Prompt
 import org.springframework.ai.model.tool.ToolCallingChatOptions
+import org.springframework.aop.scope.ScopedProxyUtils
+import org.springframework.aop.support.AopUtils
 import org.springframework.context.annotation.AnnotationConfigApplicationContext
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.context.annotation.Scope
+import org.springframework.context.annotation.ScopedProxyMode
+import org.springframework.context.support.SimpleThreadScope
 import java.net.http.HttpClient
 import java.nio.file.Files
 import java.nio.file.Path
@@ -139,12 +148,83 @@ private fun FollowUpFixture.withApplications(
 }
 
 class ApplicationLinesTest {
+    private fun recordedDraft(job: QueueJob): Draft {
+        val record = Files.readAllLines(recordings.resolve("queue-drafts.jsonl"))
+            .map { pilotJson.readTree(it) }.single { it.path("job").stringValue() == job.name }
+        return Draft(record.path("source").stringValue())
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    class DeskSnapshot {
+        var open = setOf("C17")
+        var minutes = 29
+        val resolvedAt = mutableListOf<Int>()
+
+        @Bean
+        @Scope("snapshot", proxyMode = ScopedProxyMode.TARGET_CLASS)
+        fun incidentDesk() = IncidentDesk(open)
+
+        @Bean
+        @Scope("snapshot", proxyMode = ScopedProxyMode.TARGET_CLASS)
+        fun supportTeam(): SupportTeam {
+            resolvedAt += minutes
+            return SupportTeam(minutes)
+        }
+    }
+
+    @Test
+    fun generatedJavaScriptFollowsCurrentSpringTargets() {
+        val draft = recordedDraft(QueueJob.REFUNDS)
+        val scope = SimpleThreadScope()
+        AnnotationConfigApplicationContext().use { app ->
+            app.beanFactory.registerScope("snapshot", scope)
+            app.beanFactory.registerSingleton("provider", RhinoProvider())
+            app.register(QueueConfiguration::class.java, DeskSnapshot::class.java, SalesReports::class.java,
+                OfferDesk::class.java, FollowUpAgent::class.java)
+            app.refresh()
+            val snapshot = app.getBean(DeskSnapshot::class.java)
+            val support = app.getBean("supportTeam")
+            val incidents = app.getBean("incidentDesk")
+            val agent = AgentMetadataReader().createAgentMetadata(app.getBean(FollowUpAgent::class.java)) as Agent
+
+            fun replay(): List<FollowUp> {
+                val model = ScriptedLlmOperations().returnObject(draft)
+                val platform = IntegrationTestUtils.dummyAgentPlatform(model, app)
+                val process = platform.createAgentProcess(agent, ProcessOptions.DEFAULT,
+                    mapOf("request" to UserInput(REFUNDS)))
+                val rows = process.run().resultOfType(FollowUpReport::class.java).rows
+                val prompt = model.promptsReceived.single()
+                for (name in listOf("salesReports.sql", "incidentDesk.active", "supportTeam.owner", "offerDesk.quote")) {
+                    assertTrue(name in prompt)
+                }
+                return rows
+            }
+
+            // End the simulated caller scope without refreshing Spring or rebuilding the catalog.
+            fun nextSnapshot() {
+                scope.remove(ScopedProxyUtils.getTargetBeanName("supportTeam"))
+                scope.remove(ScopedProxyUtils.getTargetBeanName("incidentDesk"))
+            }
+
+            assertTrue(snapshot.resolvedAt.isEmpty())
+            assertEquals(listOf(FollowUp("C17", 150, "team-violet")), replay())
+            nextSnapshot()
+            snapshot.minutes = 30
+            assertEquals(listOf(FollowUp("C17", 150, "duty-manager")), replay())
+            nextSnapshot()
+            snapshot.open = emptySet()
+            assertEquals(emptyList<FollowUp>(), replay())
+            assertEquals(listOf(29, 30), snapshot.resolvedAt)
+            assertTrue(AopUtils.isCglibProxy(support) && AopUtils.isCglibProxy(incidents))
+            assertSame(support, app.getBean("supportTeam"))
+            assertSame(incidents, app.getBean("incidentDesk"))
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(QueueJob::class)
     fun sameProxiesAndTypedResult(job: QueueJob) {
-        val record = Files.readAllLines(recordings.resolve("queue-drafts.jsonl"))
-            .map { pilotJson.readTree(it) }.single { it.path("job").stringValue() == job.name }
-        val draft = Draft(record.path("source").stringValue())
+        val draft = recordedDraft(job)
         for (case in SalesCase.entries) exercise(job, case, draft, SupportTeam(), "team-violet")
         exercise(job, SalesCase.ORIGINAL, draft, SupportTeam(elapsedMinutes = 30), "duty-manager")
     }

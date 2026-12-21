@@ -28,6 +28,8 @@ On GPT-4.1 mini, no route passed a nonempty case. The result depends on the mode
 For a separate measure of developer effort, see [application lines for outreach and refund
 escalation](application-lines.md). Those examples use direct method annotations and include
 LangChain4j and an Action with fixed SQL. They are outside the paid matrices below.
+The [scoped-proxy replay](application-lines.md#one-context-one-program-changing-targets)
+shows how the generated refund program follows changing targets in one Spring context.
 
 <details>
 <summary>GPT-4.1 mini per-question results for both prompt variants</summary>
