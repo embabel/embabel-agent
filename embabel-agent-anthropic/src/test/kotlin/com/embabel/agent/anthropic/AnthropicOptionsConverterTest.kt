@@ -308,8 +308,8 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
         }
 
         @Test
-        fun `claude-sonnet-4-5 passes temperature, topP and topK through`() {
-            val opts = convert(sampling, AnthropicModels.CLAUDE_SONNET_4_5)
+        fun `claude-sonnet-4-6 passes temperature, topP and topK through`() {
+            val opts = convert(sampling, AnthropicModels.CLAUDE_SONNET_4_6)
             assertEquals(0.7, opts.temperature)
             assertEquals(0.9, opts.topP)
             assertEquals(40, opts.topK)
@@ -358,12 +358,12 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
         }
 
         @Test
-        fun `claude-sonnet-4-5 with thinking uses enabled mode with budget`() {
+        fun `claude-sonnet-4-6 with thinking uses enabled mode with budget`() {
             val opts = optionsConverter.convertOptions(
                 LlmOptions().withThinking(Thinking.withTokenBudget(2000)),
-                AnthropicModels.CLAUDE_SONNET_4_5,
+                AnthropicModels.CLAUDE_SONNET_4_6,
             ) as AnthropicChatOptions
-            assertTrue(opts.thinking.isEnabled(), "expected legacy enabled thinking for claude-sonnet-4-5")
+            assertTrue(opts.thinking.isEnabled(), "expected legacy enabled thinking for claude-sonnet-4-6")
             assertEquals(2000L, opts.thinking.asEnabled().budgetTokens())
         }
     }
@@ -390,7 +390,7 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
 
         @Test
         fun `older models withoutThinking set no effort`() {
-            assertNull(convert(LlmOptions().withoutThinking(), AnthropicModels.CLAUDE_SONNET_4_5).outputConfig)
+            assertNull(convert(LlmOptions().withoutThinking(), AnthropicModels.CLAUDE_SONNET_4_6).outputConfig)
             assertNull(convert(LlmOptions().withoutThinking(), AnthropicModels.CLAUDE_OPUS_4_8).outputConfig)
         }
 
@@ -497,9 +497,9 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
         }
 
         @Test
-        fun `claude-sonnet-4-5 not set and withoutThinking both send disabled`() {
-            assertTrue(convert(LlmOptions(), AnthropicModels.CLAUDE_SONNET_4_5).thinking.isDisabled())
-            assertTrue(convert(LlmOptions().withoutThinking(), AnthropicModels.CLAUDE_SONNET_4_5).thinking.isDisabled())
+        fun `claude-sonnet-4-6 not set and withoutThinking both send disabled`() {
+            assertTrue(convert(LlmOptions(), AnthropicModels.CLAUDE_SONNET_4_6).thinking.isDisabled())
+            assertTrue(convert(LlmOptions().withoutThinking(), AnthropicModels.CLAUDE_SONNET_4_6).thinking.isDisabled())
         }
 
         @Test
@@ -693,12 +693,11 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
         }
 
         @Test
-        fun `sonnet and haiku 4-5 omit unsupported output_config effort`() {
-            for (model in listOf(AnthropicModels.CLAUDE_SONNET_4_5, AnthropicModels.CLAUDE_HAIKU_4_5)) {
-                captured.clear()
-                val body = send(model, LlmOptions.withModel(model).withReasoningEffort(ReasoningEffort.LOW))
-                assertFalse(body.has("output_config"), "$model does not support effort")
-            }
+        fun `haiku 4-5 omits unsupported output_config effort`() {
+            // Sonnet 4.6 supports effort, so it cannot replace the retired Sonnet 4.5 here
+            val model = AnthropicModels.CLAUDE_HAIKU_4_5
+            val body = send(model, LlmOptions.withModel(model).withReasoningEffort(ReasoningEffort.LOW))
+            assertFalse(body.has("output_config"), "$model does not support effort")
         }
 
         @Test

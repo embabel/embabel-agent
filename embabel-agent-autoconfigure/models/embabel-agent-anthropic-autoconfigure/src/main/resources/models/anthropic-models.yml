@@ -5,7 +5,7 @@
 # Using official Anthropic API aliases
 # IDs, prices and lifecycle verified 2026-10-05 (Haiku 5.5: 2026-10-20) against
 # platform.claude.com/docs/en/about-claude/models/overview, /pricing and
-# /model-deprecations.
+# /model-deprecations. Lifecycle checked again on 2026-12-18 against /model-deprecations.
 # Cache rates verified 2026-10-29 against /pricing: cache_read is "cache hits and
 # refreshes", cache_write is the 5-minute TTL write. 1-hour TTL writes cost 2x input;
 # override usd_per1m_cache_write_long_input_tokens when a model's 1-hour rate differs.
@@ -156,20 +156,6 @@ models:
   # CLAUDE 4.5 FAMILY (Previous Generation)
   # ========================================
 
-  # Claude Sonnet 4.5 - Strong coding & agent capabilities
-  # Deprecated: retires 2026-11-30 (replacement claude-sonnet-5-5).
-  - name: "claude_sonnet_45"
-    model_id: "claude-sonnet-4-5"
-    display_name: "Claude Sonnet 4.5"
-    knowledge_cutoff_date: "2025-01-01"
-    max_tokens: 8192
-    thinking:
-      can_be_disabled: true
-    pricing_model:
-      usd_per1m_input_tokens: 3.0
-      usd_per1m_output_tokens: 15.0
-      usd_per1m_cache_read_input_tokens: 0.30
-      usd_per1m_cache_write_input_tokens: 3.75
   # Claude Haiku 4.5 - Fast, cost-efficient with near-frontier performance
   - name: "claude_haiku_45"
     model_id: "claude-haiku-4-5"
