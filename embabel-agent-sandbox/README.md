@@ -26,6 +26,31 @@ scripts already packaged with a skill; their Docker and Podman implementations
 do not use the scratch session. Skill instructions and scratch tools can be
 supplied together to a prompt runner.
 
+## Network and environment defaults
+
+`ScratchTool`, `SandboxConfig` and the ordinary `DockerExecutor(image)` constructor
+start containers with networking disabled. The sandbox forwards no host variables
+by default. Package dependencies in the image where possible. To enable networking
+set `network = true` on `SandboxConfig` or `networkEnabled = true` on `DockerExecutor`.
+The `forClaudeCode()` factory explicitly enables networking.
+
+Choose host variables separately with `propagateEnv` or `mapEnv`. Commands can read
+and print any values you supply, including `runtimeEnv` and request values.
+The host-side `ProcessExecutor` inherits the host environment by default and runs
+with the application's OS permissions. Use it only for trusted commands.
+
+## Command failures and files
+
+A one-shot command that exits with a nonzero status still returns
+`ExecutionResult.Completed` with its exit code and captured stdout and stderr.
+`DockerExecutor` and `ProcessExecutor` collect files from `OUTPUT_DIR` only on
+exit code zero. Check `result.success` and validate the files before release.
+
+`scratch_run` suppresses automatic artifact delivery on a nonzero exit, even
+when a session provider includes files in its result. Failed commands may
+have changed the workspace. To retrieve a diagnostic file, inspect it and
+select it explicitly with `scratch_publish` if the application enables that tool.
+
 ## Container image
 
 The persistent Docker backend requires a running Docker daemon and a locally

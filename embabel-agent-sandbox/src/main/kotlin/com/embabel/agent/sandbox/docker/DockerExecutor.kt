@@ -38,7 +38,7 @@ import kotlin.io.path.absolutePathString
  * - Read input files via INPUT_DIR mount (/input)
  * - Write output artifacts via OUTPUT_DIR mount (/output)
  * - Optionally mount a working directory
- * - Access network (can be disabled)
+ * - Access the network when explicitly enabled
  *
  * ## Example
  *
@@ -77,7 +77,7 @@ import kotlin.io.path.absolutePathString
  */
 class DockerExecutor @JvmOverloads constructor(
     private val image: String,
-    private val networkEnabled: Boolean = true,
+    private val networkEnabled: Boolean = false,
     private val memoryLimit: String? = "512m",
     private val cpuLimit: String? = "1.0",
     private val baseEnvironment: Map<String, String> = emptyMap(),
@@ -165,7 +165,7 @@ class DockerExecutor @JvmOverloads constructor(
             return when (val result = ProcessExecution.run(ProcessBuilder(dockerCommand), request)) {
                 is ExecutionResult.Completed -> result.copy(
                     stdout = result.stdout.replace("\r\n", "\n").removeSuffix("\n"),
-                    artifacts = collectAndCopyArtifacts(outputDir),
+                    artifacts = if (result.success) collectAndCopyArtifacts(outputDir) else emptyList(),
                     duration = started.elapsedNow(),
                 )
                 is ExecutionResult.TimedOut -> result.copy(duration = started.elapsedNow())

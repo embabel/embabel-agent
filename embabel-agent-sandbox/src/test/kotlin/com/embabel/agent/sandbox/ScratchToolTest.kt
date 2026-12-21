@@ -56,6 +56,18 @@ class ScratchToolTest {
     }
 
     @Test
+    fun `container network and host variables require separate opt-ins`() {
+        for (config in listOf(ScratchTool.DEFAULT_CONFIG, SandboxConfig(enabled = true, image = "custom"))) {
+            assertFalse(config.network)
+            assertTrue(config.propagateEnv.isEmpty())
+            assertTrue(config.mapEnv.isEmpty())
+            assertTrue(config.runtimeEnv.isEmpty())
+        }
+        assertTrue(SandboxConfig(network = true).propagateEnv.isEmpty())
+        assertFalse(SandboxConfig(propagateEnv = listOf("LANG")).network)
+    }
+
+    @Test
     fun `constructors are callable from Java`() {
         // A constructor with a kotlin.time.Duration parameter compiles to a private
         // constructor plus synthetic bridges, which javac cannot call. Java needs real
@@ -167,11 +179,11 @@ class ScratchToolTest {
     }
 
     @Test
-    fun `pip install and use package`() {
+    fun `uses preinstalled pandas without a package download`() {
         assumeSandboxAvailable()
 
         val text = resultText(newScratch().call("""{"command": "python3 -c 'import pandas; print(pandas.__version__)'"}"""))
-        assertTrue(text.isNotBlank(), "Should show pandas version: $text")
+        assertTrue(text.trim().firstOrNull()?.isDigit() == true, "Should show pandas version: $text")
     }
 
     @Test

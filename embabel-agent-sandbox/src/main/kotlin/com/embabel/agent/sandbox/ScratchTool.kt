@@ -25,7 +25,7 @@ import kotlin.time.toKotlinDuration
 /**
  * A [Tool] that exposes a persistent [SandboxSession] to an LLM as a bash-like
  * REPL. The session stays alive between calls so the LLM can build up state
- * (install packages, create files, run scripts) across multiple tool invocations.
+ * (create files, run scripts) across multiple tool invocations.
  *
  * The tool owns its session: the session is created lazily on first [call] via
  * [sessionManager] and destroyed when [close] is invoked. All container lifecycle
@@ -42,7 +42,7 @@ import kotlin.time.toKotlinDuration
  * )
  *
  * promptRunner.withTool(scratch)
- *     .generateText("Install numpy and compute the eigenvalues of [[1,2],[3,4]]")
+ *     .generateText("Use numpy to compute the eigenvalues of [[1,2],[3,4]]")
  *
  * scratch.close() // destroys the underlying session
  * ```
@@ -117,7 +117,7 @@ class ScratchTool @JvmOverloads constructor(
             Tool.Parameter.string(
                 "command",
                 "The bash command to run in the sandbox. Can be multi-line. " +
-                        "Examples: 'pip install pandas', 'python3 script.py', 'ls -la /workspace'",
+                        "Examples: 'python3 script.py', 'ls -la /workspace'",
             ),
             Tool.Parameter.string(
                 "stdin",
@@ -190,7 +190,7 @@ class ScratchTool @JvmOverloads constructor(
             }
             val text = if (result.success) combined.ifBlank { "(no output)" }
             else "Exit code ${result.exitCode}:\n$combined"
-            if (result.artifacts.isEmpty()) Tool.Result.text(text)
+            if (!result.success || result.artifacts.isEmpty()) Tool.Result.text(text)
             else Tool.Result.withArtifact(text, result.artifacts)
         }
         is ExecutionResult.TimedOut -> Tool.Result.error(
@@ -287,8 +287,8 @@ class ScratchTool @JvmOverloads constructor(
             State persists between calls — files, packages, and environment carry over.
             For Python: python3 -c 'code' or write a script file then run it.
             For Node: node -e 'code'. For multi-line code, write to a file first.
-            If a command fails, diagnose the error and try again — DO NOT give up.
-            Install missing packages if needed (pip install, apt-get, npm install).
+            If a command fails, inspect the workspace before retrying or publishing any files.
+            Use preinstalled packages. Network access is off by default.
             When scratch_publish is available, use it to publish selected finished files.
         """.trimIndent()
     }

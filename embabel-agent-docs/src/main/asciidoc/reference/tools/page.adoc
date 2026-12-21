@@ -21,6 +21,12 @@ available across calls to `scratch_run`. Add the module as an application depend
 it is version-managed by the Embabel Agent BOM. The application explicitly creates
 the tools and supplies its sandbox configuration and artifact sink.
 
+Scratch containers start with networking disabled and no host environment
+variables forwarded by the sandbox. Install dependencies in the image.
+Enable networking with `network = true` only if needed. Choose any host
+variables separately with `propagateEnv` or `mapEnv`. Commands can read and
+print every variable you pass.
+
 Scratch shares the idea of model-written code with
 https://developers.cloudflare.com/agents/tools/codemode/[Code Mode].
 Scratch runs commands in a persistent filesystem workspace. Code Mode uses
@@ -30,6 +36,9 @@ Register `ScratchPublishTool` with the *same* `ScratchTool` instance to expose
 `scratch_publish`. It exports only the finished files selected by the model,
 including files created by earlier commands. It does not scan the workspace or
 automatically collect `OUTPUT_DIR`.
+A nonzero exit preserves command diagnostics and suppresses automatic file
+delivery. Files may remain in the workspace after a failure, so check them
+before selecting them for publication.
 Another scratch session can use a published file after the application copies
 the exported host file into that session with `copyTo`.
 

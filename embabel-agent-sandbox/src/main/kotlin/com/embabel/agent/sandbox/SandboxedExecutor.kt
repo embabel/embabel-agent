@@ -235,13 +235,13 @@ sealed interface ExecutionResult {
     val duration: Duration
 
     /**
-     * Successful execution (process completed, regardless of exit code).
+     * The process exited. Check [success] before using its output.
      *
      * @param exitCode the process exit code
      * @param stdout captured standard output
      * @param stderr captured standard error
      * @param duration how long execution took
-     * @param artifacts files produced in OUTPUT_DIR
+     * @param artifacts files collected from OUTPUT_DIR by one-shot executors only on exit code zero
      */
     data class Completed(
         val exitCode: Int,

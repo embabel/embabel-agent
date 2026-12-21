@@ -30,13 +30,11 @@ import com.embabel.agent.sandbox.docker.DockerExecutor
  *   image: node:20-slim
  *   memory: 2g
  *   cpus: "2.0"
- *   network: true
- *   propagateEnv:
- *     - ANTHROPIC_API_KEY
- *     - GITHUB_TOKEN
+ *   network: false
+ *   propagateEnv: []
  * ```
  *
- * When [enabled] is false (the default), execution runs on the host.
+ * When [enabled] is false, [createExecutor] returns null. The caller chooses how to handle this.
  */
 data class SandboxConfig(
     /** Whether sandboxed execution is enabled. */
@@ -47,32 +45,23 @@ data class SandboxConfig(
     val memory: String = "2g",
     /** CPU limit (e.g., "2.0"). */
     val cpus: String = "2.0",
-    /** Whether to allow network access. Claude Code needs this for API calls. */
-    val network: Boolean = true,
+    /** Allow container networking only when the application opts in. */
+    val network: Boolean = false,
     /**
      * Environment variable names to propagate from the host into the container.
      * Values are read from [System.getenv] at execution time.
      */
-    val propagateEnv: List<String> = listOf("ANTHROPIC_API_KEY"),
+    val propagateEnv: List<String> = emptyList(),
     /**
-     * Map host environment variables to different names inside the container.
-     * Key = container env var name, value = host env var name.
-     *
-     * Example:
-     * ```yaml
-     * mapEnv:
-     *   GH_TOKEN: GITHUB_PERSONAL_ACCESS_TOKEN
-     * ```
-     * This reads `GITHUB_PERSONAL_ACCESS_TOKEN` from the host and sets
-     * `GH_TOKEN` inside the container.
+     * Map a container variable name to the host variable it should read.
+     * For example, `mapOf("REPORT_LANG" to "LANG")` supplies the host locale.
      */
     val mapEnv: Map<String, String> = emptyMap(),
     /**
      * Runtime environment values, injected as `docker run -e K=V`
      * at container start for sessions and executors. Unlike [propagateEnv] and [mapEnv],
      * these are not read from the host process environment: the caller supplies the
-     * literal values in this configuration. Use this for short-lived secrets
-     * (session API keys, one-shot tokens) that must not live on the host.
+     * literal values in this configuration. Commands can read and print these values.
      */
     val runtimeEnv: Map<String, String> = emptyMap(),
     /**

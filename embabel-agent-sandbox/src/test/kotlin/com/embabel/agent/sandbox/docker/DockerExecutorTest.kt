@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.sandbox.docker
 
+import com.embabel.agent.sandbox.ExecutionArtifact
 import com.embabel.agent.sandbox.ExecutionRequest
 import com.embabel.agent.sandbox.ExecutionResult
 import com.embabel.agent.sandbox.SandboxConfig
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import java.nio.file.Files
 import kotlin.test.*
 import kotlin.time.Duration.Companion.seconds
 
@@ -36,6 +38,31 @@ class DockerExecutorTest {
 
     @Nested
     inner class InputAndOutput {
+        @Test
+        fun `only a successful exit exports the output directory`() {
+            val docker = executor()
+            for (code in listOf(7, 0)) {
+                val command = "echo report > \"\$OUTPUT_DIR/report.txt\"; echo out; echo err >&2; exit $code"
+                val result = assertIs<ExecutionResult.Completed>(docker.execute(
+                    ExecutionRequest(listOf("sh", "-c", command), timeout = 20.seconds)))
+                try {
+                    assertEquals(code, result.exitCode)
+                    assertEquals("out", result.stdout)
+                    assertEquals("err", result.stderr.trim())
+                    if (code == 0) {
+                        val file = assertIs<ExecutionArtifact.File>(result.artifacts.single())
+                        assertEquals("report", Files.readString(file.path).trim())
+                    } else {
+                        assertTrue(result.artifacts.isEmpty())
+                    }
+                } finally {
+                    result.artifacts.filterIsInstance<ExecutionArtifact.File>().forEach {
+                        docker.cleanupDirectory(it.path.parent)
+                    }
+                }
+            }
+        }
+
         @Test
         fun `stdin reaches the container`() {
             val result = executor().execute(ExecutionRequest(listOf("cat"), stdin = "hello from stdin", timeout = 20.seconds))
@@ -129,6 +156,19 @@ class DockerExecutorTest {
 
     @Nested
     inner class Configuration {
+        @Test
+        fun `both construction paths default to loopback only and no host API key`() {
+            val configured = SandboxConfig(enabled = true, image = image).createExecutor()!!
+            for (executor in listOf(DockerExecutor(image), configured)) {
+                val result = assertIs<ExecutionResult.Completed>(executor.execute(ExecutionRequest(
+                    listOf("sh", "-c", "! printenv ANTHROPIC_API_KEY >/dev/null && ip -o link show up | cut -d ' ' -f 2"),
+                    timeout = 20.seconds,
+                )))
+                assertEquals(0, result.exitCode)
+                assertEquals("lo:", result.stdout.trim())
+            }
+        }
+
         private fun config() = SandboxConfig(enabled = true, image = image, network = false,
             propagateEnv = listOf("PATH"), mapEnv = mapOf("SANDBOX_TEST_VALUE" to "PATH"),
             runtimeEnv = mapOf("SANDBOX_TEST_VALUE" to "runtime"),

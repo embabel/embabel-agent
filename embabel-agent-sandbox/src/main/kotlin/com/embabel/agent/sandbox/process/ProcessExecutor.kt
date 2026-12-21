@@ -86,6 +86,7 @@ class ProcessExecutor(
         // Create I/O directories
         val inputDir = Files.createTempDirectory("exec-input-")
         val outputDir = Files.createTempDirectory("exec-output-")
+        var retainOutput = false
 
         return try {
             // Copy input files
@@ -106,22 +107,18 @@ class ProcessExecutor(
             env["INPUT_DIR"] = inputDir.toAbsolutePath().toString()
             env["OUTPUT_DIR"] = outputDir.toAbsolutePath().toString()
             when (val result = ProcessExecution.run(processBuilder, request)) {
-                is ExecutionResult.Completed -> result.copy(
-                    artifacts = collectArtifacts(outputDir), duration = started.elapsedNow(),
-                )
-                is ExecutionResult.TimedOut -> {
-                    cleanupDirectory(outputDir)
-                    result.copy(duration = started.elapsedNow())
+                is ExecutionResult.Completed -> {
+                    val artifacts = if (result.success) collectArtifacts(outputDir) else emptyList()
+                    // A successful command may return paths to nested files outside the artifact list.
+                    retainOutput = result.success
+                    result.copy(artifacts = artifacts, duration = started.elapsedNow())
                 }
-                is ExecutionResult.Failed -> {
-                    cleanupDirectory(outputDir)
-                    result.copy(duration = started.elapsedNow())
-                }
+                is ExecutionResult.TimedOut -> result.copy(duration = started.elapsedNow())
+                is ExecutionResult.Failed -> result.copy(duration = started.elapsedNow())
                 is ExecutionResult.Denied -> result
             }
         } catch (e: Exception) {
             logger.error("Unexpected error executing command: {}", e.message, e)
-            cleanupDirectory(outputDir)
             ExecutionResult.Failed(
                 error = "Unexpected error: ${e.message}",
                 cause = e,
@@ -129,6 +126,7 @@ class ProcessExecutor(
             )
         } finally {
             cleanupDirectory(inputDir)
+            if (!retainOutput) cleanupDirectory(outputDir)
         }
     }
 

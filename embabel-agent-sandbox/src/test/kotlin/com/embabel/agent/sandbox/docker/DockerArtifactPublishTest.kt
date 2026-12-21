@@ -48,6 +48,33 @@ class DockerArtifactPublishTest {
     }
 
     @Test
+    fun `scratch defaults to loopback only and no host API key`() {
+        DockerSandboxSessionManager().use { manager ->
+            ScratchTool(manager, ScratchTool.DEFAULT_CONFIG.copy(image = config.image), shell = "sh").use { scratch ->
+                val check = scratch.call(
+                    """{"command":"! printenv ANTHROPIC_API_KEY >/dev/null && ip -o link show up | cut -d ' ' -f 2"}""")
+                assertEquals("lo:", assertIs<Tool.Result.Text>(check).content.trim())
+            }
+        }
+    }
+
+    @Test
+    fun `failed commands leave diagnostics available for explicit publication only`() {
+        DockerSandboxSessionManager(ArtifactExportConfig(root)).use { manager ->
+            ScratchTool(manager, config, shell = "sh").use { scratch ->
+                val failed = scratch.call("""{"command":"echo diagnostic > /tmp/build.log; exit 7"}""")
+                assertContains(assertIs<Tool.Result.Text>(failed).content, "Exit code 7")
+                assertEquals(0L, Files.list(root).use { it.count() })
+
+                val result = ScratchPublishTool(scratch).call("""{"paths":["/tmp/build.log"]}""")
+                val artifacts = assertIs<Tool.Result.WithArtifact>(result).artifact as List<*>
+                val file = assertIs<ExecutionArtifact.File>(artifacts.single())
+                assertEquals("diagnostic", Files.readString(file.path).trim())
+            }
+        }
+    }
+
+    @Test
     fun `publishes only selected files anywhere in the workspace and leaves output directory alone`() {
         DockerSandboxSessionManager(ArtifactExportConfig(root)).use { manager ->
             ScratchTool(manager, config, shell = "sh").use { scratch ->

@@ -133,11 +133,14 @@ class ScratchToolArtifactTest {
         }
 
         @Test
-        fun `nonzero exit keeps artifacts and exit code`() {
-            val result = tool(completed.copy(exitCode = 7)).call("""{"command":"exit 7"}""")
-            assertIs<Tool.Result.WithArtifact>(result)
+        fun `nonzero exit preserves diagnostics without forwarding files to the sink`() {
+            val received = mutableListOf<Any>()
+            val scratch = tool(completed.copy(exitCode = 7))
+            val wrapped = Tool.sinkArtifacts(scratch, ExecutionArtifact.File::class.java, ArtifactSink { received.add(it) })
+            val result = wrapped.call("""{"command":"exit 7"}""", ToolCallContext.EMPTY)
+            assertIs<Tool.Result.Text>(result)
             assertEquals("Exit code 7:\nstdout\nstderr", result.content)
-            assertEquals(listOf(file), result.artifact)
+            assertTrue(received.isEmpty())
         }
 
         @Test

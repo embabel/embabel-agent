@@ -22,7 +22,10 @@ import com.embabel.agent.sandbox.SandboxConfig
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -56,19 +59,58 @@ class ProcessExecutorTest {
 
     @Test
     @DisabledOnOs(OS.WINDOWS, disabledReason = "Requires Unix commands (sh)")
-    fun `captures exit code on failure`() {
+    fun `nonzero exit keeps diagnostics and discards partial output`() {
         val executor = ProcessExecutor()
 
         val result = executor.execute(
             ExecutionRequest(
-                command = listOf("sh", "-c", "exit 42"),
+                command = listOf("sh", "-c",
+                    "echo \"\$OUTPUT_DIR\"; echo incomplete > \"\$OUTPUT_DIR/report.txt\"; echo failed >&2; exit 42"),
                 timeout = 10.seconds,
             )
         )
 
         assertIs<ExecutionResult.Completed>(result)
         assertEquals(42, result.exitCode)
-        assertTrue(!result.success)
+        assertFalse(result.success)
+        assertEquals("failed", result.stderr.trim())
+        assertTrue(result.artifacts.isEmpty())
+        assertFalse(Files.exists(Path.of(result.stdout.trim())))
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS, disabledReason = "Requires Unix commands (sh)")
+    fun `successful output remains readable after returning`() {
+        val result = assertIs<ExecutionResult.Completed>(ProcessExecutor().execute(
+            ExecutionRequest(listOf("sh", "-c", "echo report > \"\$OUTPUT_DIR/report.txt\""), timeout = 10.seconds)))
+        val file = assertIs<ExecutionArtifact.File>(result.artifacts.single())
+        try {
+            assertTrue(result.success)
+            assertEquals("report", Files.readString(file.path).trim())
+        } finally {
+            Files.deleteIfExists(file.path)
+            Files.deleteIfExists(file.path.parent)
+        }
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS, disabledReason = "Requires Unix commands (sh)")
+    fun `success preserves nested files even when no top-level artifacts are collected`() {
+        val result = assertIs<ExecutionResult.Completed>(ProcessExecutor().execute(
+            ExecutionRequest(listOf("sh", "-c",
+                "mkdir \"\$OUTPUT_DIR/logs\" && echo ok > \"\$OUTPUT_DIR/logs/build.txt\" && echo \"\$OUTPUT_DIR\""),
+                timeout = 10.seconds)))
+        assertTrue(result.success)
+        assertTrue(result.artifacts.isEmpty())
+        val output = Path.of(result.stdout.trim())
+        val log = output.resolve("logs/build.txt")
+        try {
+            assertEquals("ok", Files.readString(log).trim())
+        } finally {
+            Files.deleteIfExists(log)
+            Files.deleteIfExists(log.parent)
+            Files.deleteIfExists(output)
+        }
     }
 
     @Test
