@@ -129,8 +129,7 @@ class AutonomyA2ARequestHandlerObservationTest {
 
     @Test
     fun `handleJsonRpcStream delegates to streamingHandler and returns SseEmitter`() {
-        every { streamingHandler.openTaskStream(any(), any(), any(), any()) } returns
-            A2AStreamingHandler.TaskStream(SseEmitter(), A2AStreamingHandler.StreamRole.RUN)
+        every { streamingHandler.openTaskStream(any(), any(), any(), any()) } returns SseEmitter()
 
         val builder = Message.Builder()
             .messageId(UUID.randomUUID().toString())
@@ -150,8 +149,7 @@ class AutonomyA2ARequestHandlerObservationTest {
         var capturedContextId: String? = null
         val latch = java.util.concurrent.CountDownLatch(1)
 
-        every { streamingHandler.openTaskStream(any(), any(), any(), any()) } returns
-            A2AStreamingHandler.TaskStream(SseEmitter(), A2AStreamingHandler.StreamRole.RUN)
+        every { streamingHandler.openTaskStream(any(), any(), any(), any()) } returns SseEmitter()
         every { autonomy.chooseAndRunAgent(any(), any()) } answers {
             capturedContextId = A2AContextIdThreadLocalAccessor.currentContextId()
             latch.countDown()

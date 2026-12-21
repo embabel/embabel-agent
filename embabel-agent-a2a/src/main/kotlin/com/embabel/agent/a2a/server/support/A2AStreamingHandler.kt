@@ -57,25 +57,6 @@ class A2AStreamingHandler(
     )
 
     /**
-     * What a stream does with its task
-     */
-    enum class StreamRole {
-        /** The task was not running: this stream starts it, and the handler runs the agent */
-        RUN,
-
-        /** The task was already running: this stream only receives its events */
-        WATCH,
-    }
-
-    /**
-     * A stream for a task, and its role
-     */
-    @Immutable
-    data class TaskStream(val emitter: SseEmitter, val role: StreamRole)
-
-    private enum class TaskAttach { RUN, WATCH, RETRY }
-
-    /**
      * Publishing an event and replaying the task to a new subscriber both hold [lock],
      * so a subscriber receives every event once, in order, and the final event before its stream closes.
      */
@@ -97,39 +78,52 @@ class A2AStreamingHandler(
     }
 
     /**
-     * Opens a stream for a task: it runs the task when the task is not running, otherwise it watches it.
-     * The role is decided once, here, so a task that finishes while the stream is opening is not run again.
+     * Opens a stream that runs the task, or returns null when the task is already running.
+     *
+     * A running task cannot take another message: the agent is already working on the message that
+     * started it, and A2A has no way to hand it a second one. The caller answers such a request
+     * with an error; a client that only wants to follow the running task uses tasks/resubscribe.
+     *
+     * The check and the registration happen together under the task's lock, so no other thread can
+     * start the task, publish to it or finish it in between. Two streams opened for the same task at
+     * the same moment therefore cannot both run it: the first one takes the lock and registers the
+     * task as running, and the second one sees that and gets null.
+     *
      * @param streamId Server-side key of the stream. Must be unique, so it must not be the client's request id
      * @param requestId JSON-RPC id of the request, sent back unchanged in every event
+     * @return the new stream, which the caller must run the task on, or null if the task is already running
      */
     fun openTaskStream(
         streamId: String,
         taskId: String,
         contextId: String,
         requestId: Any?,
-    ): TaskStream {
+    ): SseEmitter? {
         logger.info("Opening SSE stream for streamId: {}, taskId: {}", streamId, taskId)
         while (true) {
+            // The task's TaskSubscribers: the ids of the streams that receive the task's events, and the lock
+            // that every publish, replay and registration for the task takes, so they run one at a time.
+            // subscribersOf returns the task's entry in taskSubscribers, creating it if the task has none.
             val subscribers = subscribersOf(taskId)
-            var emitter: SseEmitter? = null
-            val attach = subscribers.lock.withLock {
-                when {
-                    // A finished publish may already have dropped this set
-                    taskSubscribers[taskId] !== subscribers -> TaskAttach.RETRY
-                    taskStateManager.isTaskActive(taskId) -> TaskAttach.WATCH
-                    else -> {
-                        emitter = openEmitter(streamId, requestId)
-                        taskStateManager.registerTask(taskId, contextId, streamId)
-                        subscribers.streamIds.add(streamId)
-                        TaskAttach.RUN
-                    }
+            subscribers.lock.withLock {
+                // Between subscribersOf() above and taking the lock, another thread may have published the
+                // task's final event. publishTaskEvent then closes the task's streams and deletes the task's
+                // entry from taskSubscribers, so the TaskSubscribers we hold is no longer the task's entry.
+                // A stream added to it would never receive an event, because later publishes look up the
+                // task's entry in taskSubscribers, and that is now a different TaskSubscribers.
+                // So go on only if the TaskSubscribers we hold is still the task's entry in taskSubscribers.
+                // If it is not, release the lock and go round the loop again: subscribersOf then returns
+                // the task's current entry.
+                if (taskSubscribers[taskId] === subscribers) {
+                    // Already running: refuse. Nothing is registered, and the running task is left as it is.
+                    if (taskStateManager.isTaskActive(taskId)) return null
+                    // Not running: this stream runs the task. Register the stream and the task before
+                    // releasing the lock, so that any stream opened for the task after this point sees it running.
+                    val emitter = openEmitter(streamId, requestId)
+                    taskStateManager.registerTask(taskId, contextId, streamId)
+                    subscribers.streamIds.add(streamId)
+                    return emitter
                 }
-            }
-            when (attach) {
-                TaskAttach.RETRY -> continue
-                // A running task already has an execution. Watch it; do not reset it or run it again.
-                TaskAttach.WATCH -> return TaskStream(resubscribeToTask(taskId, streamId, requestId), StreamRole.WATCH)
-                TaskAttach.RUN -> return TaskStream(emitter!!, StreamRole.RUN)
             }
         }
     }
@@ -164,10 +158,20 @@ class A2AStreamingHandler(
         taskStateManager.updateStreamId(taskId, newStreamId)
 
         // Replay without recording again; the emitter buffers events until the response is ready.
-        // Retry when the subscriber set was dropped by a finished publish before this lock.
         while (true) {
+            // The task's TaskSubscribers: the ids of the streams that receive the task's events, and the lock
+            // that every publish, replay and registration for the task takes, so they run one at a time.
+            // subscribersOf returns the task's entry in taskSubscribers, creating it if the task has none.
             val subscribers = subscribersOf(taskId)
             val attached = subscribers.lock.withLock {
+                // Between subscribersOf() above and taking the lock, another thread may have published the
+                // task's final event. publishTaskEvent then closes the task's streams and deletes the task's
+                // entry from taskSubscribers, so the TaskSubscribers we hold is no longer the task's entry.
+                // Replaying under its lock would not keep out a publish that holds the lock of the task's
+                // current entry, and a stream added to it would never receive an event.
+                // So go on only if the TaskSubscribers we hold is still the task's entry in taskSubscribers.
+                // If it is not, release the lock and go round the loop again: subscribersOf then returns
+                // the task's current entry.
                 if (taskSubscribers[taskId] !== subscribers) {
                     false
                 } else {
@@ -193,8 +197,18 @@ class A2AStreamingHandler(
      */
     fun publishTaskEvent(taskId: String, event: StreamingEventKind) {
         while (true) {
+            // The task's TaskSubscribers: the ids of the streams that receive the task's events, and the lock
+            // that every publish, replay and registration for the task takes, so they run one at a time.
+            // subscribersOf returns the task's entry in taskSubscribers, creating it if the task has none.
             val subscribers = subscribersOf(taskId)
             val published = subscribers.lock.withLock {
+                // Between subscribersOf() above and taking the lock, another thread may have published the
+                // task's final event. That publish closed the task's streams and deleted the task's entry from
+                // taskSubscribers, so the TaskSubscribers we hold is no longer the task's entry, and its streams
+                // are no longer the ones subscribed to the task.
+                // So go on only if the TaskSubscribers we hold is still the task's entry in taskSubscribers.
+                // If it is not, release the lock and go round the loop again: subscribersOf then returns
+                // the task's current entry.
                 if (taskSubscribers[taskId] !== subscribers) {
                     false
                 } else {

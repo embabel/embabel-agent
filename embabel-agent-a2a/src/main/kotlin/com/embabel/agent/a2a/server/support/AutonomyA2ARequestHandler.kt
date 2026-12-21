@@ -200,13 +200,19 @@ class AutonomyA2ARequestHandler(
         val taskId = ensureTaskId(params.message.taskId)
         val contextId = ensureContextId(params.message.contextId)
 
-        val taskStream = streamingHandler.openTaskStream(streamId, taskId, contextId, requestId)
-        val emitter = taskStream.emitter
-        // The task is already running. This stream watches it; a second agent would publish into the same task
-        // and the first completion would close both responses.
-        if (taskStream.role == A2AStreamingHandler.StreamRole.WATCH) {
-            return emitter
-        }
+        // Null when the task is already running. Its agent is working on the message that started it and
+        // cannot take this one, so the client gets an error rather than a stream that never sees its message.
+        // Running a second agent instead would publish into the same task, and the first completion would
+        // close both responses. A client that only wants to follow the running task uses tasks/resubscribe.
+        val emitter = streamingHandler.openTaskStream(streamId, taskId, contextId, requestId)
+            ?: return errorStream(
+                requestId,
+                UnsupportedOperationError(
+                    null,
+                    "Task $taskId is already running and cannot take another message; use tasks/resubscribe to follow it",
+                    null,
+                ),
+            )
 
         val observation = Observation.createNotStarted(A2A_MESSAGE_STREAM, observationRegistry)
             .lowCardinalityKeyValue(A2A_METHOD_KEY, A2A_METHOD_STREAM_VALUE)
@@ -305,15 +311,7 @@ class AutonomyA2ARequestHandler(
             streamingHandler.resubscribeToTask(taskId, streamId, requestId)
         } catch (e: IllegalArgumentException) {
             logger.warn("Task not found for resubscribe: {}", taskId)
-            val emitter = SseEmitter(Long.MAX_VALUE)
-            emitter.send(
-                SseEmitter.event()
-                    // Written with the A2A SDK's own mapper, which serializes the error as a JSON-RPC error
-                    // rather than as an exception with its stack trace
-                    .data(taskNotFound(requestId), MediaType.APPLICATION_JSON)
-            )
-            emitter.complete()
-            emitter
+            errorStream(requestId, TaskNotFoundError())
         } catch (e: Exception) {
             logger.error("Error resubscribing to task: {}", taskId, e)
             val emitter = SseEmitter(Long.MAX_VALUE)
@@ -322,8 +320,26 @@ class AutonomyA2ARequestHandler(
         }
     }
 
-    private fun taskNotFound(requestId: Any?): String {
-        val json = Utils.toJsonString(JSONRPCErrorResponse(idAcceptedBySdk(requestId), TaskNotFoundError()))
+    /**
+     * A stream that sends [error] as its only event, answering [requestId], and then closes.
+     */
+    private fun errorStream(requestId: Any?, error: JSONRPCError): SseEmitter {
+        val emitter = SseEmitter(Long.MAX_VALUE)
+        emitter.send(
+            SseEmitter.event()
+                // Written with the A2A SDK's own mapper, which serializes the error as a JSON-RPC error
+                // rather than as an exception with its stack trace
+                .data(errorJson(requestId, error), MediaType.APPLICATION_JSON)
+        )
+        emitter.complete()
+        return emitter
+    }
+
+    /**
+     * The JSON-RPC error response for [error], with the request id exactly as the client sent it.
+     */
+    private fun errorJson(requestId: Any?, error: JSONRPCError): String {
+        val json = Utils.toJsonString(JSONRPCErrorResponse(idAcceptedBySdk(requestId), error))
         val original = requestId as? JsonNode ?: return json
         val tree = Utils.OBJECT_MAPPER.readTree(json) as ObjectNode
         tree.set<JsonNode>("id", original)

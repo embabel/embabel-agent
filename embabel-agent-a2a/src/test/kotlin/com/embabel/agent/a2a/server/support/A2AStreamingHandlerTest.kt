@@ -49,7 +49,7 @@ class A2AStreamingHandlerTest {
     @Test
     fun `should create stream with task registration`() {
         // When
-        val emitter = streamingHandler.openTaskStream("stream-1", "task-1", "ctx-1", "req-1").emitter
+        val emitter = streamingHandler.openTaskStream("stream-1", "task-1", "ctx-1", "req-1")
 
         // Then
         assertNotNull(emitter)
@@ -58,7 +58,7 @@ class A2AStreamingHandlerTest {
     }
 
     @Test
-    fun `a second stream for a running task keeps the events already recorded`() {
+    fun `a second stream for a running task is refused and leaves the task unchanged`() {
         streamingHandler.openTaskStream("stream-1", "task-1", "ctx-1", "req-1")
         val started = TaskStatusUpdateEvent.Builder()
             .taskId("task-1")
@@ -67,16 +67,18 @@ class A2AStreamingHandlerTest {
             .build()
         streamingHandler.publishTaskEvent("task-1", started)
 
-        streamingHandler.openTaskStream("stream-2", "task-1", "ctx-1", "req-1")
+        val second = streamingHandler.openTaskStream("stream-2", "task-1", "ctx-1", "req-1")
 
-        assertEquals(1, taskStateManager.getTaskEvents("task-1").size)
+        assertNull(second)
+        assertEquals(listOf(started), taskStateManager.getTaskEvents("task-1"))
         assertTrue(taskStateManager.isTaskActive("task-1"))
+        assertEquals("stream-1", taskStateManager.getStreamId("task-1"))
     }
 
     @Test
     fun `should close stream`() {
         // Given
-        val emitter = streamingHandler.openTaskStream("stream-1", "task-1", "ctx-1", "req-1").emitter
+        val emitter = streamingHandler.openTaskStream("stream-1", "task-1", "ctx-1", "req-1")
 
         // When
         streamingHandler.closeStream("stream-1")
