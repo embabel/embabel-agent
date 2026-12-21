@@ -83,6 +83,7 @@ class ChangePilotTest {
         val lines = Files.readAllLines(Path.of(System.getenv("CODE_MODE_CHANGE_REPLAY")))
         val drafts = lines.filter { it.isNotBlank() }.map { pilotJson.readTree(it) }
             .filter { it.path("route").stringValue() == "CODE_MODE" && it.path("source").isString }
+        require(drafts.isNotEmpty()) { "No captured programs to replay" }
         val counts = sortedMapOf<String, MutableList<Int>>()
         for (draft in drafts) {
             val original = draft.path("case").stringValue()
@@ -111,6 +112,7 @@ class ChangePilotTest {
             }
         }
         println("Change draft replay: " + counts.entries.joinToString { (key, tally) -> "$key ${tally[0]}/${tally[1]}" })
+        for ((key, tally) in counts) assertEquals(tally[1], tally[0], key)
     }
 
     @Test

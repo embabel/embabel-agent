@@ -1,6 +1,25 @@
 # Code mode and the standalone sandbox
 
-## GPT-6 Luna · four cases, two runs each
+## New algorithms over existing Spring services
+
+One Action handled customer recovery, regional medians and constrained product
+allocation. [The recovery study](docs/recovery-pilot.md) covers usage, coding time,
+maintenance and comparable JVM approaches. GPT-6 Luna ran three jobs on two portfolios twice.
+
+| Route | Right | Model calls / question | Tokens / question | List USD / question | Median time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Embabel Code Mode | 10/12 (83.3%) | 1.0 | 1,268 | $0.00045413 | 5.408 s |
+| Embabel tools | 0/12 (0%) | 2.0 | 1,864 | $0.00015120 | 1.804 s |
+| Spring AI tools | 2/12 (16.7%) | 3.4 | 3,885 | $0.00018009 | 2.843 s |
+| PREFETCH | 0/12 (0%) | 1.0 | 899 | $0.00011423 | 1.047 s |
+
+The last row is a separate control that supplied all three service replies up front.
+Code Mode cost more per attempt, even with fewer tokens than the tool loops.
+On new data the saved programs passed **40/60** replays. Moving a deadline check
+upstream in the test raised that to **60/60**. [See the silent failure](docs/recovery-pilot.md#the-deadline-failure)
+before drawing conclusions from the smaller SQL pilot below.
+
+## GPT-6 Luna · four SQL pilot cases, two runs each
 
 Code Mode averaged **864 tokens per question**, about 73% fewer than either tool loop.
 It passed all eight trials. The program chose subsequent reads inside the worker, so

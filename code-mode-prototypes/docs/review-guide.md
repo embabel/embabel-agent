@@ -51,7 +51,9 @@ This branch adds a scope declaration, a native `codeMode()` entry point, a provi
 It also adds prototypes for a standalone sandbox, service catalogs, workers and providers.
 The original comparison measured turns and calls. The [matched pilot](matched-pilot.md)
 adds provider usage and list-price estimates. The [application comparison](application-lines.md)
-counts the integration code for two jobs. All three use small synthetic fixtures.
+counts the integration code for two jobs. The [recovery study](recovery-pilot.md) tests
+new algorithms on a frozen service layer and checks their behavior on fresh data.
+These are small synthetic fixtures.
 
 ## Standalone sandbox and providers
 
@@ -92,7 +94,7 @@ reads only Surefire XML, so run it right after a successful `mvn clean test`.
 - Some default tests run JavaScript in a child JVM with your OS permissions. Use synthetic data.
 - `CODE_MODE_SANDBOX_SSH` starts Docker workers on a host you name. The worker operator receives the replies the program requests. `CODE_MODE_RENEWAL_REPLAY` also needs it.
 - `CODE_MODE_RENEWAL_AUTHOR`, `CODE_MODE_SCENARIO_AUTHOR` and `CODE_MODE_FOLLOW_UP_LOOPS` run a model command and can incur charges.
-- `CODE_MODE_MATCHED_PILOT=1` and `CODE_MODE_QUEUE_DRAFTS=1` enable paid API tests. Leave both unset for offline runs.
+- `CODE_MODE_MATCHED_PILOT=1`, `CODE_MODE_QUEUE_DRAFTS=1`, `CODE_MODE_CHANGE_PILOT=1` and `CODE_MODE_RECOVERY_PREFETCH=1` enable paid API tests. Leave all four unset for offline runs.
 - Writes need an explicit grant. A reported failure can follow a committed effect, so reconcile by business key before a retry.
 
 Read the [security review](hardening.md) before choosing a worker.

@@ -6,6 +6,9 @@ jobs and used no model. Each generated program used one model turn. The outreach
 six service calls and the refund program made four. Both used a new support assignment
 on replay. The rule and the underlying ticket data stayed inside the service.
 
+For algorithm changes, [the recovery study](recovery-pilot.md) measures fixed Kotlin
+edits, coding-assistant time and a failure on previously unseen inputs.
+
 For comparative model cost, use the [matched usage pilot](matched-pilot.md#gpt-6-luna-result).
 The two new drafts below are a separate check of the application examples.
 

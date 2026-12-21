@@ -1,0 +1,15 @@
+{
+  "startedAt": "2026-12-21T00:40:04.350287+00:00",
+  "elapsedMs": 26005,
+  "exit": 0,
+  "command": [
+    "mvn",
+    "-B",
+    "-Dtest=HoldoutTest#removeOnlyLateOptions",
+    "test"
+  ],
+  "editStartedAt": "2026-12-21T00:39:53.803891+00:00",
+  "environment": {
+    "CODE_MODE_RECOVERY_HOLDOUT": "1"
+  }
+}

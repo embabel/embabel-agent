@@ -64,13 +64,15 @@ open class Stock(private val data: List<Replacement>) {
     open fun options(): List<Replacement> = data
 }
 
-class ChangeFixture(val portfolio: Portfolio) : AutoCloseable {
+data class ChangeSnapshot(val spending: List<Spending>, val blocked: List<String>, val options: List<Replacement>)
+
+class ChangeFixture(val portfolio: Portfolio, private val snapshot: ChangeSnapshot? = null) : AutoCloseable {
     private val entered = CopyOnWriteArrayList<String>()
     private val finished = CopyOnWriteArrayList<String>()
     val attempts: List<String> get() = entered.toList()
     val completed: List<String> get() = finished.toList()
 
-    private val spending = when (portfolio) {
+    private val spending = snapshot?.spending ?: when (portfolio) {
         Portfolio.BASE -> listOf(
             spend("C1", "east", 1100, 300), spend("C2", "west", 950, 250),
             spend("C3", "east", 1050, 400), spend("C4", "west", 900, 300),
@@ -84,7 +86,7 @@ class ChangeFixture(val portfolio: Portfolio) : AutoCloseable {
             spend("C7", "south", 1250, 750), spend("C8", "south", 1100, 400),
         )
     }
-    private val replacements = listOf(
+    private val replacements = snapshot?.options ?: listOf(
         Replacement("C1", "X", 90, 2, 2), Replacement("C1", "A", 70, 3, 2),
         Replacement("C2", "X", 95, 2, 1),
         Replacement("C3", "D", 50, 3, 1), Replacement("C3", "B", 50, 3, 1),
@@ -111,7 +113,7 @@ class ChangeFixture(val portfolio: Portfolio) : AutoCloseable {
             })
         }.proxy
         spring.beanFactory.registerSingleton("accounts", proxy("accounts", Accounts(spending)))
-        spring.beanFactory.registerSingleton("care", proxy("care", Care(listOf(if (portfolio == Portfolio.BASE) "C7" else "C6"))))
+        spring.beanFactory.registerSingleton("care", proxy("care", Care(snapshot?.blocked ?: listOf(if (portfolio == Portfolio.BASE) "C7" else "C6"))))
         spring.beanFactory.registerSingleton("stock", proxy("stock", Stock(replacements)))
         spring.beanFactory.registerSingleton("provider", RhinoProvider())
         spring.register(QueueConfiguration::class.java, ChangeAgent::class.java)
@@ -120,6 +122,7 @@ class ChangeFixture(val portfolio: Portfolio) : AutoCloseable {
     }
 
     fun expected(job: ChangeJob): FollowUpReport {
+        check(snapshot == null) { "Use the supplied oracle for a snapshot" }
         // Literal answers independently checked against the frozen inputs and task definitions.
         val rows = when (portfolio) {
             Portfolio.BASE -> when (job) {
@@ -138,6 +141,10 @@ class ChangeFixture(val portfolio: Portfolio) : AutoCloseable {
 
     fun verify(job: ChangeJob, report: FollowUpReport) {
         assertEquals(expected(job), report, "Incorrect $portfolio $job report")
+        verifyCalls()
+    }
+
+    fun verifyCalls() {
         val required = listOf("accounts.history", "care.blocked", "stock.options")
         assertEquals(required, attempts.sorted(), "Unexpected service attempts")
         assertEquals(required, completed.sorted(), "Unexpected completed service calls")

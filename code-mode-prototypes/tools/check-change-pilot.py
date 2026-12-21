@@ -2,9 +2,12 @@
 """Independently check change-pilot grades against a frozen fixture export."""
 import argparse
 from collections import Counter, defaultdict
+from datetime import datetime
+from decimal import Decimal
 from fractions import Fraction
 from itertools import combinations, product
 import json
+import runpy
 from pathlib import Path
 
 ROUTES = ("CODE_MODE", "EMBABEL", "SPRING_AI")
@@ -66,7 +69,7 @@ def solve(job, fixture):
     raise ValueError(f"unknown job {job}")
 
 
-def check(trials, fixtures):
+def check(trials, fixtures, routes=ROUTES):
     errors = []
     seen = Counter()
     pairs = defaultdict(list)
@@ -88,10 +91,15 @@ def check(trials, fixtures):
             errors.append(f"{key}: wrong outcome without a report")
         if any(n > attempted[k] for k, n in completed.items()):
             errors.append(f"{key}: completed calls exceed attempts")
+        cap = 1 if route in {"CODE_MODE", "PREFETCH"} else 6
+        if not 1 <= len(t["modelTurns"]) <= cap:
+            errors.append(f"{key}: invalid request count")
         for turn in t["modelTurns"]:
+            if turn["model"] != "gpt-6-luna" or turn["httpStatus"] != 200:
+                errors.append(f"{key}: wrong model or incomplete response")
             for field in USAGE:
                 v = turn["usage"].get(field)
-                if v is not None and (type(v) is not int or v < 0):
+                if type(v) is not int or v < 0:
                     errors.append(f"{key}: invalid {field}")
             usage = turn["usage"]
             prompt = usage.get("provider_prompt_tokens")
@@ -101,27 +109,86 @@ def check(trials, fixtures):
             if prompt is not None and all(type(v) is int for v in parts[:2]) and parts[0] + parts[1] > prompt:
                 errors.append(f"{key}: prompt usage smaller than known components")
         pairs[(job, portfolio, route)].append((repeat, t["outcome"] == "correct", len(t["modelTurns"])))
-    expected_keys = {(f"{j}_{p}", n, r) for j in JOBS for p in fixtures for n in (1, 2) for r in ROUTES}
+    expected_keys = {(f"{j}_{p}", n, r) for j in JOBS for p in fixtures for n in (1, 2) for r in routes}
     for key in sorted(expected_keys | set(seen)):
         if seen[key] != (1 if key in expected_keys else 0):
             errors.append(f"{key}: count {seen[key]}")
     return errors, pairs
 
 
+def replays(directory, trials):
+    cases = {case["name"]: case for case in json.loads((directory / "holdout.json").read_text())}
+    if len(cases) != 6:
+        raise ValueError("Expected six additional portfolios")
+    drafts = [(row["case"], row["repeat"]) for row in trials if row["source"] is not None]
+    for file in ("holdout-results.json", "on-time-results.json"):
+        rows = json.loads((directory / file).read_text())["trials"]
+        keys = Counter((r["job"] + "_" + r["origin"], r["repeat"], r["holdout"]) for r in rows)
+        if keys != Counter((origin, repeat, name) for origin, repeat in drafts for name in cases):
+            raise ValueError("Missing or duplicated replay")
+        for row in rows:
+            case, job = cases[row["holdout"]], row["job"]
+            expected = {"rows": solve(job, case)}
+            if expected != case["expected"][job]:
+                raise ValueError("Stale holdout oracle")
+            if any(Counter(row[field]) != CALLS for field in ("attemptedServiceCalls", "completedServiceCalls")):
+                raise ValueError("Unexpected replay calls")
+            if row["outcome"] != ("correct" if row["report"] == expected else "wrong_report"):
+                raise ValueError("Incorrect replay grade")
+        print(file, Counter((row["job"], row["outcome"]) for row in rows))
+
+
+def development(directory):
+    records = list(map(json.loads, (directory / "development.jsonl").read_text().splitlines()))
+    build = json.loads((directory / "build.jsonl").read_text())
+    if [r["job"] for r in records] != ["ELIGIBILITY", *JOBS, "RECOVERY", "CAPACITY"] or build["exit"]:
+        raise ValueError("Unexpected coding exercise")
+    source = (directory.parents[1] / "examples/scenarios/FixedRecoveryTest.kt").read_text()
+    accepted = {record["job"]: record["source"].strip() for record in records}
+    if not all(function in source for function in accepted.values()):
+        raise ValueError("Fixed implementation differs from accepted drafts")
+    usage = [r["usage"] for r in records]
+    if any(u["prompt_tokens_details"][k] != 0 for u in usage for k in ("cached_tokens", "cache_write_tokens")):
+        raise ValueError("Development pricing needs cache accounting")
+    inputs = sum(u["prompt_tokens"] for u in usage)
+    outputs = sum(u["completion_tokens"] for u in usage)
+    usd = (inputs + 5 * outputs) / Decimal(10000000)
+    start = datetime.fromisoformat(records[0]["startedAt"])
+    elapsed = (datetime.fromisoformat(build["startedAt"]) - start).total_seconds() + build["elapsedMs"] / 1000
+    def lines(text):
+        return sum(bool(line.strip()) for line in text.splitlines())
+    print("Fixed Kotlin lines:", lines(source[source.index("@Agent("):]),
+          "including", {key: lines(text) for key, text in accepted.items()})
+    print(f"Development: {inputs} input, {outputs} output, USD {usd}, {elapsed:.3f} seconds elapsed,",
+          sum(r["elapsedMs"] for r in records), "ms HTTP,", build["elapsedMs"], "ms build and test")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("ledger", type=Path)
-    parser.add_argument("--fixtures", required=True, type=Path, help="JSON mapping portfolio to spending, blocked, options")
-    args = parser.parse_args()
-    fixtures = json.loads(args.fixtures.read_text())
-    trials = [json.loads(line) for line in args.ledger.read_text().splitlines() if line.strip()]
-    errors, pairs = check(trials, fixtures)
-    for key, values in sorted(pairs.items()):
-        print(f"{'/'.join(key)}: {sorted(values)}")
-    for error in errors:
-        print("ERROR", error)
-    if errors:
-        raise SystemExit(1)
+    parser.add_argument("directory", type=Path, nargs="?",
+                        default=Path(__file__).resolve().parents[1] / "services/flows/recovery")
+    directory = parser.parse_args().directory
+    fixtures = json.loads((directory / "fixtures.json").read_text())
+    if set(fixtures) != {"BASE", "SHIFT"}:
+        raise ValueError("Incomplete fixtures")
+    groups = defaultdict(list)
+    for filename, routes in (("live.jsonl", ROUTES), ("prefetch.jsonl", ("PREFETCH",))):
+        trials = list(map(json.loads, (directory / filename).read_text().splitlines()))
+        errors, pairs = check(trials, fixtures, routes)
+        if errors:
+            raise SystemExit("\n".join(errors))
+        for key, values in sorted(pairs.items()):
+            print(f"{'/'.join(key)}: {sorted(values)}")
+        for row in trials:
+            groups[row["route"]].append(row)
+    pilot = runpy.run_path(str(Path(__file__).with_name("summarize-pilot.py")))
+    print(pilot["markdown"](groups, "openai-luna"))
+    for route, trials in groups.items():
+        summary = pilot["summarize"](trials, "openai-luna")
+        print(route, summary["outcomes"], summary["total_tokens"], "tokens, USD",
+              summary["list_price_usd"], "USD per correct", summary["list_price_usd_per_correct"])
+    replays(directory, groups["CODE_MODE"])
+    development(directory)
 
 
 if __name__ == "__main__":

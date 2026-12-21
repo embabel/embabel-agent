@@ -1,5 +1,6 @@
 package com.embabel.agent.codemode.prototype.services.scenarios
 
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
 import java.nio.file.Path
@@ -19,5 +20,7 @@ class ChangeSnapshotTest {
         val output = Path.of("target", "change-fixtures.json")
         Files.createDirectories(output.parent)
         Files.writeString(output, pilotJson.writeValueAsString(snapshots))
+        val frozen = Path.of("services/flows/recovery/fixtures.json")
+        assertEquals(pilotJson.readTree(Files.readString(frozen)), pilotJson.readTree(Files.readString(output)))
     }
 }
