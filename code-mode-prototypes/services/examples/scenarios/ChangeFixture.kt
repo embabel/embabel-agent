@@ -7,6 +7,7 @@ import com.embabel.agent.api.annotation.CodeModeRead
 import com.embabel.agent.api.annotation.CodeModeScope
 import com.embabel.agent.api.common.OperationContext
 import com.embabel.agent.api.common.createObject
+import com.embabel.agent.codemode.prototype.sandbox.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.services.api.ServiceCatalog
 import com.embabel.agent.core.ActionRetryPolicy
@@ -66,7 +67,9 @@ open class Stock(private val data: List<Replacement>) {
 
 data class ChangeSnapshot(val spending: List<Spending>, val blocked: List<String>, val options: List<Replacement>)
 
-class ChangeFixture(val portfolio: Portfolio, private val snapshot: ChangeSnapshot? = null) : AutoCloseable {
+class ChangeFixture(
+    val portfolio: Portfolio, private val snapshot: ChangeSnapshot? = null, provider: SandboxProvider = RhinoProvider(),
+) : AutoCloseable {
     private val entered = CopyOnWriteArrayList<String>()
     private val finished = CopyOnWriteArrayList<String>()
     val attempts: List<String> get() = entered.toList()
@@ -115,7 +118,7 @@ class ChangeFixture(val portfolio: Portfolio, private val snapshot: ChangeSnapsh
         spring.beanFactory.registerSingleton("accounts", proxy("accounts", Accounts(spending)))
         spring.beanFactory.registerSingleton("care", proxy("care", Care(snapshot?.blocked ?: listOf(if (portfolio == Portfolio.BASE) "C7" else "C6"))))
         spring.beanFactory.registerSingleton("stock", proxy("stock", Stock(replacements)))
-        spring.beanFactory.registerSingleton("provider", RhinoProvider())
+        spring.beanFactory.registerSingleton("provider", provider)
         spring.register(QueueConfiguration::class.java, ChangeAgent::class.java)
         spring.refresh()
         catalog = ServiceCatalog.from(spring, Accounts::class.java, Care::class.java, Stock::class.java)

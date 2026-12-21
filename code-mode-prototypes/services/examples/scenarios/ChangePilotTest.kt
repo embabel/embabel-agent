@@ -21,8 +21,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
-private enum class ChangeRoute { CODE_MODE, EMBABEL, SPRING_AI }
-
 private fun changeTools(fixture: ChangeFixture): List<Tool> = fixture.catalog.functions.map { fn ->
     require(!fn.isWrite && fn.parameters.isEmpty() && fn.maxCalls == 1)
     val count = AtomicInteger()
@@ -41,7 +39,7 @@ class ChangePilotTest {
     @Test
     fun nativeLoopsDeliverTheSameThreeReads() {
         val definitions = mutableListOf<List<List<String>>>()
-        for (run in listOf(::pilotEmbabel, ::pilotSpring)) {
+        for (run in listOf(::pilotEmbabel, ::pilotSpring, ::pilotLangChain)) {
             ChangeFixture(Portfolio.BASE).use { fixture ->
                 var turns = 0
                 val tools = changeTools(fixture)
@@ -72,8 +70,9 @@ class ChangePilotTest {
                 assertEquals(2, turns)
             }
         }
-        assertEquals(4, definitions.size)
+        assertEquals(6, definitions.size)
         assertEquals(definitions[0], definitions[2])
+        assertEquals(definitions[0], definitions[4])
         require(definitions[0].all { pilotJson.readTree(it[2]).path("properties").size() == 0 })
     }
 
@@ -122,7 +121,7 @@ class ChangePilotTest {
         val output = Path.of(checkNotNull(System.getenv("CODE_MODE_CHANGE_OUTPUT")) { "Output path required" })
         Files.writeString(output, "", CREATE_NEW)
         val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
-        val routes = ChangeRoute.entries
+        val routes = pilotRoutes()
         var index = 0
         for (repeat in 1..2) for (job in ChangeJob.entries) for (portfolio in Portfolio.entries) {
             // Rotate the first route across cases and reverse the order on the second repeat.
@@ -131,7 +130,7 @@ class ChangePilotTest {
             index++
             for (route in ordered) {
                 val model = PilotOpenAi(client, key, structured = true, modelId = "gpt-6-luna",
-                    draft = route == ChangeRoute.CODE_MODE)
+                    draft = route == PilotRoute.CODE_MODE)
                 val row = trial(job, portfolio, repeat, route, model)
                 Files.writeString(output, pilotJson.writeValueAsString(row) + "\n", APPEND)
                 check(model.turns.none { it.status in setOf(401, 403, 404, 429) }) {
@@ -141,7 +140,7 @@ class ChangePilotTest {
         }
     }
 
-    private fun trial(job: ChangeJob, portfolio: Portfolio, repeat: Int, route: ChangeRoute,
+    private fun trial(job: ChangeJob, portfolio: Portfolio, repeat: Int, route: PilotRoute,
         model: PilotModel): Map<String, Any?> {
         val started = Instant.now()
         val timer = System.nanoTime()
@@ -152,17 +151,18 @@ class ChangePilotTest {
         var attempts = emptyList<String>()
         var completed = emptyList<String>()
         try {
-            ChangeFixture(portfolio).use { fixture ->
+            ChangeFixture(portfolio, provider = route.provider()).use { fixture ->
                 try {
-                    report = if (route == ChangeRoute.CODE_MODE) {
+                    report = if (route == PilotRoute.CODE_MODE) {
                         runPilotAction(job.question, fixture.spring, model, structured = true,
                             agentType = ChangeAgent::class.java) { source = it }
                     } else {
                         val instructions = "${job.question}\n" +
                             "Use the native tools. Batch independent reads when possible. Finish with the required JSON report."
                         val raw = when (route) {
-                            ChangeRoute.EMBABEL -> pilotEmbabel(model, instructions, changeTools(fixture))
-                            ChangeRoute.SPRING_AI -> pilotSpring(model, instructions, changeTools(fixture))
+                            PilotRoute.EMBABEL -> pilotEmbabel(model, instructions, changeTools(fixture))
+                            PilotRoute.SPRING_AI -> pilotSpring(model, instructions, changeTools(fixture))
+                            PilotRoute.LANGCHAIN4J -> pilotLangChain(model, instructions, changeTools(fixture))
                             else -> error("Expected tool loop")
                         }
                         readReport(raw)
@@ -183,6 +183,7 @@ class ChangePilotTest {
         }
         return linkedMapOf(
             "variant" to "structured", "repeat" to repeat, "case" to "${job.name}_${portfolio.name}",
+            "worker" to if (route == PilotRoute.CODE_MODE) route.provider().profile.name else null,
             "route" to route.name, "startedAt" to started.toString(),
             "elapsedMs" to Duration.ofNanos(System.nanoTime() - timer).toMillis(),
             "outcome" to outcome, "detail" to detail, "report" to report, "source" to source,

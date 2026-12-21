@@ -3,6 +3,8 @@ package com.embabel.agent.codemode.prototype.services.scenarios
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.config.ToolLoopConfiguration
+import com.embabel.agent.codemode.prototype.sandbox.worker.GraalProvider
+import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
 import com.embabel.agent.spi.loop.ImmediateThrowPolicy
 import com.embabel.agent.spi.loop.LlmMessageResponse
 import com.embabel.agent.spi.loop.LlmMessageSender
@@ -44,3 +46,19 @@ internal fun pilotSpring(model: ChatModel, task: String, tools: List<Tool>): Str
     return checkNotNull(ChatClient.create(toolModel).prompt().user(task)
         .toolCallbacks(tools.toSpringToolCallbacks()).call().content())
 }
+
+internal enum class PilotRoute { CODE_MODE, EMBABEL, SPRING_AI, LANGCHAIN4J }
+
+internal fun pilotRoutes(): List<PilotRoute> = when (System.getenv("CODE_MODE_MATRIX")) {
+    null -> listOf(PilotRoute.CODE_MODE, PilotRoute.EMBABEL, PilotRoute.SPRING_AI)
+    "langchain4j" -> listOf(PilotRoute.LANGCHAIN4J)
+    "graal-four" -> {
+        GraalProvider() // Fail before any paid turn if the worker build is missing.
+        PilotRoute.entries
+    }
+    else -> error("Unknown pilot matrix")
+}
+
+internal fun PilotRoute.provider() =
+    if (this == PilotRoute.CODE_MODE && System.getenv("CODE_MODE_MATRIX") == "graal-four") GraalProvider()
+    else RhinoProvider()

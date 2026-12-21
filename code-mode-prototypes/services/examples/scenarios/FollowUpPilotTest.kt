@@ -44,8 +44,6 @@ private const val QUERY_CONTROL =
         "as score, highest first, then customer ID ascending. Use route 'none' in every row. " +
         "Do not call the incident, support or offer services."
 
-private enum class PilotRoute { CODE_MODE, EMBABEL, SPRING_AI }
-
 class FollowUpPilotTest {
     @Test
     fun missingUsageIsDistinctFromZero() {
@@ -80,10 +78,10 @@ class FollowUpPilotTest {
     @Test
     fun nativeLoopsUseTheSameToolsAndConsumeAReply() {
         val definitions = mutableListOf<List<ToolDefinition>>()
-        // Use the recorded SQL argument as input to both native tool loops.
+        // Replay the same SQL argument through all native tool loops.
         val sql = pilotJson.readTree(Files.readAllLines(recordings.resolve("default-empty.jsonl")).first())
             .path("calls").get(0).path("arguments")
-        for (run in listOf(::pilotEmbabel, ::pilotSpring)) {
+        for (run in listOf(::pilotEmbabel, ::pilotSpring, ::pilotLangChain)) {
             FollowUpFixture(SalesCase.EMPTY, RhinoProvider()).use { fixture ->
                 var turns = 0
                 val model = ChatModel { prompt ->
@@ -108,10 +106,10 @@ class FollowUpPilotTest {
                 assertEquals(2, turns)
             }
         }
-        assertEquals(4, definitions.size)
-        assertEquals(
+        assertEquals(6, definitions.size)
+        for (index in listOf(2, 4)) assertEquals(
             definitions[0].map { listOf(it.name(), it.description(), it.inputSchema()) },
-            definitions[2].map { listOf(it.name(), it.description(), it.inputSchema()) },
+            definitions[index].map { listOf(it.name(), it.description(), it.inputSchema()) },
         )
     }
 
@@ -130,8 +128,9 @@ class FollowUpPilotTest {
         Files.writeString(output, "", CREATE_NEW)
         val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
         val cases = listOf(SalesCase.ORIGINAL, SalesCase.ORDER_PENDING, SalesCase.EMPTY)
+        val routes = pilotRoutes()
         for (repeat in 1..2) {
-            val ordered = if (repeat == 1) PilotRoute.entries else PilotRoute.entries.reversed()
+            val ordered = if (repeat == 1) routes else routes.reversed()
             for ((index, case) in (cases + SalesCase.ORIGINAL).withIndex()) {
                 val queryOnly = index == cases.size
                 for (route in ordered) {
@@ -162,11 +161,12 @@ class FollowUpPilotTest {
         var detail: String? = null
         var operations = emptyList<String>()
         var checks = emptyList<String>()
+        var source: String? = null
         try {
-            FollowUpFixture(case, RhinoProvider()).use { fixture ->
+            FollowUpFixture(case, route.provider()).use { fixture ->
                 try {
                     report = if (route == PilotRoute.CODE_MODE) {
-                        runPilotAction(task, fixture.spring, model, structured)
+                        runPilotAction(task, fixture.spring, model, structured) { source = it }
                     } else {
                         val catalog = fixture.catalog
                         val contract = ServiceEnvironment(catalog, Unit::class.java, FollowUpReport::class.java).describe()
@@ -177,6 +177,7 @@ class FollowUpPilotTest {
                         val raw = when (route) {
                             PilotRoute.EMBABEL -> pilotEmbabel(model, instructions, tools)
                             PilotRoute.SPRING_AI -> pilotSpring(model, instructions, tools)
+                            PilotRoute.LANGCHAIN4J -> pilotLangChain(model, instructions, tools)
                             else -> error("Expected a tool loop")
                         }
                         readReport(raw)
@@ -198,9 +199,10 @@ class FollowUpPilotTest {
         return linkedMapOf(
             "variant" to if (structured) "structured_with_sql_hint" else "original",
             "repeat" to repeat, "case" to if (queryOnly) "QUERY_ONLY" else case.name,
+            "worker" to if (route == PilotRoute.CODE_MODE) route.provider().profile.name else null,
             "route" to route.name, "startedAt" to started.toString(),
             "elapsedMs" to Duration.ofNanos(System.nanoTime() - timer).toMillis(),
-            "outcome" to outcome, "detail" to detail, "report" to report,
+            "outcome" to outcome, "detail" to detail, "report" to report, "source" to source,
             "attemptedServiceCalls" to checks, "completedServiceCalls" to operations,
             "modelTurns" to model.turns.map { turn ->
                 mapOf("startedAt" to turn.startedAt.toString(), "elapsedMs" to turn.elapsedMs,
