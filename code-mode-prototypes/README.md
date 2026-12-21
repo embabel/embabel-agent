@@ -1,5 +1,30 @@
 # Code mode and the standalone sandbox
 
+## How many tokens did it take to get a correct result?
+
+In the [SQL follow-up pilot](docs/matched-pilot.md#gpt-6-luna-result), classic Embabel
+tools used **28% fewer tokens per correct result** than Spring AI tools. Embabel Code
+Mode used **76% fewer tokens per correct result** than classic Embabel tools. All three used
+GPT-6 Luna on the same four cases, twice each.
+
+| Route | Passed | Total tokens | Tokens / attempt | Tokens / correct result |
+| --- | ---: | ---: | ---: | ---: |
+| Spring AI tools | 5/8 | 25,632 | 3,204 | 5,126 |
+| Embabel tools | 7/8 | 25,729 | 3,216 | 3,676 |
+| Embabel Code Mode | 8/8 | 6,912 | 864 | 864 |
+
+Both averages include every attempt. For the last column, divide total tokens by
+the number of trials with the right typed answer **and** the required call order.
+The two tool loops used almost identical tokens per attempt and each returned seven
+correct typed answers. Spring AI made an offer lookup before checking the incident
+in two of those trials. Code Mode used fewer tokens per attempt as well, because
+the JavaScript handled the intermediate results without another model request.
+
+The [recovery pilot](docs/recovery-pilot.md) below tests a different workload.
+Classic Embabel had no passes there, so its tokens per correct result are undefined.
+Spring AI was the external framework measured for live token usage.
+[LangChain4j](docs/application-lines.md) participated in the application code comparison.
+
 ## New algorithms over existing Spring services
 
 One Action handled customer recovery, regional medians and constrained product
