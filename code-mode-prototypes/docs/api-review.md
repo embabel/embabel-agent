@@ -320,9 +320,61 @@ The pricing grant survives because the exact receiver remains selected. The ledg
 
 The [author](../services/main/api/ServicePrograms.kt) includes the task text in the prompt. Treat it as untrusted. A request can influence which granted operations the model tries and with what arguments. Keep the factory scoped to the caller, choose the smallest useful selection, and enforce permissions and argument checks in the host. The [selection tests](../services/examples/environment/ProgrammingEnvironmentPolicyTest.kt) show that text asking for additional services or writes cannot add them to the prompt's declarations or the worker bindings. They do not establish that every use of a granted method is safe.
 
+## What can the author call?
+
+The Action stays the same. An adapter or a developer inspecting a draft can use
+[language services](../services/main/api/LanguageServices.kt) on the selected
+service environment. The same selection supplies prompt instructions, parameter
+descriptions, call limits, return types and the spelling of each call.
+
+```kotlin
+val catalog = ServiceCatalog.of(customers, orders, pricing)
+val environment = ServiceEnvironment(catalog, Unit::class.java, RenewalReport::class.java)
+    .withLanguage(language)
+val help = environment.languageServices
+val match = help.complete("orderService.comp").single()
+println(match.call)
+println(match.function.description)
+val check = help.check(draft)
+```
+
+Java callers use the same view. For example, given a typed service environment,
+
+```java
+var help = environment.getLanguageServices();
+var match = help.complete("orderService.comp").getFirst();
+System.out.println(match.getCall());
+if (help.check(draft) instanceof SourceCheck.Rejected problem) {
+    System.out.println(problem.getMessage());
+}
+```
+
+The prefix is partial source typed by an author. It cannot select a bean or grant
+a method. The application still controls the catalog. In an Action, use the
+framework's scoped catalog. Building a new catalog from beans is an explicit
+application choice and does not inherit the Action's scope.
+
+| Language | Call form for the same order count |
+| --- | --- |
+| JavaScript | `orderService.completed(customerId)` |
+| Typed Lisp | `(orderService/completed orderService customerId)` |
+| SCI renewal worker | `(completed customerId)` |
+| SpEL renewal workers | `#completed(customerId)` |
+
+A check returns `Unavailable`, `SyntaxChecked`, `TypeChecked` or `Rejected`.
+A rejection can include a one-based line and column. The
+[Lisp adapter](../providers/typed-lisp/main/TypedLisp.kt) checks types against
+the selected methods and the report. The comparison harness supplies a
+syntax-only JavaScript checker. The ordinary JavaScript, SCI and SpEL adapters
+report `Unavailable`. Checking never runs the program or spends a service call.
+The caller decides how to respond to a diagnostic. Code Mode adds no retry here.
+
+See [scope and signature tests](../services/examples/languages/LanguageAdmissionTest.kt)
+and [how adapters separate authoring from execution](architecture.md#language-adapter).
+
 ## Worker languages
 
-JavaScript is the default. The [renewal comparison](../services/examples/languages/RenewalComparison.kt) pairs the provider and language when constructing the environment. All profiles use the same Action.
+JavaScript is the default for worker examples. Applications can also install the [opt-in JVM Lisp default](typed-lisp-pilot.md). The [renewal comparison](../services/examples/languages/RenewalComparison.kt) pairs the provider and language when constructing the environment. All profiles use the same Action.
 
 ```kotlin
 val environment = ProgrammingEnvironment(ServiceSandbox(provider), language) {

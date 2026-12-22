@@ -53,21 +53,26 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
         require(version.isNotBlank()) { "An application version is required" }
     }
 
-    internal val functions get() = catalog.functions
+    internal val schema = ServiceSchema(catalog.functions, inputShape.signature, resultShape.signature)
+
+    val languageServices: LanguageServices by lazy {
+        validate()
+        LanguageServices(language, schema)
+    }
 
     internal val contract = ProgramContract<I, O>(
         "${language.id}/$version",
-        inputShape.signature,
-        resultShape.signature,
-        functions.map { Operation(it.operation, it.declaration(), it.maxCalls, it.isWrite) },
+        schema.input,
+        schema.result,
+        schema.functions.map { Operation(it.operation, it.declaration(), it.maxCalls, it.isWrite) },
         { request -> bind(request) },
         languageId = language.id,
         execution = language.execution,
     )
 
     internal fun validate() {
-        language.validate(functions, contract.entry, contract.result)
-        require(assessment != null || functions.none { it.isWrite }) {
+        language.validate(schema)
+        require(assessment != null || schema.functions.none { it.isWrite }) {
             "Use withAssessment to verify write results against host evidence"
         }
     }

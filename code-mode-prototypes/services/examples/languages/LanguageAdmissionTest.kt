@@ -6,12 +6,19 @@ import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.Status
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.services.api.*
+import com.embabel.agent.codemode.prototype.services.environment.TestContexts
+import com.embabel.agent.codemode.prototype.services.live.CustomerService
+import com.embabel.agent.codemode.prototype.services.live.OrderService
+import com.embabel.agent.codemode.prototype.services.live.PricingService
+import com.embabel.agent.codemode.prototype.services.live.RenewalReport
 import com.embabel.agent.codemode.prototype.services.spi.JavaScript
 import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
-import com.embabel.agent.codemode.prototype.services.environment.TestContexts
+import com.embabel.agent.codemode.prototype.services.writes.DiscountStore
 import com.embabel.agent.spi.codemode.CodeModeRequest
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
 
 class LanguageAdmissionTest {
     private val context = TestContexts.registered()
@@ -23,6 +30,27 @@ class LanguageAdmissionTest {
     class Stock {
         @CodeModeRead fun count() = 4
         @CodeModeWrite fun reset(): Int = error("No access")
+    }
+
+    @Test
+    fun `one renewal catalog supplies each guest spelling without exposing writes`(@TempDir dir: Path) {
+        val orders = OrderService()
+        val catalog = ServiceCatalog.of(CustomerService(), orders, PricingService(orders, DiscountStore(dir)))
+        val env = ServiceEnvironment(catalog, Unit::class.java, RenewalReport::class.java)
+        for ((language, spelling) in listOf(
+            JavaScript to "orderService.completed(customerId)",
+            SciRenewals to "(completed customerId)",
+            SpelRenewals to "#completed(customerId)",
+            SpelLocalsRenewals to "#completed(customerId)",
+        )) {
+            val services = env.withLanguage(language).languageServices
+            val signature = services.complete("orderService.comp").single()
+            assertEquals(spelling, signature.call)
+            assertEquals(signature, services.complete(spelling).single())
+            assertEquals("integer", signature.function.returns)
+            assertTrue(services.signatures.none { it.function.isWrite })
+            if (language !== JavaScript) assertTrue(spelling in services.instructions)
+        }
     }
 
     @Test fun `neither selection nor a write grant can silently change the requested language`() {
@@ -57,7 +85,8 @@ class LanguageAdmissionTest {
     @Test fun `supplied source cannot bypass the renewal worker shape check`() {
         val profile = object : RenewalLanguage() {
             override val id = "renewal-test/1"
-            override fun instructions(functions: List<ServiceFunction>, input: String, result: String) = "Unused"
+            override fun callForm(function: ServiceFunction) = error("Unused")
+            override fun instructions(schema: ServiceSchema) = "Unused"
         }
         val env = ServiceEnvironment(ServiceCatalog.of(Stock()), Unit::class.java, Int::class.java)
         assertThrows(IllegalArgumentException::class.java) { env.withLanguage(profile).program("x") }

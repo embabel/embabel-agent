@@ -121,7 +121,7 @@ fun main(args: Array<String>) {
             }
             val program = authored.getOrNull()
             val linked = program?.let {
-                JavaScript.link(it.source, catalog.functions, environment.contract.entry, environment.contract.result)
+                JavaScript.link(it.source, environment.schema)
             }
             if (linked != null) Files.writeString(output.resolve("linked.js"), linked)
             val linkedHash = linked?.let { RemoteProvider.sha256(it) }

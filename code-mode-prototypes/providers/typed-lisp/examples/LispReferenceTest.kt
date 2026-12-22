@@ -2,6 +2,7 @@ package com.embabel.agent.codemode.prototype.services.scenarios
 
 import com.embabel.agent.codemode.prototype.lisp.TypedLisp
 import com.embabel.agent.codemode.prototype.services.api.ServiceEnvironment
+import com.embabel.agent.codemode.prototype.services.api.SourceCheck
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -13,7 +14,7 @@ class LispReferenceTest {
         val source = program(job)
         fun replay(fixture: ChangeFixture): FollowUpReport {
             val env = ServiceEnvironment(fixture.catalog, Unit::class.java, FollowUpReport::class.java)
-            TypedLisp.check(source, fixture.catalog.functions, env.contract.entry, env.contract.result)
+            assertEquals(SourceCheck.TypeChecked, env.withLanguage(TypedLisp).languageServices.check(source))
             return languageReplay("LISP", fixture, source).also { fixture.verifyCalls() }
         }
         for (portfolio in Portfolio.entries) {

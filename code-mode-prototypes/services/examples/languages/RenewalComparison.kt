@@ -31,9 +31,9 @@ import com.embabel.agent.core.Agent as CoreAgent
 
 /** This calling convention deliberately supports only the renewal fixture. */
 internal abstract class RenewalLanguage : ServiceLanguage {
-    final override fun validate(functions: List<ServiceFunction>, input: String, result: String) {
-        require(input == "{}" && result == "{customerIds: string[]}" && functions.none { it.isWrite })
-        val signatures = functions.associate { f ->
+    final override fun validate(schema: ServiceSchema) {
+        require(schema.input == "{}" && schema.result == "{customerIds: string[]}" && schema.functions.none { it.isWrite })
+        val signatures = schema.functions.associate { f ->
             f.operation to (f.parameters.map { it.name to it.type } to f.returns)
         }
         require(signatures == mapOf(
@@ -43,7 +43,7 @@ internal abstract class RenewalLanguage : ServiceLanguage {
         )) { "This worker requires the three renewal reads" }
     }
 
-    final override fun link(source: String, functions: List<ServiceFunction>, input: String, result: String) = source
+    final override fun link(source: String, schema: ServiceSchema) = source
 }
 
 /** No business algorithm or expected IDs are supplied to the author. */
@@ -135,9 +135,11 @@ internal abstract class RenewalComparison(
             assertTrue(calls.all { it in setOf("customerService.renewing", "orderService.completed", "pricingService.eligible") })
             val prompt = Files.readString(output.resolve("prompt.txt"))
             assertTrue("Task: $task" in prompt)
-            val functions = ServiceCatalog.of(spring.getBean(CustomerService::class.java),
-                spring.getBean(OrderService::class.java), spring.getBean(PricingService::class.java)).functions
-            assertTrue(language.instructions(functions, "{}", "{customerIds: string[]}") in prompt)
+            val catalog = ServiceCatalog.of(spring.getBean(CustomerService::class.java),
+                spring.getBean(OrderService::class.java), spring.getBean(PricingService::class.java))
+            val services = ServiceEnvironment(catalog, Unit::class.java, RenewalReport::class.java)
+                .withLanguage(language).languageServices
+            assertTrue(services.instructions in prompt)
             for (hidden in listOf("C41", "C25", "C73", "internalNotes", "applyDiscount", "payments")) {
                 assertFalse(hidden in prompt || hidden in executed.source)
             }

@@ -27,37 +27,49 @@ object TypedLisp : ServiceLanguage, SandboxProvider {
     override val id = "typed-lisp/1"
     override val profile = Profile("typed-lisp-jvm", setOf(Control.HOST_CALLS_ONLY, Control.CHECKED_READS), id)
 
-    override fun validate(functions: List<ServiceFunction>, input: String, result: String) {
-        require(functions.none { it.isWrite || it.service == "input" })
-        shape(input)
-        shape(result)
-        functions.forEach { f -> shape(f.returns); f.parameters.forEach { shape(it.type) } }
+    override fun validate(schema: ServiceSchema) {
+        require(schema.functions.none { it.isWrite || it.service == "input" })
+        shape(schema.input)
+        shape(schema.result)
+        schema.functions.forEach { f -> shape(f.returns); f.parameters.forEach { shape(it.type) } }
     }
 
-    override fun instructions(functions: List<ServiceFunction>, input: String, result: String) = buildString {
+    override fun callForm(function: ServiceFunction) = with(function) {
+        (listOf("$service/$name", service) + parameters.map { it.name }).joinToString(" ", "(", ")")
+    }
+
+    override fun instructions(schema: ServiceSchema) = buildString {
         appendLine("Return one expression in a small typed Lisp. No imports, def, loops, interop or Markdown.")
-        appendLine("The name input contains the entry record. Call ONLY these reads with the receiver first:")
-        functions.forEach { f ->
-            appendLine(f.operation + " means (" + f.service + "/" + f.name + " " +
-                (listOf(f.service) + f.parameters.map { it.name }).joinToString(" ") + ")")
+        appendLine("The name input contains the entry record.")
+        if (schema.functions.isNotEmpty()) {
+            appendLine("Call ONLY these reads with the receiver first:")
+            schema.functions.forEach { appendLine("${it.operation} means ${callForm(it)}") }
+            appendLine("Each call returns Query T. Use (let<- [name call] expression) to bind its reply.")
+            appendLine("Use sequence on a list of queries to bind their replies together.")
         }
-        appendLine("Each call returns Query T. Use (let<- [x (svc/read svc arg) y (svc/next svc x)] expression) to bind replies.")
-        appendLine("For dependent calls on each row, bind (sequence (map (fn [r] (let<- [a (svc/read svc (:id r))] {:id (:id r) :value a})) rows)) in let<-.")
+        appendLine("Required result type: ${shape(schema.result)}")
         appendLine("A let<- expression itself returns Query. Use ordinary (let [x value y value] body) for pure calculations.")
         appendLine("Records {:key value}, required fields (:key record), homogeneous lists [a b], (fn [x] body), (if test yes no), and or not = not= < <= > >=.")
         appendLine("Use map filter mapcat reduce take drop count sum distinct concat contains? (collection first), (group-by f xs) returning entries with key and val.")
         appendLine("Use stable (sort-by f xs) or (sort-by-desc f xs) with scalar keys. Sort least significant first. No vector keys or custom comparators.")
         appendLine("first last nth return Option. Unwrap via (get-or opt default) of same type, or use (take 1 xs) for a list. No nil.")
         appendLine("Math: + - * quot mod abs min max. / mean median yield Float. Use (round n) for Int, (to-float n) for Float. Do not mix Int and Float.")
-        append("Return exactly the specified record. [] is an empty list. Use quoted strings, plain identifiers and whitespace between arguments.")
+        append("Return exactly the specified result type. [] is an empty list. Use quoted strings, plain identifiers and whitespace between arguments.")
     }
 
-    override fun link(source: String, functions: List<ServiceFunction>, input: String, result: String): String =
-        SandboxJson.mapper.writeValueAsString(Script(source, functions, input, result))
+    private fun script(source: String, schema: ServiceSchema) =
+        Script(source, schema.functions, schema.input, schema.result)
 
-    // The pilot uses the same preflight check as execution, without binding a port or fetching rows.
-    internal fun check(source: String, functions: List<ServiceFunction>, input: String, result: String) {
-        Environment(Script(source, functions, input, result)).checked
+    override fun link(source: String, schema: ServiceSchema): String =
+        SandboxJson.mapper.writeValueAsString(script(source, schema))
+
+    override fun check(source: String, schema: ServiceSchema): SourceCheck = try {
+        Environment(script(source, schema)).checked
+        SourceCheck.TypeChecked
+    } catch (e: LispException) {
+        SourceCheck.Rejected(e.reason().take(480), e.pos()?.line(), e.pos()?.column())
+    } catch (e: IllegalArgumentException) {
+        SourceCheck.Rejected(e.message?.take(480) ?: "Invalid Lisp expression")
     }
 
     override fun start(attempt: Attempt, port: HostPort): AttemptHandle {
@@ -114,9 +126,9 @@ private class Environment(script: Script, input: Any = emptyMap<String, Any>()) 
     val checked: Lisp.Checked
 
     init {
-        require(script.source.length <= 16_384)
+        require(script.source.length <= 16_384) { "Lisp source exceeds 16,384 characters" }
         checked = Lisp.check(script.source, schema, Library.EMPTY, session)
-        require(checked.readOnly() && checked.defines().isEmpty)
+        require(checked.readOnly() && checked.defines().isEmpty) { "Only read expressions are supported" }
         require(matches(shape(script.result), checked.yields())) {
             "Expected ${shape(script.result)}, got ${checked.yields()}"
         }

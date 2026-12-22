@@ -43,7 +43,7 @@ open class ServiceSandbox(
     internal open fun writeRefusal(): String? = null
 
     private fun <O : Any> hostRefusal(environment: ServiceEnvironment<*, O>): Outcome<O>? {
-        if (environment.functions.none { it.isWrite }) return null
+        if (environment.schema.functions.none { it.isWrite }) return null
         val reason = writeRefusal() ?: return null
         return Outcome(Status.REFUSED, null, null, listOf(reason), emptyList())
     }
@@ -59,7 +59,7 @@ open class ServiceSandbox(
         hostRefusal(environment)?.let { return it }
         environment.validate()
         return runtime.runLinked(contract(environment), program, input) {
-            environment.language.link(it, environment.functions, environment.contract.entry, environment.contract.result)
+            environment.language.link(it, environment.schema)
         }
     }
 }

@@ -42,6 +42,27 @@ class ServiceEnvironmentTest {
         ServiceEnvironment(ServiceCatalog.of(service), Request::class.java, Quote::class.java)
 
     @Test
+    fun `completion exposes only the selected signatures without invoking a service`() {
+        val catalog = ServiceCatalog.of(prices, Inventory()).operations(setOf(Prices::quote))
+        val services = ServiceEnvironment(catalog, Request::class.java, Quote::class.java).languageServices
+        val quote = services.complete("prices.q").single()
+        assertEquals("prices.quote(sku, quantity)", quote.call)
+        assertEquals("Catalog identifier", quote.function.parameters.first().description)
+        assertEquals("{cents: integer}", quote.function.returns)
+        assertEquals(1, quote.function.maxCalls)
+        assertEquals(listOf(quote), services.signatures)
+        assertTrue(services.complete("inventory").isEmpty())
+        assertTrue(services.complete("prices.internal").isEmpty())
+        assertFalse(services.instructions.contains("inventory"))
+        assertEquals(SourceCheck.Unavailable, services.check(source))
+        assertEquals(0, prices.calls)
+    }
+
+    class Inventory {
+        @CodeModeRead fun count(): Int = error("Completion must not dispatch")
+    }
+
+    @Test
     fun `author sees typed signatures without running anything and the exact draft can run elsewhere`() {
         val context = FakeOperationContext.create()
         context.expectResponse(Draft(source))

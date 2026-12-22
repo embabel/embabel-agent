@@ -9,8 +9,8 @@ import com.embabel.agent.codemode.prototype.sandbox.api.CodeMode
 import com.embabel.agent.codemode.prototype.sandbox.spi.*
 import com.embabel.agent.codemode.prototype.services.api.ServiceCatalog
 import com.embabel.agent.codemode.prototype.services.api.ServiceEnvironment
-import com.embabel.agent.codemode.prototype.services.api.ServiceFunction
 import com.embabel.agent.codemode.prototype.services.api.ServiceSandbox
+import com.embabel.agent.codemode.prototype.services.api.ServiceSchema
 import com.embabel.agent.codemode.prototype.services.spi.JavaScript
 import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 import com.embabel.agent.test.unit.FakeOperationContext
@@ -77,7 +77,7 @@ class SandboxPolicyTest {
         assertEquals(Status.REFUSED, execute(SandboxPolicy(maxSourceBytes = 3), source = "éé").status)
         assertEquals(Status.REFUSED, execute(SandboxPolicy(maxValueBytes = 4), input = "éé").status)
         val larger = object : ServiceLanguage by JavaScript {
-            override fun link(source: String, functions: List<ServiceFunction>, input: String, result: String) = source.repeat(10)
+            override fun link(source: String, schema: ServiceSchema) = source.repeat(10)
         }
         val env = ServiceEnvironment(ServiceCatalog.of(), Unit::class.java, Int::class.java).withLanguage(larger)
         val sandbox = ServiceSandbox(provider, SandboxPolicy(maxSourceBytes = 8))

@@ -17,6 +17,11 @@ worker is useful. With these models TypeScript took fewer tokens and usually
 needed fewer corrections. We would measure first-pass success on the
 application's own requests before picking a default for everyone.
 
+The numbers below describe the prompts at [the measured revision](https://github.com/embabel/embabel-agent/tree/9d56064969dbb5d0e7ceb87f8432e5d0cda6a4b7/code-mode-prototypes).
+The [language services prototype](api-review.md#what-can-the-author-call)
+subsequently removed placeholder calls and added the expected Lisp result type.
+We have no new accuracy or cost measurements for those edits.
+
 ## Require a program
 
 On 21 December 2026 we asked each model to write a program inside a registered

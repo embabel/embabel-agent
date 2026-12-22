@@ -69,14 +69,41 @@ The [sandbox](../sandbox/main/api/Sandbox.kt) runs a program against a typed con
 | [`CodeMode`](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) | Select operations and metadata, request a transaction, then use a typed read or an assessed run. [Outcomes and receipts](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt) preserve uncertainty after possible effects. |
 | [`ServiceCatalog`](../services/main/api/ServiceCatalog.kt) | Build descriptions from opt-in methods and retain their actual receivers, including Spring proxies. Apply narrower selections before constructing the program contract. |
 | [`ServiceEnvironment`](../services/main/api/ServiceEnvironment.kt) | Describe one input and result contract, bind a fresh scope for each execution, track released calls and run the optional domain assessment. |
-| [`ServiceLanguage`](../services/main/spi/ServiceLanguage.kt) | Define a versioned `id`, check the supported contract in `validate(functions, input, result)`, guide authoring with `instructions(functions, input, result)` and prepare the worker source via `link(source, functions)`. |
+| [`LanguageServices`](../services/main/api/LanguageServices.kt) | Offer instructions, call signatures, prefix completion and draft checks for one selected schema. |
+| [`ServiceLanguage`](../services/main/spi/ServiceLanguage.kt) | Define a versioned `id`, validate the schema, render instructions and call forms, optionally check drafts and link the source for execution. |
 | [`ProgramContract`](../sandbox/main/api/ProgramContract.kt) | Define the language, application version, compatible shapes, operations, required controls, deadline and host binding function. |
 | [`Sandbox`](../sandbox/main/api/Sandbox.kt) | Check admission, create one scope and host port, count calls, retain receipts and turn a provider result into a host outcome. |
 | [`SandboxProvider`](../sandbox/main/spi/SandboxProvider.kt) | Advertise a profile and execute one attempt in its worker. Supply ordered, synchronous callbacks to the host and report the terminal state. |
 
 ### Language adapter
 
-A language adapter owns the guest syntax and mapping to host operations. JavaScript exposes functions such as `orderService.completed(id)`. An expression interpreter can bind a function of its own choosing to the same registered operation.
+A language adapter owns the guest syntax and mapping to host operations.
+[The same order lookup](api-review.md#what-can-the-author-call) has a different
+spelling in each language. The Action and the Spring receiver stay the same.
+
+1. After selection, `ServiceEnvironment` builds one `ServiceSchema` with the
+   selected function descriptions and input and result shapes. The catalog
+   keeps the receivers and authorization predicates. The language adapter
+   gets the metadata. Never cache it across callers by language ID alone.
+2. The adapter checks the environment in `validate(schema)`. Its
+   `instructions(schema)` and `callForm(function)` describe the program to write.
+   An author can ask `check(source, schema)` for a diagnostic without a host port.
+   The pilot uses this for its explicitly bounded repairs.
+3. The sandbox checks the program fingerprint, language ID, source limit and
+   start policy before `link(source, schema)` prepares the worker source.
+   The Lisp runtime checks the program again with the actual input. A positive
+   draft check carries no execution authority.
+
+Existing prototype language adapters must replace the separate functions,
+input and result arguments with `ServiceSchema` and implement `callForm`. A
+checker is optional. The Action API and wire contract are unchanged.
+
+The interface borrows completion, signature help and diagnostics from the
+[Language Server Protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_signatureHelp).
+It works in process without an editor, workspace or language server. Completion
+matches a prefix against known service calls. Cursor-aware parsing, document
+versions and JSON-RPC would belong in an optional editor adapter. A connected
+server would see source and service metadata and would need its own disclosure policy.
 
 Supplied and retained programs bypass the author. For that reason `ServiceEnvironment.validate()` checks language compatibility independently of the prompt on generated, supplied and retained paths. The host also validates the name, arguments, permissions and call budget on every guest request. A contract check cannot predict whether a particular program computes the right answer.
 
@@ -84,6 +111,7 @@ The versioned ID identifies the calling convention. The renewal examples hold th
 
 | Profile | Language facilities and result |
 | --- | --- |
+| [`typed-lisp/1`](typed-lisp-pilot.md) | The opt-in interpreter checks a read-only expression and its result type in the application JVM. |
 | `service-js/1` | The JavaScript linker exposes the selected service methods. The guest returns the declared report object. |
 | [`renewal-spel/1`](../services/examples/languages/SpelRenewalTest.kt) | One SpEL expression with a restricted evaluation context. Local helpers provide numeric sorting, size and floor. The worker wraps a collection of IDs in the report. |
 | [`renewal-spel-locals/1`](../services/examples/languages/SpelRenewalTest.kt) | The same SpEL profile plus a custom `#bind('name', value)` function. It binds a local once for the current evaluation, allowing later expressions to reuse intermediate data. |
@@ -93,7 +121,7 @@ The three renewal-specific adapters enforce the exact read signatures, empty inp
 
 ### Provider lifecycle
 
-1. Compare `Profile.languageId` and the required controls with the current program contract. Baseline requirements include host-mediated calls, a separate process and a worker timeout. A deployment can request additional controls such as `NO_NETWORK`. A profile is a provider declaration. Verify it independently before relying on it.
+1. Compare `Profile.languageId` and the required controls with the current program contract. Worker contracts require host-mediated calls, a separate process and a worker timeout. The opt-in interpreter instead requires host-mediated calls and checked reads. It cannot satisfy a separate-process requirement. A deployment can request additional controls such as `NO_NETWORK`. A profile is a provider declaration. Verify it independently before relying on it.
 2. Call `start(attempt, port)`. The attempt carries the language ID, worker source, input JSON and deadline. Keep the application context, service objects and credentials in the host. Return an `AttemptHandle` promptly so the host can request a stop.
 3. Use the attempt's `HostPort.call(operation, argumentsJson)` sequentially. The port returns a JSON reply. Budget checks and method selection happen on the host even if the guest omits its convenience bindings.
 4. Complete `await()` with a return value, failure, timeout, cancellation or loss. Honor `requestStop()` and release worker resources on `close()`. Stopping a worker cannot retract a host operation already in progress.

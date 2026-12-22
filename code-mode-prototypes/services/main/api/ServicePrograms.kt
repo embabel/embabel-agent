@@ -14,14 +14,14 @@ class ServicePrograms(private val context: OperationContext) {
     }
 
     fun write(environment: ServiceEnvironment<*, *>, task: String): Program {
-        environment.validate()
+        val services = environment.languageServices
         val author = context.promptRunner()
         require(context.toolGroups.isEmpty() && author.toolGroups.isEmpty() && author.toolObjects.isEmpty()
             && author.messages.isEmpty() && author.images.isEmpty()) {
             "Use a dedicated authoring Action without tools or prior messages"
         }
         val prompt = buildString {
-            appendLine(environment.language.instructions(environment.functions, environment.contract.entry, environment.contract.result))
+            appendLine(services.instructions)
             appendLine("Task: $task")
             append(environment.describe())
         }

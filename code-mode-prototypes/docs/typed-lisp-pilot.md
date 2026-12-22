@@ -62,6 +62,9 @@ Cancellation is cooperative. Use a separate worker when you require process
 isolation or termination. An annotated read can still cause effects if the
 application implements it that way.
 
+The measurements below predate [scoped language services](api-review.md#what-can-the-author-call).
+For the original author instructions and checker use [the pilot revision](https://github.com/embabel/embabel-agent/tree/9d56064969dbb5d0e7ceb87f8432e5d0cda6a4b7/code-mode-prototypes).
+
 ## Five routes, 100 fresh trials
 
 We used GPT-6 Luna on 21 December 2026. Every route got the same ten synthetic
