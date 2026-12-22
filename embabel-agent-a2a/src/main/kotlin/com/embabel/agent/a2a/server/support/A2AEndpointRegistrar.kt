@@ -17,6 +17,7 @@ package com.embabel.agent.a2a.server.support
 
 import com.embabel.agent.a2a.server.AgentCardHandler
 import com.fasterxml.jackson.core.JsonProcessingException
+import com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.NullNode
 import com.fasterxml.jackson.databind.node.ObjectNode
@@ -41,6 +42,7 @@ import io.a2a.spec.PushNotificationNotSupportedError
 import io.a2a.spec.SendMessageRequest
 import io.a2a.spec.SendStreamingMessageRequest
 import io.a2a.spec.SetTaskPushNotificationConfigRequest
+import io.a2a.spec.StreamingJSONRPCRequest
 import io.a2a.spec.TaskResubscriptionRequest
 import io.a2a.util.Utils
 import jakarta.servlet.ServletRequest
@@ -54,6 +56,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMethod
 import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping
 import javax.annotation.concurrent.ThreadSafe
 
@@ -163,11 +166,11 @@ private class AgentCardHandlerWebFacade(
             when (method) {
                 // message/stream: runs an agent and answers with a stream of the task's events
                 SendStreamingMessageRequest.METHOD ->
-                    agentCardHandler.handleJsonRpcStream(read(request, SendStreamingMessageRequest::class.java))
+                    stream(request, requestId, SendStreamingMessageRequest::class.java)
 
                 // tasks/resubscribe: answers with a stream of an existing task's events, past and future
                 TaskResubscriptionRequest.METHOD ->
-                    agentCardHandler.handleJsonRpcStream(read(request, TaskResubscriptionRequest::class.java))
+                    stream(request, requestId, TaskResubscriptionRequest::class.java)
 
                 // message/send: runs an agent and answers with the finished task
                 SendMessageRequest.METHOD ->
@@ -204,7 +207,7 @@ private class AgentCardHandlerWebFacade(
 
     private fun readTree(body: String): ObjectNode {
         val request = try {
-            Utils.OBJECT_MAPPER.readTree(body)
+            Utils.OBJECT_MAPPER.reader().with(USE_BIG_DECIMAL_FOR_FLOATS).readTree(body)
         } catch (e: JsonProcessingException) {
             throw JSONParseError(e.originalMessage)
         }
@@ -228,7 +231,7 @@ private class AgentCardHandlerWebFacade(
      * Reads the request as the given A2A SDK request type.
      * The SDK reads only string ids and integer ids that fit in an Int, so any other number is read as a string.
      * The SDK rejects a null id, so a request with a null id is read as a request without an id.
-     * Neither change reaches the client: [jsonResponse] answers with the id as sent.
+     * Neither change reaches the client: [jsonResponse] and [stream] answer with the id as sent.
      */
     private fun <T> read(request: ObjectNode, type: Class<T>): T =
         try {
@@ -248,6 +251,25 @@ private class AgentCardHandlerWebFacade(
             throw InvalidParamsError(e.message)
         }
 
+    /**
+     * The SDK request holds a string in place of a number that does not fit in an Int, or of a fraction.
+     * Streaming events are written from the returned id, so those numbers are passed through as sent.
+     */
+    private fun stream(
+        request: ObjectNode,
+        originalId: JsonNode?,
+        type: Class<out StreamingJSONRPCRequest<*>>,
+    ): SseEmitter {
+        val sdkRequest = read(request, type)
+        return agentCardHandler.handleJsonRpcStream(sdkRequest, idToEcho(originalId, sdkRequest.id))
+    }
+
+    private fun idToEcho(original: JsonNode?, sdkId: Any?): Any? {
+        if (original == null || !original.isNumber) return sdkId
+        if (sdkId is Int && original.isInt && original.intValue() == sdkId) return sdkId
+        return original
+    }
+
     private fun errorResponse(requestId: JsonNode?, error: JSONRPCError): ResponseEntity<String> {
         logger.warn("Returning JSON-RPC error: id='{}', code={}, message='{}'", requestId, error.code, error.message)
         return jsonResponse(JSONRPCErrorResponse(null, error), requestId)
@@ -262,3 +284,6 @@ private class AgentCardHandlerWebFacade(
             .body(Utils.OBJECT_MAPPER.writeValueAsString(json))
     }
 }
+
+internal fun idAcceptedBySdk(requestId: Any?): Any? =
+    if (requestId is JsonNode) requestId.asText() else requestId

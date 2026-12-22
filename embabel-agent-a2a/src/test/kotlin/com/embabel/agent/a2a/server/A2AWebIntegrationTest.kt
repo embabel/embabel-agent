@@ -41,6 +41,7 @@ import org.springframework.test.web.servlet.MvcResult
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import tools.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS
 import tools.jackson.databind.JsonNode
 import java.time.Duration
 import java.util.UUID
@@ -72,6 +73,13 @@ class A2AWebIntegrationTest(
     @Autowired
     private val taskStateManager: TaskStateManager,
 ) {
+
+    private val numericRequestIds = listOf(
+        "1700000000000",
+        "1.5",
+        "1700000000000.123456789",
+        "1700000000000123456789012345",
+    )
 
     @BeforeEach
     fun setup() {
@@ -125,8 +133,11 @@ class A2AWebIntegrationTest(
             MediaType.APPLICATION_JSON.isCompatibleWith(MediaType.parseMediaType(result.response.contentType!!)),
             "Unexpected content type: ${result.response.contentType}",
         )
-        return embabelObjectMapperHolder.get().readTree(result.response.contentAsString)
+        return readResponseTree(result.response.contentAsString)
     }
+
+    private fun readResponseTree(body: String): JsonNode =
+        embabelObjectMapperHolder.get().reader().with(USE_BIG_DECIMAL_FOR_FLOATS).readTree(body)
 
     /**
      * Checks the response is a JSON-RPC error answering the request id, and returns its code
@@ -366,6 +377,79 @@ class A2AWebIntegrationTest(
             )
         }
 
+        @Test
+        fun `should answer a resubscribe with a numeric id outside the int range as sent`() {
+            val taskId = "resub-wide-${UUID.randomUUID()}"
+            taskStateManager.registerTask(taskId, "ctx-resub")
+            taskStateManager.recordEvent(
+                taskId,
+                TaskStatusUpdateEvent.Builder()
+                    .taskId(taskId)
+                    .contextId("ctx-resub")
+                    .status(TaskStatus(TaskState.COMPLETED))
+                    .isFinal(true)
+                    .build(),
+            )
+
+            numericRequestIds.forEach { id ->
+                val result = postResubscribe(id, taskId)
+                result.getAsyncResult(Duration.ofSeconds(5).toMillis())
+
+                val data = sseData(result).single()
+                assertEquals(taskId, data.path("result").path("taskId").asString())
+                assertEquals("completed", data.path("result").path("status").path("state").asString())
+                assertIdAsSent(id, data)
+            }
+        }
+
+        @Test
+        fun `should answer a resubscribe for an unknown task with a numeric id outside the int range as sent`() {
+            numericRequestIds.forEach { id ->
+                val result = postResubscribe(id, "unknown-${UUID.randomUUID()}")
+
+                val data = awaitFirstSseData(result)
+                assertEquals(TaskNotFoundError.DEFAULT_CODE, data.path("error").path("code").asInt())
+                assertEquals(
+                    setOf("code", "message"),
+                    data.path("error").propertyNames().toSet(),
+                    "The error must not expose server internals such as the stack trace",
+                )
+                assertIdAsSent(id, data)
+            }
+        }
+
+        @Test
+        fun `should answer a message stream with a numeric id outside the int range as sent`() {
+            val taskId = "stream-wide-${UUID.randomUUID()}"
+            val result = mockMvc.post("/a2a") {
+                contentType = MediaType.APPLICATION_JSON
+                content = """
+                    {"jsonrpc":"2.0","id":1700000000000,"method":"${SendStreamingMessageRequest.METHOD}",
+                    "params":{"message":{"kind":"message","messageId":"msg-$taskId","role":"user","taskId":"$taskId",
+                    "contextId":"ctx-$taskId","parts":[{"kind":"text","text":"Hello, agent!"}]}}}
+                """.trimIndent()
+            }.andExpect {
+                request { asyncStarted() }
+            }.andReturn()
+
+            val data = awaitFirstSseData(result)
+            assertEquals(taskId, data.path("result").path("taskId").asString())
+            assertIdAsSent("1700000000000", data)
+        }
+
+        private fun postResubscribe(id: String, taskId: String): MvcResult =
+            mockMvc.post("/a2a") {
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"jsonrpc":"2.0","id":$id,"method":"${TaskResubscriptionRequest.METHOD}","params":{"id":"$taskId"}}"""
+            }.andExpect {
+                request { asyncStarted() }
+            }.andReturn()
+
+        private fun assertIdAsSent(id: String, data: JsonNode) {
+            assertTrue(data.path("id").isNumber, "Numeric id must not be sent as a string: $data")
+            assertEquals(id, data.path("id").toString(), "Expected the id as sent: $data")
+        }
+
         private fun resubscribeRequest(taskId: String): String =
             embabelObjectMapperHolder.get().writeValueAsString(
                 mapOf(
@@ -379,7 +463,7 @@ class A2AWebIntegrationTest(
         private fun sseData(result: MvcResult): List<JsonNode> =
             result.response.contentAsString.lineSequence()
                 .filter { it.startsWith("data:") }
-                .map { embabelObjectMapperHolder.get().readTree(it.removePrefix("data:")) }
+                .map { readResponseTree(it.removePrefix("data:")) }
                 .toList()
 
         private fun getTask(taskId: String): Task {
@@ -405,7 +489,10 @@ class A2AWebIntegrationTest(
                 val dataLine = result.response.contentAsString.lineSequence()
                     .firstOrNull { it.startsWith("data:") }
                 if (dataLine != null) {
-                    return embabelObjectMapperHolder.get().readTree(dataLine.removePrefix("data:"))
+                    val parsed = runCatching {
+                        readResponseTree(dataLine.removePrefix("data:"))
+                    }.getOrNull()
+                    if (parsed != null) return parsed
                 }
                 Thread.sleep(20)
             }
@@ -539,7 +626,7 @@ class A2AWebIntegrationTest(
         fun `should answer with a numeric id beyond 32 bits or with a fraction as sent`() {
             postJsonRpc(sendMessage("task-wide-id"))
 
-            listOf("1700000000000", "1.5").forEach { id ->
+            numericRequestIds.forEach { id ->
                 val task = responseOf(postJsonRpc("""{"jsonrpc":"2.0","id":$id,"method":"tasks/get","params":{"id":"task-wide-id"}}"""))
                 val unknownTask = responseOf(postJsonRpc("""{"jsonrpc":"2.0","id":$id,"method":"tasks/get","params":{"id":"t"}}"""))
                 val unknownMethod = responseOf(postJsonRpc("""{"jsonrpc":"2.0","id":$id,"method":"tasks/list"}"""))

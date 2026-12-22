@@ -32,6 +32,8 @@ import com.embabel.agent.api.event.AgenticEventListener
 import com.embabel.agent.core.ProcessOptions
 import com.embabel.agent.domain.library.HasContent
 import com.embabel.common.util.EmbabelObjectMapperHolder
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.node.ObjectNode
 import io.a2a.spec.*
 import io.a2a.spec.InternalError
 import io.a2a.util.Utils
@@ -63,13 +65,16 @@ class AutonomyA2ARequestHandler(
 
     private val logger = LoggerFactory.getLogger(A2ARequestHandler::class.java)
 
-    override fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>): SseEmitter {
+    override fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>): SseEmitter =
+        handleJsonRpcStream(request, request.id)
+
+    override fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>, requestId: Any?): SseEmitter {
         // StreamingJSONRPCRequest is sealed: these are the only streaming requests
         return when (request) {
             // message/stream: runs an agent and streams the task's events as they happen
-            is SendStreamingMessageRequest -> handleMessageStream(request)
+            is SendStreamingMessageRequest -> handleMessageStream(request, requestId)
             // tasks/resubscribe: replays an existing task's events, then streams the ones still to come
-            is TaskResubscriptionRequest -> handleTaskResubscribe(request)
+            is TaskResubscriptionRequest -> handleTaskResubscribe(request, requestId)
         }
     }
 
@@ -121,7 +126,10 @@ class AutonomyA2ARequestHandler(
         logger.info("Handling message send request with intent: '{}'", intent)
         val taskId = ensureTaskId(params.message.taskId)
         val contextId = ensureContextId(params.message.contextId)
-        taskStateManager.registerTask(taskId, contextId)
+        // A running task cannot take another message; see handleMessageStream
+        if (!streamingHandler.startTask(taskId, contextId)) {
+            return JSONRPCErrorResponse(request.id, alreadyRunning(taskId))
+        }
 
         // Two separate correlation mechanisms flow through every A2A call:
         //   traceparent (W3C)  — OTel injects this into every outbound HTTP call automatically,
@@ -137,16 +145,29 @@ class AutonomyA2ARequestHandler(
         // a metric label and exported to both metrics and traces.
         // taskId and contextId are per-request UUIDs (unbounded) — high-cardinality keys are
         // exported to traces/spans only, never to metrics, avoiding cardinality explosion.
-        val observation = Observation.createNotStarted(A2A_MESSAGE_SEND, observationRegistry)
-            .lowCardinalityKeyValue(A2A_METHOD_KEY, A2A_METHOD_SEND_VALUE)
-            .highCardinalityKeyValue(A2A_TASK_ID_KEY, taskId)
-            .highCardinalityKeyValue(A2A_CONTEXT_ID_SPAN_KEY, contextId)
-            .start()
-        val observationScope = observation.openScope()
+        //
+        // From here on the task is registered as running (startTask). If the launch fails before the agent
+        // runs, the task must still be failed: otherwise it stays working, and every later message to it is
+        // refused as already running.
+        val observation = try {
+            Observation.createNotStarted(A2A_MESSAGE_SEND, observationRegistry)
+                .lowCardinalityKeyValue(A2A_METHOD_KEY, A2A_METHOD_SEND_VALUE)
+                .highCardinalityKeyValue(A2A_TASK_ID_KEY, taskId)
+                .highCardinalityKeyValue(A2A_CONTEXT_ID_SPAN_KEY, contextId)
+                .start()
+        } catch (e: Throwable) {
+            logger.error("Could not start message send task {}", taskId, e)
+            // The observation is not stopped: its start failed, and its handlers may not expect a stop
+            return failMessageSend(request, params, taskId, contextId, e)
+        }
         // Lets EmbabelA2AClient forward contextId on the agent's outbound calls. Not kept in the OTel
         // Context: the tracing bridge rebuilds that on every child observation scope and drops custom keys.
+        // Pushed before the try, so the finally always has a value to pop; it only sets a ThreadLocal.
         A2AContextIdThreadLocalAccessor.push(contextId)
+        // Opened inside the try, so a failure to open it still fails the task. Null if it never opened.
+        var observationScope: Observation.Scope? = null
         try {
+            observationScope = observation.openScope()
             val result = autonomy.chooseAndRunAgent(
                 intent = intent,
                 processOptions = ProcessOptions(),
@@ -171,44 +192,81 @@ class AutonomyA2ARequestHandler(
             // Throwable, not Exception: an Error must still fail the task, or it stays working and its streams stay open
             logger.error("Error handling message send request", e)
             observation.error(e)
-            streamingHandler.publishTaskEvent(
-                taskId,
-                Task.Builder()
-                    .id(taskId)
-                    .contextId(contextId)
-                    .status(createFailedTaskStatus(params, e))
-                    .history(listOfNotNull(params.message))
-                    .build()
-            )
-            return JSONRPCErrorResponse(request.id, InternalError("Internal error: ${e.message}"))
+            return failMessageSend(request, params, taskId, contextId, e)
         } finally {
+            // Undone in reverse order of setup: the scope was opened after the push
+            observationScope?.close()
             A2AContextIdThreadLocalAccessor.pop()
-            observationScope.close()
             observation.stop()
         }
     }
 
-    fun handleMessageStream(request: SendStreamingMessageRequest): SseEmitter {
+    /**
+     * Fails a message send task: publishes the failed task, which ends it and closes any stream resubscribed
+     * to it, and returns the internal error that answers the request.
+     */
+    private fun failMessageSend(
+        request: SendMessageRequest,
+        params: MessageSendParams,
+        taskId: String,
+        contextId: String,
+        e: Throwable,
+    ): JSONRPCResponse<*> {
+        streamingHandler.publishTaskEvent(
+            taskId,
+            Task.Builder()
+                .id(taskId)
+                .contextId(contextId)
+                .status(createFailedTaskStatus(params, e))
+                .history(listOfNotNull(params.message))
+                .build()
+        )
+        return JSONRPCErrorResponse(request.id, InternalError("Internal error: ${e.message}"))
+    }
+
+    fun handleMessageStream(request: SendStreamingMessageRequest, requestId: Any? = request.id): SseEmitter {
         val params = request.params
-        val streamId = request.id?.toString() ?: UUID.randomUUID().toString()
+        // Streams are keyed by a server id: clients may reuse a request id across concurrent streams
+        val streamId = UUID.randomUUID().toString()
         val taskId = ensureTaskId(params.message.taskId)
         val contextId = ensureContextId(params.message.contextId)
 
-        val emitter = streamingHandler.createStream(streamId, taskId, contextId)
+        // Null when the task is already running. Its agent is working on the message that started it and
+        // cannot take this one, so the client gets an error rather than a stream that never sees its message.
+        // Running a second agent instead would publish into the same task, and the first completion would
+        // close both responses. A client that only wants to follow the running task uses tasks/resubscribe.
+        val emitter = streamingHandler.openTaskStream(streamId, taskId, contextId, requestId)
+            ?: return errorStream(requestId, alreadyRunning(taskId))
 
-        val observation = Observation.createNotStarted(A2A_MESSAGE_STREAM, observationRegistry)
-            .lowCardinalityKeyValue(A2A_METHOD_KEY, A2A_METHOD_STREAM_VALUE)
-            .highCardinalityKeyValue(A2A_TASK_ID_KEY, taskId)
-            .highCardinalityKeyValue(A2A_CONTEXT_ID_SPAN_KEY, contextId)
-            .start()
+        // From here on the task is registered as running (openTaskStream). If the launch fails before the
+        // agent's thread takes over, the task must still be failed: otherwise it stays working, its stream
+        // stays open, and every later message to it is refused as already running.
+        val observation = try {
+            Observation.createNotStarted(A2A_MESSAGE_STREAM, observationRegistry)
+                .lowCardinalityKeyValue(A2A_METHOD_KEY, A2A_METHOD_STREAM_VALUE)
+                .highCardinalityKeyValue(A2A_TASK_ID_KEY, taskId)
+                .highCardinalityKeyValue(A2A_CONTEXT_ID_SPAN_KEY, contextId)
+                .start()
+        } catch (e: Throwable) {
+            logger.error("Could not start streaming task {}", taskId, e)
+            // The final FAILED event ends the task and closes its streams, this one included.
+            // Closing this stream again covers a failure to publish; closing a closed stream does nothing.
+            // The observation is not stopped: its start failed, and its handlers may not expect a stop.
+            publishStreamFailure(taskId, contextId, params, e)
+            streamingHandler.closeStream(streamId)
+            return emitter
+        }
 
         Thread.startVirtualThread {
-            // openScope() makes a2a.message.stream the current observation on this thread so
-            // agent execution spans register as its children in the trace hierarchy.
-            val observationScope = observation.openScope()
             // Same as handleMessageSend: lets EmbabelA2AClient forward contextId on outbound calls.
+            // Pushed before the try, so the finally always has a value to pop; it only sets a ThreadLocal.
             A2AContextIdThreadLocalAccessor.push(contextId)
+            // Opened inside the try, so a failure to open it still fails the task. Null if it never opened.
+            var observationScope: Observation.Scope? = null
             try {
+                // openScope() makes a2a.message.stream the current observation on this thread so
+                // agent execution spans register as its children in the trace hierarchy.
+                observationScope = observation.openScope()
                 // Send initial status event
                 streamingHandler.publishTaskEvent(
                     taskId,
@@ -255,22 +313,11 @@ class AutonomyA2ARequestHandler(
             } catch (e: Throwable) {
                 logger.error("Streaming error", e)
                 observation.error(e)
-                try {
-                    streamingHandler.publishTaskEvent(
-                        taskId,
-                        TaskStatusUpdateEvent.Builder()
-                            .taskId(taskId)
-                            .contextId(contextId)
-                            .status(createFailedTaskStatus(params, e))
-                            .isFinal(true)
-                            .build(),
-                    )
-                } catch (sendError: Exception) {
-                    logger.error("Error sending error event", sendError)
-                }
+                publishStreamFailure(taskId, contextId, params, e)
             } finally {
+                // Undone in reverse order of setup: the scope was opened after the push
+                observationScope?.close()
                 A2AContextIdThreadLocalAccessor.pop()
-                observationScope.close()
                 observation.stop()
                 streamingHandler.closeStream(streamId)
             }
@@ -280,34 +327,82 @@ class AutonomyA2ARequestHandler(
     }
 
     /**
+     * Publishes the final FAILED status of a streaming task, which ends the task and closes its streams.
+     * A failure to publish is only logged: the caller is already handling a failure.
+     */
+    private fun publishStreamFailure(taskId: String, contextId: String, params: MessageSendParams, e: Throwable) {
+        try {
+            streamingHandler.publishTaskEvent(
+                taskId,
+                TaskStatusUpdateEvent.Builder()
+                    .taskId(taskId)
+                    .contextId(contextId)
+                    .status(createFailedTaskStatus(params, e))
+                    .isFinal(true)
+                    .build(),
+            )
+        } catch (sendError: Exception) {
+            logger.error("Error sending error event", sendError)
+        }
+    }
+
+    /**
      * Handles task resubscription requests
      */
-    fun handleTaskResubscribe(request: TaskResubscriptionRequest): SseEmitter {
+    fun handleTaskResubscribe(request: TaskResubscriptionRequest, requestId: Any? = request.id): SseEmitter {
         val params = request.params
         val taskId = params.id  // TaskIdParams.id contains the task identifier
-        val streamId = request.id?.toString() ?: UUID.randomUUID().toString()
+        val streamId = UUID.randomUUID().toString()
 
         logger.info("Handling task resubscribe request for taskId: {}, streamId: {}", taskId, streamId)
 
         return try {
-            streamingHandler.resubscribeToTask(taskId, streamId)
+            streamingHandler.resubscribeToTask(taskId, streamId, requestId)
         } catch (e: IllegalArgumentException) {
             logger.warn("Task not found for resubscribe: {}", taskId)
-            val emitter = SseEmitter(Long.MAX_VALUE)
-            emitter.send(
-                SseEmitter.event()
-                    // Written with the A2A SDK's own mapper, which serializes the error as a JSON-RPC error
-                    // rather than as an exception with its stack trace
-                    .data(Utils.toJsonString(JSONRPCErrorResponse(request.id, TaskNotFoundError())), MediaType.APPLICATION_JSON)
-            )
-            emitter.complete()
-            emitter
+            errorStream(requestId, TaskNotFoundError())
         } catch (e: Exception) {
             logger.error("Error resubscribing to task: {}", taskId, e)
             val emitter = SseEmitter(Long.MAX_VALUE)
             emitter.completeWithError(e)
             emitter
         }
+    }
+
+    /**
+     * The error for a message to a task that is already running: this server cannot hand a running agent
+     * another message. UnsupportedOperationError, because the request is valid but this server does not support it.
+     */
+    private fun alreadyRunning(taskId: String) = UnsupportedOperationError(
+        null,
+        "Task $taskId is already running and cannot take another message; use tasks/resubscribe to follow it",
+        null,
+    )
+
+    /**
+     * A stream that sends [error] as its only event, answering [requestId], and then closes.
+     */
+    private fun errorStream(requestId: Any?, error: JSONRPCError): SseEmitter {
+        val emitter = SseEmitter(Long.MAX_VALUE)
+        emitter.send(
+            SseEmitter.event()
+                // Written with the A2A SDK's own mapper, which serializes the error as a JSON-RPC error
+                // rather than as an exception with its stack trace
+                .data(errorJson(requestId, error), MediaType.APPLICATION_JSON)
+        )
+        emitter.complete()
+        return emitter
+    }
+
+    /**
+     * The JSON-RPC error response for [error], with the request id exactly as the client sent it.
+     */
+    private fun errorJson(requestId: Any?, error: JSONRPCError): String {
+        val json = Utils.toJsonString(JSONRPCErrorResponse(idAcceptedBySdk(requestId), error))
+        val original = requestId as? JsonNode ?: return json
+        val tree = Utils.OBJECT_MAPPER.readTree(json) as ObjectNode
+        tree.set<JsonNode>("id", original)
+        return Utils.OBJECT_MAPPER.writeValueAsString(tree)
     }
 
     private fun handleTasksGet(

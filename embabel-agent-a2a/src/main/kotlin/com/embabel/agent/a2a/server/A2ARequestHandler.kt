@@ -48,4 +48,13 @@ interface A2ARequestHandler {
     fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>): SseEmitter {
         throw UnsupportedOperationException("Streaming not supported by this implementation")
     }
+
+    /**
+     * Handles a streaming request and answers with [requestId].
+     * The SDK request holds a string when the id is a number it cannot store as an int,
+     * so [requestId] is the id as sent and may differ from [StreamingJSONRPCRequest.getId].
+     * A handler that only overrides [handleJsonRpcStream] keeps that behavior.
+     */
+    fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>, requestId: Any?): SseEmitter =
+        handleJsonRpcStream(request)
 }
