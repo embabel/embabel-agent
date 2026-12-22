@@ -1,0 +1,14 @@
+{"route":"JAVASCRIPT","sample":0,"checkNs":39019750,"invalidNs":51622500,"executionNs":1189454458,"reads":1}
+{"route":"LISP","sample":0,"checkNs":63957666,"invalidNs":8325000,"executionNs":223962750,"reads":1}
+{"route":"LISP","sample":1,"checkNs":782417,"invalidNs":401750,"executionNs":4606292,"reads":1}
+{"route":"JAVASCRIPT","sample":1,"checkNs":182000,"invalidNs":217792,"executionNs":783768625,"reads":1}
+{"route":"JAVASCRIPT","sample":2,"checkNs":129792,"invalidNs":101667,"executionNs":754707500,"reads":1}
+{"route":"LISP","sample":2,"checkNs":1258791,"invalidNs":1293542,"executionNs":4712792,"reads":1}
+{"route":"LISP","sample":3,"checkNs":535791,"invalidNs":329375,"executionNs":2551792,"reads":1}
+{"route":"JAVASCRIPT","sample":3,"checkNs":103042,"invalidNs":100500,"executionNs":751872875,"reads":1}
+{"route":"JAVASCRIPT","sample":4,"checkNs":298250,"invalidNs":188666,"executionNs":693852875,"reads":1}
+{"route":"LISP","sample":4,"checkNs":1121833,"invalidNs":839083,"executionNs":2809542,"reads":1}
+{"route":"LISP","sample":5,"checkNs":491375,"invalidNs":334583,"executionNs":1994125,"reads":1}
+{"route":"JAVASCRIPT","sample":5,"checkNs":137666,"invalidNs":102500,"executionNs":623065417,"reads":1}
+{"route":"JAVASCRIPT","sample":6,"checkNs":195709,"invalidNs":225333,"executionNs":707972875,"reads":1}
+{"route":"LISP","sample":6,"checkNs":493750,"invalidNs":314250,"executionNs":1808167,"reads":1}

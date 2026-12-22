@@ -361,19 +361,20 @@ application choice and does not inherit the Action's scope.
 | SCI renewal worker | `(completed customerId)` |
 | SpEL renewal workers | `#completed(customerId)` |
 
-A check returns `Unavailable`, `SyntaxChecked`, `TypeChecked` or `Rejected`.
-A rejection can include a one-based line and column. The
-[Lisp adapter](../providers/typed-lisp/main/TypedLisp.kt) checks types against
-the selected methods and the report. The comparison harness supplies a
-syntax-only JavaScript checker. The ordinary JavaScript, SCI and SpEL adapters
-report `Unavailable`. Checking never runs the program or spends a service call.
-Pass `DraftChecks(server, maxRepairs = 1)` when configuring the programming
-environment to require a successful check and allow one correction before
-execution. The [language service examples](language-services.md) show a
-JavaScript parser, a TypeScript compiler, a Lisp checker and the LSP interface.
-`prepare` returns the executable source on success. With TypeScript this is
-emitted JavaScript. The default invocation still requests one draft. A service
-or worker failure never starts a draft repair.
+A checker can be unavailable, reject a draft with a message and optional
+one-based location, or indicate the checks that passed. The optional
+`ParsedJavaScript` adapter checks direct calls and literal arguments. Lisp checks expression
+types. Computed arguments are still subject to host checks.
+
+Use `DraftChecks(maxRepairs = 1)` with a checking adapter to permit one
+corrected draft. A service failure never starts a draft repair.
+
+Register a [pipeline](../services/main/api/CodeModePipeline.kt) on the
+programming environment to preprocess the task, reject a draft or change
+the diagnostic the author sees. Typed read sanitizers run before result
+validation. A validator can reject a write result inside the transaction.
+Observers get metadata after the sandbox returns. Compare the
+[fluent and named policy examples](language-services.md#two-client-apis).
 
 See [scope and signature tests](../services/examples/languages/LanguageAdmissionTest.kt)
 and [how adapters separate authoring from execution](architecture.md#language-adapter).

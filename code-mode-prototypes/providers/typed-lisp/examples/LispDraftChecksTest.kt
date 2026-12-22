@@ -10,7 +10,7 @@ class LispDraftChecksTest {
     @Test fun serviceCompletionsAndTypedDiagnostics() {
         val stock = CheckedStock()
         val env = ServiceEnvironment(ServiceCatalog.of(stock), Unit::class.java, Int::class.java).withLanguage(TypedLisp)
-        val client = DraftClient(env.languageServices(LispServer), "lisp")
+        val client = DraftClient(env.withLanguage(LispLanguage).languageServices, "lisp")
         client.initialize()
         val prefix = "(checkedStock/av"
         client.open(prefix)
@@ -25,7 +25,7 @@ class LispDraftChecksTest {
     @Test fun repairSyntaxAndArgumentTypesBeforeInterpreting() {
         val good = """(let<- [n (checkedStock/available checkedStock "TEA")] n)"""
         for (bad in listOf(good.dropLast(1), good.replace("\"TEA\"", "3"))) {
-            DraftRun(LispServer, TypedLisp, TypedLisp).verifyCorrection(bad, good)
+            DraftRun(LispLanguage, TypedLisp).verifyCorrection(bad, good)
         }
     }
 }

@@ -57,6 +57,7 @@ class LanguageServiceToolsTest {
                 assertEquals(inject, trace.injected)
                 assertEquals(inject, trace.feedbackSeen)
                 assertEquals(inject, trace.retryAfterFeedback)
+                assertEquals(if (inject) 2 else null, trace.sqlRetryTurn)
             }
         }
     }

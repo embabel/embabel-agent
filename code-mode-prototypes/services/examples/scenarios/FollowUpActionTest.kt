@@ -7,6 +7,7 @@ import com.embabel.agent.codemode.prototype.sandbox.live.LiveAuthor
 import com.embabel.agent.codemode.prototype.sandbox.spi.SandboxProvider
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.services.api.*
+import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 import com.embabel.agent.codemode.prototype.services.remote.RemoteProvider
 import com.embabel.agent.core.Agent
 import com.embabel.agent.core.ProcessOptions
@@ -49,6 +50,7 @@ internal class FollowUpFixture(
     private val minimum: Int = 600,
     supportTeam: SupportTeam = SupportTeam(),
     checks: DraftChecks? = null,
+    language: ServiceLanguage? = null,
 ) : AutoCloseable {
     val spring = AnnotationConfigApplicationContext()
     data class Call(val name: String, val argument: String, val result: Any, val thread: Thread)
@@ -93,7 +95,11 @@ internal class FollowUpFixture(
 
     init {
         if (provider == null) spring.register(DefaultReads::class.java)
-        else spring.beanFactory.registerSingleton("environment", ProgrammingEnvironment(ServiceSandbox(provider), checks = checks) { catalog })
+        else {
+            val sandbox = ServiceSandbox(provider)
+            spring.beanFactory.registerSingleton("environment",
+                ProgrammingEnvironment(sandbox, language ?: sandbox.defaultLanguage, checks) { catalog })
+        }
         spring.register(FollowUpAgent::class.java)
         spring.refresh()
     }

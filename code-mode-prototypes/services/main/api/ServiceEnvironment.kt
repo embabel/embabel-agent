@@ -8,10 +8,9 @@ import com.embabel.agent.codemode.prototype.sandbox.api.Operation
 import com.embabel.agent.codemode.prototype.sandbox.api.Program
 import com.embabel.agent.codemode.prototype.sandbox.api.ProgramContract
 import com.embabel.agent.codemode.prototype.sandbox.api.Reply
+import com.embabel.agent.codemode.prototype.sandbox.api.SandboxPolicy
 import com.embabel.agent.codemode.prototype.sandbox.api.Scope
 import com.embabel.agent.codemode.prototype.services.spi.JavaScript
-import com.embabel.agent.codemode.prototype.services.spi.LanguageServer
-import com.embabel.agent.codemode.prototype.services.spi.NativeLanguageServer
 import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 import com.embabel.agent.codemode.prototype.services.spring.SpringAuthorization
 import tools.jackson.databind.JsonNode
@@ -58,13 +57,8 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
     internal val schema = ServiceSchema(catalog.functions, inputShape.signature, resultShape.signature)
 
     val languageServices: LanguageServices by lazy {
-        languageServices(NativeLanguageServer(language))
-    }
-
-    fun languageServices(server: LanguageServer): LanguageServices {
         validate()
-        require(server.targetLanguageId == language.id) { "Compiler target does not match the runtime" }
-        return ScopedLanguageServices(server, schema)
+        LanguageServices(language, schema)
     }
 
     internal val contract = ProgramContract<I, O>(
@@ -82,6 +76,14 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
         require(assessment != null || schema.functions.none { it.isWrite }) {
             "Use withAssessment to verify write results against host evidence"
         }
+    }
+
+    /** Each predicate sees its own projection. Mutating a DTO cannot change the accepted result. */
+    @Suppress("UNCHECKED_CAST")
+    internal fun snapshotResult(value: O, policy: SandboxPolicy): (() -> O)? {
+        val snapshot = resultShape.encode(value)
+        if (!policy.fitsValue(snapshot.toString())) return null
+        return { resultShape.decode(snapshot) as O }
     }
 
     fun program(source: String): Program {

@@ -20,8 +20,20 @@ def trial(**changes):
                  "passed": True, "reads": 2, "elapsedMs": 110, "checkMs": 10, "turns": [turn()]}, **changes)
 
 
-def render(rows, rounds=None):
-    return tool["markdown"](*tool["read_trials"](map(json.dumps, rows), rounds))
+def render(rows, rounds=None, profile="historical"):
+    groups, missing = tool["read_trials"](map(json.dumps, rows), rounds, profile)
+    return tool["markdown"](groups, missing, profile)
+
+
+def checked_trial(route="JavaScript", **changes):
+    tools = route == "Tools"
+    original = {"JavaScript": "CallsChecked", "Lisp": "TypeChecked", "Tools": None}[route]
+    data = trial(route=route, retry=True, turns=[turn(), turn(output=25)],
+                 checks=[] if tools else ["rejected", original], originalCheck=original,
+                 firstDiagnostic="minimum_type" if tools else "string_for_integer",
+                 sqlRequests=2 if tools else None, sqlRetryTurn=2 if tools else None)
+    data.update(changes)
+    return data
 
 
 class ExperimentTest(unittest.TestCase):
@@ -86,6 +98,80 @@ class ExperimentTest(unittest.TestCase):
             tool["read_trials"](["", "{"])
         with self.assertRaisesRegex(ValueError, "no trials"):
             render([])
+
+
+
+class CallCheckProfileTest(unittest.TestCase):
+    def test_eighteen_trials_require_the_right_panel(self):
+        rows = []
+        for i in range(1, 4):
+            for route in ("JavaScript", "Lisp", "Tools"):
+                rows.append(checked_trial(route, round=i))
+                rows.append(checked_trial(route, round=i, scenario="clean", injected=False,
+                                          originalCheck=None, retry=False, rejected=0, firstDiagnostic=None,
+                                          feedback=False, sqlRetryTurn=None))
+        report = render(rows, 3, "js-lisp")
+        self.assertNotIn("Incomplete", report)
+        self.assertNotIn("TypeScript", report)
+        self.assertIn("| clean | JavaScript | 3 | 0 | 3 |", report)
+        self.assertIn("1 missing", render(rows[:-1], profile="js-lisp"))
+        with self.assertRaisesRegex(ValueError, "missing 1"):
+            render(rows[:-1], 3, "js-lisp")
+        with self.assertRaisesRegex(ValueError, "profile js-lisp"):
+            render(rows)
+        with self.assertRaisesRegex(ValueError, "route"):
+            render([trial()], profile="js-lisp")
+        with self.assertRaisesRegex(ValueError, "diagnostic"):
+            render([trial(route="Lisp")], profile="js-lisp")
+
+    def test_only_matching_turn_two_repairs_enter_the_secondary_table(self):
+        expensive = [turn(), turn(output=500)]
+        rows = [
+            checked_trial(), checked_trial(round=2, originalCheck="Rejected", turns=expensive),
+            checked_trial(round=3, firstDiagnostic="other", turns=expensive),
+            checked_trial("Lisp", passed=False, rejected=2, checks=["rejected", "rejected"]),
+            checked_trial("Lisp", round=2, firstDiagnostic="unclosed_form", turns=expensive),
+            checked_trial("Lisp", round=3, injected=False, originalCheck=None, turns=expensive),
+            checked_trial("Tools", passed=False),
+            checked_trial("Tools", round=2, sqlRetryTurn=3, turns=expensive + [turn()]),
+            checked_trial("Tools", round=3, retry=False, sqlRetryTurn=None, sqlRequests=1, turns=expensive),
+        ]
+        primary, recovery = render(rows, profile="js-lisp").split("Turn two follows")
+        self.assertIn("| invalid-minimum | JavaScript | 3 | 3 | 3 |", primary)
+        self.assertIn("| invalid-minimum | Lisp | 3 | 2 | 2 |", primary)
+        self.assertIn("| invalid-minimum | Tools | 3 | 3 | 2 |", primary)
+        self.assertIn("| JavaScript | 1 | 1 | 225.0 |", recovery)
+        self.assertIn("| Lisp | 1 | 0 | 225.0 |", recovery)
+        self.assertIn("| Tools | 1 | 0 | 225.0 |", recovery)
+
+    def test_failed_request_is_counted_without_imputing_usage(self):
+        failure = turn(status=429, input=None, cached=None, written=None, output=None, reasoning=None)
+        rows = [checked_trial("Tools", passed=False, turns=[turn(), failure],
+                              retry=False, sqlRetryTurn=None, sqlRequests=1)]
+        report = render(rows, profile="js-lisp")
+        self.assertIn("| invalid-minimum | Tools | 1 | 1 | 0 |", report)
+        self.assertIn("| unavailable | unavailable | unavailable | unavailable | unavailable |", report)
+        self.assertIn("| Tools | 0 | 0 | unavailable |", report)
+
+    def test_timings_require_fourteen_check_samples(self):
+        rows = [dict(route=route, sample=i, reads=1, checkNs=2_000_000 if i == 0 else 1_000_000,
+                     invalidNs=300_000, executionNs=4_000_000)
+                for route in ("JAVASCRIPT", "LISP") for i in range(7)]
+
+        def timings(samples):
+            return tool["timing_table"](map(json.dumps, samples), "js-lisp")
+
+        report = timings(rows)
+        self.assertIn("| First check | Check |", report)
+        self.assertIn("| JavaScript | 2.000 | 1.000 | 0.300 | 4.000 |", report)
+        self.assertNotIn("TypeScript", report)
+        for wrong in (rows[:-1], rows + rows[:1], rows + [dict(rows[0], route="TYPESCRIPT")],
+                      rows + [dict(rows[0], sample=7)], [dict(rows[0], reads=0)] + rows[1:]):
+            with self.assertRaises(ValueError):
+                timings(wrong)
+        rows[0]["prepareNs"] = rows[0].pop("checkNs")
+        with self.assertRaisesRegex(ValueError, "checkNs"):
+            timings(rows)
 
 
 if __name__ == "__main__":

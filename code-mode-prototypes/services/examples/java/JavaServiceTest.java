@@ -8,7 +8,7 @@ import com.embabel.agent.codemode.prototype.sandbox.api.Draft;
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider;
 import com.embabel.agent.codemode.prototype.services.api.*;
 import com.embabel.agent.codemode.prototype.services.languages.ParsedJavaScript;
-import com.embabel.agent.codemode.prototype.services.spi.NativeLanguageServer;
+import com.embabel.agent.codemode.prototype.services.languages.ReportPolicy;
 import com.embabel.agent.test.unit.FakeOperationContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.ProxyFactory;
@@ -29,21 +29,64 @@ public class JavaServiceTest {
     }
 
     @Test
+    void nullAssessmentDoesNotApproveTheResult() {
+        var context = FakeOperationContext.create();
+        context.expectResponse(new Draft("function main(input) { return 42; }"));
+        var outcome = ServicePrograms.using(context, new ServiceSandbox(new RhinoProvider()))
+                .run("Check stock", Integer.class, (candidate, calls) -> null);
+        assertEquals(Status.FAILED, outcome.getStatus());
+        assertNull(outcome.getValue());
+    }
+
+    @Test
     void inspectAndRepairFromJava() {
         Directory directory = term -> List.of();
-        var env = new ServiceEnvironment<>(ServiceCatalog.of(new ProxyFactory(directory).getProxy()), Request.class, Selection.class);
-        var server = new NativeLanguageServer(ParsedJavaScript.INSTANCE);
-        LanguageServices services = env.languageServices(server);
+        var env = new ServiceEnvironment<>(ServiceCatalog.of(new ProxyFactory(directory).getProxy()), Request.class, Selection.class)
+                .withLanguage(ParsedJavaScript.INSTANCE);
+        LanguageServices services = env.getLanguageServices();
         assertEquals("places.search(term)", services.complete("places.s").getFirst().getCall());
-        assertInstanceOf(Preparation.Invalid.class, services.prepare("function main("));
+        assertInstanceOf(SourceCheck.Rejected.class, services.check("function main("));
 
         var context = FakeOperationContext.create();
         context.expectResponse(new Draft("function main("));
         String fixed = "function main(input) { return {places: places.search(input.term)}; }";
         context.expectResponse(new Draft(fixed));
-        var program = new ServicePrograms(context).write(env, "Find places", new DraftChecks(server, 1));
+        var program = new ServicePrograms(context).write(env, "Find places", new DraftChecks(1));
         assertEquals(fixed, program.getSource());
         assertEquals(2, context.getLlmInvocations().size());
+    }
+
+    @Test
+    void aJavaClientCanChooseRulesOrAReusablePolicy() {
+        var rules = new CodeModePipeline()
+                .preprocess(String::strip)
+                .requireTask("Empty request", task -> !task.isBlank())
+                .sanitize(Selection.class, JavaServiceTest::limitToOne)
+                .validate(Selection.class, "No matches", result -> !result.places().isEmpty());
+        var policy = new ReportPolicy<Selection>(Selection.class) {
+            @Override public String prepare(String task) { return task.strip(); }
+            @Override public boolean acceptsTask(String task) { return !task.isBlank(); }
+            @Override public Selection sanitize(Selection value) { return limitToOne(value); }
+            @Override public boolean valid(Selection value) { return !value.places().isEmpty(); }
+        };
+        for (var pipeline : List.of(rules, policy.asPipeline())) {
+            var context = FakeOperationContext.create();
+            context.expectResponse(new Draft("""
+                function main(input) {
+                    return {places: [{name: 'First', metres: 50}, {name: 'Second', metres: 70}]};
+                }
+                """));
+            var result = ServicePrograms.using(context, new ServiceSandbox(new RhinoProvider()),
+                            new DraftChecks(), pipeline)
+                    .withLanguage(ParsedJavaScript.INSTANCE)
+                    .createObject("  Find a place  ", Selection.class);
+            assertEquals(new Selection(List.of(new Match("First", 50))), result);
+            assertTrue(context.getLlmInvocations().getFirst().getPrompt().contains("Task: Find a place"));
+        }
+    }
+
+    private static Selection limitToOne(Selection result) {
+        return new Selection(result.places().stream().limit(1).toList());
     }
 
     @Test

@@ -28,8 +28,7 @@ internal class CheckedStock {
 }
 
 internal class DraftRun(
-    server: LanguageServer, provider: SandboxProvider = RhinoProvider(),
-    language: ServiceLanguage = JavaScript, repairs: Int = 1,
+    language: ServiceLanguage, provider: SandboxProvider = RhinoProvider(), repairs: Int = 1,
 ) {
     val stock = CheckedStock()
     val starts = AtomicInteger()
@@ -40,7 +39,7 @@ internal class DraftRun(
             return provider.start(attempt, port)
         }
     }
-    private val platform = ProgrammingEnvironment(ServiceSandbox(counted), language, DraftChecks(server, repairs)) {
+    private val platform = ProgrammingEnvironment(ServiceSandbox(counted), language, DraftChecks(repairs)) {
         ServiceCatalog.of(stock)
     }
 
@@ -64,20 +63,20 @@ class DraftChecksTest {
     private val good = """function main(input) { return checkedStock.available("TEA"); }"""
 
     @Test fun javaScriptSyntaxAndEntryPoint() {
-        DraftRun(javaScriptServer).verifyCorrection("function main(input) {", good)
-        DraftRun(javaScriptServer).verifyCorrection("function other(input) {return 1}", good)
+        DraftRun(ParsedJavaScript).verifyCorrection("function main(input) {", good)
+        DraftRun(ParsedJavaScript).verifyCorrection("function other(input) {return 1}", good)
     }
 
     @Test fun limitAppliesBeforeTheParserInUtf8Bytes() {
         val env = ServiceEnvironment(ServiceCatalog.of(), Unit::class.java, Int::class.java)
-        val server = object : LanguageServer by javaScriptServer {
-            override fun prepare(source: String, schema: ServiceSchema): Preparation = error("Parser should not run")
+        val server = object : ServiceLanguage by ParsedJavaScript {
+            override fun check(source: String, schema: ServiceSchema): SourceCheck = error("Parser should not run")
         }
-        assertInstanceOf(Preparation.Invalid::class.java, env.languageServices(server).prepare("é".repeat(8193)))
+        assertInstanceOf(SourceCheck.Rejected::class.java, env.withLanguage(server).languageServices.check("é".repeat(8193)))
     }
 
     @Test fun exhaustedChecksNeverStartAnAttempt() {
-        val trial = DraftRun(javaScriptServer)
+        val trial = DraftRun(ParsedJavaScript)
         val failure = assertThrows(DraftRejectedException::class.java) { trial.run("(", "function main(") }
         assertEquals(2, failure.drafts)
         assertEquals(1, failure.diagnostic.line)
@@ -86,16 +85,16 @@ class DraftChecksTest {
     }
 
     @Test fun requiredCheckerCannotFallBackOrChangeRuntime() {
-        val missing = DraftRun(NativeLanguageServer(JavaScript))
+        val missing = DraftRun(JavaScript)
         assertThrows(IllegalStateException::class.java) { missing.run(good) }
         assertEquals(0, missing.starts.get())
-        val mismatch = DraftRun(object : LanguageServer by javaScriptServer {
-            override val targetLanguageId = "other/1"
+        val mismatch = DraftRun(object : ServiceLanguage by ParsedJavaScript {
+            override val id = "other/1"
         })
-        assertThrows(IllegalArgumentException::class.java) { mismatch.run(good) }
+        assertThrows(CodeModeException::class.java) { mismatch.run(good) }
         assertTrue(mismatch.context.llmInvocations.isEmpty())
         assertEquals(0, mismatch.starts.get())
-        assertThrows(IllegalArgumentException::class.java) { DraftChecks(javaScriptServer, -1) }
+        assertThrows(IllegalArgumentException::class.java) { DraftChecks(-1) }
     }
 
     @Test fun revokeAuthoringBeforeCorrection() {
@@ -108,7 +107,7 @@ class DraftChecksTest {
         context.expectResponse(Draft(good))
         val stock = CheckedStock()
         val failure = assertThrows(CodeModeException::class.java) {
-            ServicePrograms.using(context, sandbox, DraftChecks(javaScriptServer, 1))
+            ServicePrograms.using(context, sandbox, DraftChecks(1)).withLanguage(ParsedJavaScript)
                 .withServices(stock).createObject<Int>("Count TEA")
         }
         assertEquals(Status.REFUSED, failure.outcome.status)
@@ -117,7 +116,7 @@ class DraftChecksTest {
     }
 
     @Test fun neverRepairAfterDispatch() {
-        val trial = DraftRun(javaScriptServer)
+        val trial = DraftRun(ParsedJavaScript)
         assertThrows(CodeModeException::class.java) { trial.run(good.replace("TEA", "OTHER"), good) }
         assertEquals(1, trial.context.llmInvocations.size)
         assertEquals(1, trial.starts.get())
@@ -128,22 +127,22 @@ class DraftChecksTest {
     @EnabledIfEnvironmentVariable(named = "TYPESCRIPT_HOME", matches = ".+")
     fun compilerFindsBadArgumentsAndExcludedMembers() {
         val env = ServiceEnvironment(ServiceCatalog.of(CheckedStock()), Unit::class.java, Int::class.java)
-        val services = env.languageServices(TypeScriptServer)
+        val services = env.withLanguage(TypeScriptLanguage).languageServices
         assertEquals("checkedStock.available(sku)", services.complete("checkedStock.av").single().call)
         for ((source, code) in listOf("return checkedStock.available(3)" to "TS2345",
             "return checkedStock.hidden()" to "TS2339", "return false" to "TS2322")) {
-            val failure = assertInstanceOf(Preparation.Invalid::class.java, services.prepare(source)).diagnostic
+            val failure = assertInstanceOf(SourceCheck.Rejected::class.java, services.check(source))
             assertEquals(1, failure.line)
             assertTrue(failure.message.contains(code), failure.message)
         }
-        assertInstanceOf(Preparation.Invalid::class.java, services.prepare("let x = ;"))
+        assertInstanceOf(SourceCheck.Rejected::class.java, services.check("let x = ;"))
     }
 
     @Test
     @EnabledIfEnvironmentVariable(named = "TYPESCRIPT_HOME", matches = ".+")
     @EnabledIfEnvironmentVariable(named = "CODE_MODE_GRAAL_HOME", matches = ".+")
     fun repairTheBodyAndExecuteEmittedJavaScriptOnce() {
-        val trial = DraftRun(TypeScriptServer, GraalProvider())
+        val trial = DraftRun(TypeScriptLanguage, GraalProvider())
         trial.verifyCorrection("return checkedStock.available(7);",
             """const sku: string = "TEA"; return checkedStock.available(sku);""")
         assertTrue("TS2345" in trial.context.llmInvocations.last().prompt)

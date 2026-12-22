@@ -16,10 +16,14 @@ separately. [API and build instructions](docs/review-guide.md) ·
 
 ## Can the model fix a program before it runs?
 
-[Language services and the cost of a correction](docs/language-services.md)
-compares JavaScript, TypeScript, typed Lisp and the default Embabel tool loop.
-It includes the API, provider SPI, an in-process LSP example and fresh model
-measurements. A program can pass a compiler check and still choose the wrong calls.
+In [18 trials of one SQL and service task](docs/language-services.md#what-it-cost),
+JavaScript used the fewest tokens overall. The Embabel tool loop used the
+fewest tokens to correct a bad argument. JavaScript and typed Lisp both
+completed every report, including the ones that needed a second draft.
+
+[Compare two ways to add application rules](docs/language-services.md#two-client-apis)
+for request preprocessing, diagnostic feedback, result validation, sanitization
+and metrics. The language provider keeps the editor protocol internal.
 
 ## Can we run without a worker?
 

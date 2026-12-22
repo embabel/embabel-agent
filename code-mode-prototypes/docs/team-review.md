@@ -11,7 +11,8 @@ build commands and execution requirements.
 | --- | --- | --- |
 | API ownership | Keep scope resolution and outcomes in Agent. Package execution providers separately. | [Provider contract](architecture.md) |
 | Default execution | Evaluate a limited in-JVM Lisp default in an opt-in read package. Require an explicit worker when process isolation is needed. | [Typed Lisp pilot](typed-lisp-pilot.md) |
-| Draft checks | Should the public provider contract cover preparation and diagnostics while keeping the LSP transport optional? Measure one correction against conventional tool recovery. | [JavaScript, TypeScript, Lisp and tools](language-services.md) |
+| Draft checks | Use one language SPI and let the adapter manage LSP. Offer optional draft checks and a bounded correction before execution. | [JavaScript, Lisp and tools](language-services.md) |
+| Application rules | Compose request filters, draft checks and typed result rules at registration. Keep metrics outside the result decision. | [Two API candidates](language-services.md#two-client-apis) |
 | Write access | Require a recovery policy for every operation that can commit an effect. | [Duplicate shipping labels](qualification.md#one-action-history-entry-two-commits) |
 
 ## Provider options
@@ -127,9 +128,9 @@ compatible versions and run the shared suite against every supported combination
 
 1. Embabel framework. The native entry point, registration, provider lookup and evidence types are in the Agent API. Extract the remaining standalone API, host policy and both
    worker SPIs. The [`ValueEvaluator`](../sandbox/main/spi/ValueEvaluator.kt)
-   SPI takes source and projected JSON with no host port. [`LanguageServer`](../services/main/spi/LanguageServer.kt)
-   prepares a draft against a scoped schema. [`ServiceLanguage`][language] validates the contract, describes the calling convention
-   and links source. [`SandboxProvider`][provider] advertises a versioned language and controls,
+   SPI takes source and projected JSON with no host port. [`ServiceLanguage`][language] validates the contract, describes the calling convention,
+   checks the draft and links source. [Client rules](language-services.md#two-client-apis)
+   can reject a typed answer before the transaction completes. [`SandboxProvider`][provider] advertises a versioned language and controls,
    starts an attempt, uses a synchronous host port one call at a time, and returns a handle
    for completion, cancellation and cleanup.
 2. Build Embabel integrations for Action authoring and service catalogs over the standalone

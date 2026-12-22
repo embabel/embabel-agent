@@ -1,263 +1,318 @@
-# Can the model fix a service call before it runs?
+# Check a program before it can call a service
 
-We asked for a report on customers with at least 600 cents in net spend.
-The program had to aggregate lines and refunds in SQLite, then decide who
-needed an incident check and which route to look up. The model picked the
-query and the service calls. The application supplied four Spring proxies.
+An Action can ask a model to write a program against the services the application
+has selected. What should happen if the program passes a string to a method
+that expects an integer? What if it returns a valid report containing a
+customer's private contact details?
 
-We changed the first SQL call's minimum from a number to a string.
-TypeScript and typed Lisp caught it before the program ran. The model
-corrected both drafts in both trials. JavaScript passed its syntax check
-and failed at execution. The host never invoked the SQL method with the
-bad argument.
+The language adapter can identify a bad literal before the program runs.
+The application decides what the report may contain. The host still checks
+every service call, including values the program calculates at runtime.
 
-The default Embabel tool loop also recovered the argument when we provided
-a validation error before dispatch. **The first turn after the error cost
-fewer tokens with tools. The complete task used fewer tokens with TypeScript.**
-The corrected tool runs each made five of the six required reads. We scored
-both as failures. This is one request and two repetitions per condition.
+[Language SPI](../services/main/spi/ServiceLanguage.kt) ·
+[Scoped API](../services/main/api/LanguageServices.kt) ·
+[Client rules](../services/main/api/CodeModePipeline.kt) ·
+[Kotlin examples](../services/examples/languages/CodeModePipelineTest.kt) ·
+[Java examples](../services/examples/java/JavaServiceTest.java) ·
+[Measurements](#what-it-cost)
 
-[API](../services/main/api/LanguageServices.kt) ·
-[Provider SPI](../services/main/spi/LanguageServer.kt) ·
-[LSP session](../services/examples/languages/LanguageServerSession.kt) ·
-[Live comparison](../providers/typed-lisp/examples/LanguageSpendTest.kt) ·
-[Per-turn measurements](../services/flows/languages/checks.jsonl)
+## One language contract
 
-## What changes for an application?
-
-The [Action](../services/examples/scenarios/FollowUp.kt) stays the same.
-
-```kotlin
-@Action(actionRetryPolicy = ActionRetryPolicy.FIRE_ONCE)
-@AchievesGoal(description = "Return a customer follow-up report")
-@CodeModeScope(SalesReports::class, IncidentDesk::class, SupportTeam::class, OfferDesk::class)
-fun review(request: UserInput, context: OperationContext): FollowUpReport =
-    context.codeMode().createObject<FollowUpReport>(request.content)
-```
-
-Choose the checker when registering the programming environment. In this
-example TypeScript is the authoring language. The execution target is
-JavaScript. The catalog contains the application's managed receivers.
+The [Action](../services/examples/scenarios/FollowUp.kt) keeps its registered
+service scope and calls `context.codeMode().createObject<FollowUpReport>(request.content)`.
+Choose a language and execution provider at registration.
 
 ```kotlin
 val environment = ProgrammingEnvironment(
-    ServiceSandbox(GraalProvider()),
-    checks = DraftChecks(TypeScriptServer, maxRepairs = 1),
+    sandbox = ServiceSandbox(GraalProvider()),
+    language = ParsedJavaScript,
+    checks = DraftChecks(maxRepairs = 1),
+    pipeline = rules,
 ) { catalog }
 ```
 
-An application using Java can supply the same contracts. The
-[Java example](../services/examples/java/JavaServiceTest.java) uses the parser
-and inspects a program without running it.
+For the in-JVM example use `ServiceSandbox(TypedLisp)` and `LispLanguage`.
+The language sees selected signatures and input and output shapes. It receives
+no Spring beans, grants or execution port.
 
-```java
-var server = new NativeLanguageServer(ParsedJavaScript.INSTANCE);
-LanguageServices services = env.languageServices(server);
-var match = services.complete("places.s").getFirst();
-var program = new ServicePrograms(context)
-        .write(env, "Find places", new DraftChecks(server, 1));
-```
-
-The examples live in the prototype build. The JavaScript parser, TypeScript
-compiler bridge, Lisp prompt guide and LSP session are test implementations.
-No compiler, editor server or Node dependency was added to the Agent starter.
-
-## Contracts for review
-
-| Contract | What the caller can rely on |
+| Part | Responsibility |
 | --- | --- |
-| [LanguageServices](../services/main/api/LanguageServices.kt) | Inspect one selected schema, instructions and signatures. Complete a source prefix, check a draft or prepare it for execution. |
-| [LanguageServer](../services/main/spi/LanguageServer.kt) | Implement `targetLanguageId`, `instructions`, `callForm` and `prepare`. The provider sees projected metadata and source. It receives no bean, callback port or grant. |
-| [NativeLanguageServer](../services/main/spi/LanguageServer.kt) | Delegate to an existing language checker when the original draft is executable as written. |
-| [ServiceLanguage](../services/main/spi/ServiceLanguage.kt) | Validate the runtime contract and link executable source to the selected host operations. |
-| [SandboxProvider](../sandbox/main/spi/SandboxProvider.kt) | Run an admitted attempt under the selected profile. All service authority stays on the host. |
+| [ServiceLanguage](../services/main/spi/ServiceLanguage.kt) | Validate the schema, describe calls, check the draft and link accepted source to the runtime. |
+| [LanguageServices](../services/main/api/LanguageServices.kt) | Inspect the selected schema, instructions, signatures, prefix matches and a draft check. A checker can return a diagnostic with one-based positions. |
+| [ServicePrograms](../services/main/api/ServicePrograms.kt) | Author, check and optionally request a replacement draft. Recheck authoring permission before another disclosure. |
+| [ServiceSandbox](../services/main/api/ServiceSandbox.kt) | Admit and execute the program. Enforce host permissions, argument checks, call limits and release policy. |
 
-`check` reports `SyntaxChecked`, `TypeChecked`, `Rejected` or `Unavailable`.
-Use `prepare` when you need the executable. It does the check and returns
-`Ready(source, check)`, `Invalid(diagnostic)` or `Unavailable` in one call.
-Calling both repeats the work. A compiler returns its output in `Ready`.
-In the TypeScript experiment, the program digest identifies the emitted
-JavaScript. Saving the original draft, compiler version and approval for
-later reuse remains [future work](future-work.md).
-
-[ServicePrograms](../services/main/api/ServicePrograms.kt) asks for one draft
-by default. Installing `DraftChecks` requires a successful check. The default
-repair budget is zero. The prototype permits up to three corrections.
-Drafts are limited to 16 KiB before checking. A rejection gives the author the original instructions, the task, one
-bounded diagnostic and the previous draft. An exhausted budget raises
-`DraftRejectedException`. An unavailable checker or compiler failure stops
-authoring. The host never executes an unchecked fallback.
-
-On the [invocation path](../services/main/api/CodeModeInvocation.kt), the host
-checks authoring policy again before a correction. The plain `ServiceSandbox`
-above has no transaction manager. [SpringServiceSandbox](../services/main/spring/TransactionalServiceSandbox.kt)
-suspends an ambient transaction during generation and repairs. With
-`transactional()`, execution starts or joins a transaction after preparation.
-The invocation submits one accepted program to the sandbox. Runtime exceptions, denials, timeouts
-and incorrect reports never trigger this correction loop. An enclosing
-application can still retry a whole Action. The test Action uses `FIRE_ONCE`.
-
-A direct call to `ServicePrograms.write` has no sandbox policy or transaction
-manager. Its caller owns those boundaries. Supplied and retained programs
-also bypass the author. Execution admission, argument checks, current
-permissions, call limits and result validation still apply.
-
-## What each implementation checks
-
-| Draft | Before execution | Limit |
-| --- | --- | --- |
-| [JavaScript](../services/examples/languages/JavaScriptServer.kt) | Rhino parses one ES5 `function main(input)` declaration. | Valid syntax says little about argument types. GraalVM runs the program in a separate local process. |
-| [TypeScript](../services/examples/languages/TypeScriptServer.kt) | The host supplies the wrapper. The model writes a function body. A strict TypeScript 5.9.3 compiler checks it against [generated declarations](../services/examples/languages/TypeScriptDeclarations.kt) and returns ES2020 JavaScript. | TypeScript `number` includes fractions. Assertions can bypass type checks. SQL semantics and runtime values still need host checks. |
-| [Typed Lisp](../providers/typed-lisp/examples/LispServer.kt) | The [interpreter](../providers/typed-lisp/main/TypedLisp.kt) checks the expression, query types, receivers and result. The example explains how to sequence dependent reads. | This limited read-only profile runs in the host JVM and shares its heap. Cancellation is cooperative. |
-
-The [compiler helper](../services/examples/languages/typescript/check.cjs)
-uses an in-memory file set with the stock ES2020 library. It rejects imports,
-compiler directives and a second `main` wrapper. Only declarations and a
-draft go to the Node child. It never evaluates the emitted JavaScript.
-The adapter bounds frame size, time and V8 old space. It launches a new
-process per request. These are operational limits. The compiler remains
-trusted software running with the operator's OS permissions.
+The earlier prototype required a separate `LanguageServer` and a second
+preparation result. Both native adapters execute the source they check.
+One `SourceCheck` now describes the result. The optional compiler fixture
+can still return emitted text. No editor messages appear in the public SPI.
 
 The [LSP example](../services/examples/languages/LanguageServerSession.kt)
-handles JSON-RPC message bodies in process for one virtual document. It
-supports initialization, open, versioned full changes, close,
-`textDocument/completion`, `textDocument/diagnostic`, shutdown and exit.
-The adapter maps one-based draft locations to zero-based UTF-16 positions.
-It reports at most one issue. Missing locations are identified. A missing
-checker returns an error. Completion matches service prefixes. It has no
-workspace access, network listener, stdio framing or general editor support.
-The [session tests](../services/examples/languages/LanguageServerSessionTest.kt)
-and [Lisp test](../providers/typed-lisp/examples/LispDraftChecksTest.kt)
-send protocol messages without running application code.
+is a test adapter for a single virtual document. It handles initialization,
+full-text version changes, completion, pull diagnostics and shutdown using
+in-process JSON-RPC messages. It has no workspace access, listener or stdio
+transport. Code Mode works without starting an editor server.
+
+## What JavaScript can catch
+
+```javascript
+salesReports.sql(query, "west", "invalid")
+```
+
+The [JavaScript checker](../services/examples/languages/JavaScriptArguments.kt)
+walks the Rhino syntax tree and uses the selected service signature. The
+diagnostic for this call is `salesReports.sql: argument 3 (minimum) expects integer, got string`.
+It can also detect a missing method on a known service, incorrect arity, a
+fraction or an out-of-range integer. It skips locally shadowed receivers.
+
+```javascript
+salesReports.sql(query, "west", input)
+```
+
+Here the host must check the actual value. The [execution controls](../providers/typed-lisp/examples/LanguageSpendTest.kt)
+exercise both cases. The bad literal stops before execution. The dynamic
+string produces a denied callback receipt with zero SQL bean attempts.
+Aliases, computed properties, expression types and nested object fields
+are outside the static pass. `CallsChecked` describes its limited reach.
+The [typed Lisp adapter](../providers/typed-lisp/main/TypedLisp.kt) checks
+the expression and service types and runs in the host JVM for read-only
+programs. Neither checker verifies SQL semantics or business correctness.
+
+The JavaScript adapter and the [Lisp authoring guide](../providers/typed-lisp/examples/LispLanguage.kt)
+are review fixtures. The default JavaScript binding has no parser. Explicitly
+select the checked adapter and `DraftChecks` to require validation.
+If the adapter cannot check a draft, required checks stop execution. The normal starter is unchanged.
+
+## Two client APIs
+
+**I’d keep the fluent pipeline.**
+One team can register a telemetry sink. Another can add an input rule and a
+typed sanitizer without implementing a framework interface. Reusable
+predicates and ordinary application methods work in Java and Kotlin.
+
+The Kotlin examples use a stock report with `units` and `contact` fields.
+The [comparison test](../services/examples/languages/CodeModePipelineTest.kt)
+runs the same two drafts through both designs.
+
+### A. Compose small rules
+
+```kotlin
+val rules = CodeModePipeline()
+    .preprocess { it.replace("customer-12345", "[customer]").trim() }
+    .requireTask("Invalid task") { it.isNotEmpty() }
+    .requireDraft("Return a report using a service") { "checkedStock.available" in it }
+    .mapDiagnostic { it.replace("internalCode", "product code") }
+    .sanitize<Report> { it.copy(contact = "[redacted]") }
+    .validate<Report>("Invalid report") { it.units >= 0 && it.contact == "[redacted]" }
+    .observe { metrics.record(it) }
+```
+
+The string predicate illustrates feedback for the author. A comment could
+satisfy it. Use host receipts and `run` with a domain assessment to require
+that an operation actually occurred. A literal replacement only removes
+the example identifier. Supply a real application redactor for sensitive inputs.
+
+The [Java example](../services/examples/java/JavaServiceTest.java) keeps a
+single match in a different result type.
+
+```java
+var rules = new CodeModePipeline()
+        .preprocess(String::strip)
+        .requireTask("Empty request", task -> !task.isBlank())
+        .sanitize(Selection.class, JavaServiceTest::limitToOne)
+        .validate(Selection.class, "No matches", result -> !result.places().isEmpty());
+```
+
+### B. Name a policy for the report
+
+```kotlin
+val rules = object : ReportPolicy<Report>(Report::class.java) {
+    override fun prepare(task: String) = task.replace("customer-12345", "[customer]").trim()
+    override fun acceptsTask(task: String) = task.isNotEmpty()
+    override fun acceptsDraft(source: String) = "checkedStock.available" in source
+    override fun sanitize(value: Report) = value.copy(contact = "[redacted]")
+    override fun valid(value: Report) = value.units >= 0 && value.contact == "[redacted]"
+    override fun completed(report: CodeModeReport) { metrics.record(report) }
+}.asPipeline()
+```
+
+This is convenient when one team owns every decision for a particular
+report. The [test-only policy](../services/examples/languages/CodeModePipelineTest.kt)
+adapts to the same execution path. It requires overriding methods and
+supplies even the unused hooks. That makes merging independent policies
+awkward. A named factory returning a pipeline gives most of the same
+benefits without a second public abstraction.
+
+## Order and failure behavior
+
+The pipeline is immutable. Hooks are trusted host code and must handle
+concurrent invocations. Stage order is fixed. Rules within a stage follow
+registration order. Result rules match the declared class exactly, including
+equivalent boxed primitive types.
+
+1. Select operations and check admission. Refuse a matching response
+   sanitizer on a write-capable invocation before authoring.
+2. Preprocess the task once, then enforce task predicates. A failed task
+   predicate stops before the model. Preprocessing only changes task text.
+   The application still controls the service descriptions.
+3. Check each generated draft against the language, then run draft rules.
+   A custom draft rule requires a working checker. No repairs are implicit.
+   A configured budget allows up to three replacements. Only a rejected
+   draft is eligible. The author can see the prior draft and one bounded
+   diagnostic, so use disclosure-safe messages. `mapDiagnostic` changes
+   the message in the repair prompt and the final exception. It cannot
+   approve a draft, change its location or redact the draft itself.
+   A service failure never triggers this loop.
+4. Run the approved program once. Decode the candidate and retain the
+   application's assessment and evidence. A rejected answer stays rejected.
+   Sanitize a supported read result, then check its wire shape and size.
+   Each validator receives a fresh copy. Changing that copy cannot alter
+   what another rule or the caller receives. A partial answer keeps its
+   gaps. A null verdict from Java fails the invocation.
+5. Report one metadata-only event after the invocation returns or fails.
+   It includes language, drafts, receipt count, elapsed time, status and
+   possible writes. A missing outcome has no terminal status or effect
+   verdict. An observer exception does not cause a retry. Observers run
+   synchronously and should hand off slow work.
+
+The [Spring tests](../services/examples/environment/PipelineTransactionTest.kt)
+check that preprocessing and draft correction run outside the transaction.
+A result validator sees the uncommitted JDBC write and can cause rollback.
+A throwing metrics listener cannot undo a completed commit. An outer
+transaction still has final say. An invocation report is not a durable
+commit notification. Unenlisted effects require application recovery.
+
+Result sanitization governs the returned DTO. It cannot remove data already
+shared with a worker, model or log. The raw program and receipts have
+separate retention requirements. These hooks cover registered invocations
+and `ServicePrograms.using`. Direct standalone execution and supplied
+programs retain their own policy and assessment boundaries.
 
 ## What it cost
 
-The final panel used GPT-6 Luna with reasoning off, a 1,024-token completion
-limit per turn, one repair for code and at most six iterations of the
-[default Embabel tool loop](../services/examples/scenarios/PilotToolLoops.kt).
-We ran each route twice per condition and reversed the order in round two.
-Each trial used fresh generation and the same [question, data, proxies and
-independent checks](../services/examples/scenarios/FollowUpActionTest.kt).
-We required the right ordered rows, totals and routes, plus the exact
-necessary service calls. The code path used an Embabel Action. Tools used
-the framework loop directly. Their prompt and response contracts differ.
+**JavaScript used the fewest tokens per task. Tools used the fewest tokens
+on the correction turn alone.** The difference is what the model still
+has to do after correcting the call.
 
-| Clean trials | Correct | Model calls per task | Mean tokens | Estimated USD per task | Median time |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| JavaScript | 1/2 | 1 | 902.5 | $0.00024245 | 7.71 s |
-| TypeScript | 2/2 | 1 | 898 | $0.00020580 | 4.71 s |
-| Typed Lisp | 2/2 | 1.5 | 2,160.5 | $0.00046089 | 4.95 s |
-| Embabel tools | 1/2 | 4 | 3,498 | $0.00049120 | 4.99 s |
+We asked for a report on customers with at least 600 cents in net spend.
+The model had to write the SQL, look up incidents for customers at or
+above 900 cents and use those results to choose support or offer routes.
+The [fixture](../services/examples/scenarios/FollowUpActionTest.kt)
+requires the exact three ordered rows and the right calls to the Spring
+services. On this data that means one SQL read, two incident checks
+and three routing calls.
 
-The run log identified a timeout in one clean JavaScript trial after one
-service attempt. The recorded row retains only `CodeModeException`. One Lisp
-draft had an unclosed form. The checker caught it, the author fixed it
-and the report passed. One clean tool run made only five reads.
+The [live test](../providers/typed-lisp/examples/LanguageSpendTest.kt)
+rotated the order of the three routes over three rounds per condition.
+The two Code Mode routes required a fresh program in a registered Embabel
+Action and allowed one replacement. JavaScript ran in a separate local
+Graal worker. Lisp ran in the JVM. [Conventional Embabel tools](../services/examples/scenarios/LanguageServiceTools.kt)
+used the native loop with up to six iterations, structured output, service
+return descriptions and a prompt to batch independent calls. All three
+had the same task, data, service budgets and grader. The model was
+`gpt-6-luna` with reasoning effort `none` and a limit of 1,024 completion
+tokens per turn. Authoring instructions and message formats differ by route.
 
-| Injected wrong minimum | Correct | Model calls per task | Mean tokens | Estimated USD per task | Median time |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| JavaScript | 0/2 | 1 | 899.5 | $0.00024095 | 4.85 s |
-| TypeScript | 2/2 | 2 | 2,187.5 | $0.00046795 | 7.43 s |
-| Typed Lisp | 2/2 | 2 | 2,941 | $0.00060922 | 6.19 s |
-| Embabel tools | 0/2 | 5 | 5,134 | $0.00060942 | 6.20 s |
+| Condition | Route | Correct | Model turns total | Mean tokens per task | Mean estimated USD | Median elapsed |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Unmodified | JavaScript | 3/3 | 3 | 896 | $0.000239 | 6.44 s |
+| Unmodified | Lisp | 3/3 | 5 | 2,456 | $0.000518 | 6.36 s |
+| Unmodified | Tools | 1/3 | 13 | 3,785 | $0.000517 | 6.78 s |
+| Bad minimum | JavaScript | 3/3 | 6 | 2,181 | $0.000516 | 8.37 s |
+| Bad minimum | Lisp | 3/3 | 6 | 2,991 | $0.000626 | 6.30 s |
+| Bad minimum | Tools | 0/3 | 15 | 5,273 | $0.000586 | 7.69 s |
 
-The [injection](../providers/typed-lisp/examples/LanguageSpendTest.kt)
-changed a literal SQL minimum of 600 to `"invalid"` in the first generated
-program. We checked the unmodified originals separately outside the timer.
-All four typed originals passed. The run logs recorded TS2345 for TypeScript. Lisp reported
-a string where it expected an integer. Both rejected the bad draft before
-execution. The two JavaScript originals and their mutations all parsed.
-Both mutations failed at execution with zero SQL bean attempts. The separate
-`syntaxAloneLetsTheInvalidArgumentReachTheHost` control uses a fixed program
-and checks the denied host receipt. The live rows count bean attempts only.
+[All 18 trials](../services/flows/languages/js-lisp.jsonl) include failures,
+replacements and cached tokens. The provider reported usage for all 48
+turns. Across both conditions JavaScript used 9,231 tokens over nine turns,
+Lisp used 16,342 over eleven and tools used 27,174 over 28. The equal mix
+of clean and injected runs is artificial. Cost uses the [pilot assumptions](../tools/summarize-pilot.py)
+per million tokens of $0.10 input, $0.01 cache read, $0.125 cache write
+and $0.50 output. These are estimates. For example, the tool loop
+averaged 2,185 cached input tokens on the fault trials. Token counts
+alone would overstate the cost difference. Two unmodified Lisp drafts
+needed correction. All three unmodified JavaScript drafts passed first time.
 
-The [tool control](../services/examples/scenarios/LanguageServiceTools.kt)
-changed the first valid SQL minimum in the assistant tool call. The next
-model request included that call and a field-specific validation error.
-Both clean and injected trials used the same guard ahead of the one-call
-SQL budget. The [original tool wrapper](../services/examples/scenarios/LanguageServiceToolsTest.kt)
-charges the refused call and cannot retry it. A strict argument-generating
-client could prevent this error entirely. We injected it after generation
-to measure recovery. No clean native trial produced this argument error.
+### Did they fix the argument?
 
-The **next inference** after the injected fault averaged 982 tokens with
-tools, 1,268 with TypeScript and 1,665 with Lisp. Tools could replace one
-call. Code Mode had to replace a program. The tool loop then sent subsequent
-results back through the model. Both corrected tool runs missed a required
-read. These numbers include failed tasks. They do not measure the natural
-frequency of mistakes or establish a general cost or speed advantage.
+We replaced the first recognizable bound minimum of `600` with the string
+`"invalid"` after generation. The SQL text stayed intact. We gave
+[both tool conditions](../services/examples/scenarios/LanguageServiceToolsTest.kt)
+a guard that returns a useful error before consuming the one SQL dispatch.
+This gives conventional tools the same chance to fix the call. The stock
+fixture otherwise spends that dispatch before argument validation.
 
-Only TypeScript and Lisp had static argument checks in this panel. A JavaScript
-parser error has no exact analogue in a structured tool call. We did not
-charge the tool loop for an invented syntax failure.
+* JavaScript rejected the bad literal before execution in all three cases.
+  Every replacement passed and completed the task.
+* Lisp completed all three after one replacement. Only one original
+  program passed before injection. Two already had an unclosed form.
+  Those two trials cannot isolate the cost of correcting a type error.
+* Tools retried SQL on turn two all three times and passed the argument
+  guard. Each trial ended with five reads, one short. Both unmodified
+  tool failures also had five reads. The retained counts cannot identify
+  which call was missing or establish that the fault caused the omission.
 
-The [35 provider responses](../services/flows/languages/checks.jsonl) used
-37,242 input plus output tokens. Each row includes cache reads, cache writes,
-reasoning, elapsed time and checks. The estimate uses the
-[existing pilot rates](../tools/summarize-pilot.py) per million tokens
-($0.10 uncached input, $0.01 cache reads, $0.125 writes, $0.50 output).
-It excludes machines and compiler costs. Missing usage cannot count as free.
+For a narrower comparison, count only turn two after a confirmed
+minimum-type rejection of an otherwise passing draft or a native tool
+retry on that turn. Mean tokens were **1,013 for tools** (three trials),
+**1,287 for JavaScript** (three) and **1,689 for Lisp** (one).
+A tool can resend a call. The program author sends a replacement program.
+The program then handles the remaining decisions in the worker without
+another model turn.
 
-We retained the [first 16 trials](../services/flows/languages/checks-exploratory.jsonl)
-separately. That version repeated the tool schemas in the prompt. The
-initial Lisp instructions also lacked the unrelated query example and all
-four Lisp trials failed. We removed redundant tool descriptions, added the
-Lisp example and reran all routes. We did not pool the results. Neither
-panel used remote execution or measured a production workload.
+The [earlier syntax-only panel](https://github.com/embabel/embabel-agent/blob/0669847fe76762e39436b3a03ef1cd2a0cdc8570/code-mode-prototypes/docs/language-services.md)
+is a separate experiment. These are three repetitions of one synthetic
+task on a busy machine. They tell us little about the frequency of natural
+errors, other prompts or other models. They do not establish a general
+latency or cost advantage.
 
-## How long did the checks take?
+### How much does checking add?
 
-The [timing test](../providers/typed-lisp/examples/LanguagePerformanceTest.kt)
-uses a fixed stock lookup, checks a valid and an invalid draft, then runs
-the prepared valid program. Each sample must return 42 with zero reads during
-preparation and one read during execution.
+The [fixed programs](../providers/typed-lisp/examples/LanguagePerformanceTest.kt)
+make one inventory call. We measured the first use and the median of six
+subsequent samples in one JVM, alternating route order. The rejected
+programs made no calls. Each valid execution returned 42 after one read.
 
-| Milliseconds | First prepare | Repeated prepare | Reject | Execute |
+| Route | First check | Subsequent check | Reject bad argument | Execute valid program |
 | --- | ---: | ---: | ---: | ---: |
-| JavaScript | 0.602 | 0.205 | 0.252 | 583.985 |
-| TypeScript | 504.418 | 487.282 | 526.792 | 649.310 |
-| Typed Lisp | 233.036 | 1.912 | 0.647 | 4.095 |
+| JavaScript | 39.020 ms | 0.160 ms | 0.146 ms | 729.923 ms |
+| Lisp | 63.958 ms | 0.659 ms | 0.368 ms | 2.681 ms |
 
-[Sample zero](../services/flows/languages/check-timings.jsonl) is first use
-per route in a shared test JVM. Other columns are medians of six additional
-samples with rotating order. The malformed JavaScript lacks a brace. The
-typed drafts pass a number for the SKU. Execution includes linking, worker
-startup where applicable, one callback and result checks. A reusable
-compiler process is worth measuring next. It must keep selected declarations
-and source separate across callers.
+[Execution timings](../services/flows/languages/js-lisp-timings.jsonl)
+include linking and worker startup where applicable. These are different
+isolation choices. There is no model call in this measurement.
 
 ## Reproduce
 
-Read the [build order](review-guide.md#build-order) first. From
-`code-mode-prototypes` the basic tests need JDK 21 and Maven.
+From `code-mode-prototypes`, check the captured data without making any
+provider calls.
 
 ```sh
-mvn -Dtest=DraftChecksTest,LanguageServerSessionTest,LanguageServiceToolsTest,JavaServiceTest,TypeScriptDeclarationsTest test
+python3 -B tools/summarize-language-services.py services/flows/languages/js-lisp.jsonl \
+    --profile js-lisp --rounds 3 --timings services/flows/languages/js-lisp-timings.jsonl
+python3 -B -m unittest discover -s tools -p 'test*.py'
 ```
 
-For all three implementations, install the [typed Lisp dependency](typed-lisp-pilot.md)
-and [JDK 25 service worker](../providers/javascript-isolate/README.md#service-worker).
-Keep Maven on JDK 21. Set `CODE_MODE_GRAAL_HOME` to the JDK 25 home and
-`TYPESCRIPT_HOME` to the absolute TypeScript 5.9.3 package directory.
-We used Node 26.15.1. Missing optional settings skip the corresponding tests. The `languages` check
-requires all three implementations and both deterministic fault controls.
+Follow the [framework build order](review-guide.md#build-order), install
+the [optional Lisp dependency](typed-lisp-pilot.md#how-to-check-the-evidence)
+and set `CODE_MODE_GRAAL_HOME` to the [JDK 25 worker installation](../providers/javascript-isolate/README.md#service-worker).
+Use JDK 21 for the host. Leave model and timing output variables unset
+for the deterministic tests. Use a fresh output path for each capture.
 
 ```sh
-node services/examples/languages/typescript/test.cjs
-mvn -Ptyped-lisp -Dtest=DraftChecksTest,LanguageServerSessionTest,LispDraftChecksTest,TypeScriptDeclarationsTest,LanguageServiceToolsTest,JavaServiceTest,LanguageSpendTest test
+mvn -Ptyped-lisp -Dtest=DraftChecksTest,JavaScriptArgumentsTest,CodeModePipelineTest,PipelineTransactionTest,LanguageServerSessionTest,LispDraftChecksTest,JavaServiceTest,LanguageServiceToolsTest,LanguageSpendTest,LanguagePerformanceTest test
 python3 -B tools/check-qualification.py languages --reports target/typed-lisp/surefire-reports
-CODE_MODE_TIMING_OUTPUT=target/check-times.jsonl \
-  mvn -Ptyped-lisp -Dtest=LanguagePerformanceTest surefire:test
-python3 -B tools/summarize-language-services.py services/flows/languages/checks.jsonl \
-  --rounds 2 --timings services/flows/languages/check-timings.jsonl
+CODE_MODE_TIMING_OUTPUT=target/js-lisp-timings.jsonl \
+    mvn -Ptyped-lisp -Dtest=LanguagePerformanceTest surefire:test
 ```
 
-The following separate opt-in test incurs model charges. Set
-`OPENAI_API_KEY` in the environment. Each run requires a fresh output path.
+The following opt-in run spends provider tokens. Supply `OPENAI_API_KEY`
+through the environment. The default is three rounds. Preserve incomplete
+runs separately.
 
 ```sh
-CODE_MODE_SPEND_OUTPUT=target/check-spend.jsonl \
-  mvn -Ptyped-lisp -Dtest=LanguageSpendTest surefire:test
-python3 -B tools/summarize-language-services.py target/check-spend.jsonl \
-  --rounds 2 --timings target/check-times.jsonl
+CODE_MODE_SPEND_OUTPUT=target/js-lisp.jsonl \
+    mvn -Ptyped-lisp -Dtest=LanguageSpendTest#compareFreshDraftsAndNativeCalls surefire:test
+python3 -B tools/summarize-language-services.py target/js-lisp.jsonl \
+    --profile js-lisp --rounds 3 --timings target/js-lisp-timings.jsonl
 ```

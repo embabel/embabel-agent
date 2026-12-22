@@ -2,12 +2,14 @@ package com.embabel.agent.codemode.prototype.services.scenarios
 
 import com.embabel.agent.api.codemode.Disposition
 import com.embabel.agent.codemode.prototype.lisp.TypedLisp
+import com.embabel.agent.codemode.prototype.sandbox.api.Draft
 import com.embabel.agent.codemode.prototype.sandbox.worker.GraalProvider
+import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.services.api.*
-import com.embabel.agent.codemode.prototype.services.languages.TypeScriptServer
-import com.embabel.agent.codemode.prototype.services.languages.javaScriptServer
-import com.embabel.agent.codemode.prototype.services.spi.LanguageServer
-import com.embabel.agent.codemode.prototype.services.languages.LispServer
+import com.embabel.agent.codemode.prototype.services.environment.TestContexts
+import com.embabel.agent.codemode.prototype.services.languages.LispLanguage
+import com.embabel.agent.codemode.prototype.services.languages.ParsedJavaScript
+import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
@@ -35,29 +37,39 @@ private fun corruptMinimum(source: String, lisp: Boolean): String {
     return source.replaceRange(hit.range, hit.groupValues[1] + "\"invalid\"")
 }
 
-private class Trace(val route: String, val inject: Boolean, server: LanguageServer) : LanguageServer by server {
-    private val delegate = server
+// A diagnostic can include application metadata or a fragment of source. Keep only a category in the evidence.
+private fun diagnosticKind(error: SourceCheck.Rejected): String = when {
+    "expects integer, got string" in error.message || "a string stands where Int is expected" in error.message ->
+        "string_for_integer"
+    "unclosed form" in error.message -> "unclosed_form"
+    else -> "other"
+}
+
+private class Trace(val route: String, val inject: Boolean, private val language: ServiceLanguage) :
+    ServiceLanguage by language {
     val tools = LanguageToolTrace()
     var injected = false
     var feedback = false
     var elapsed = 0L
+    var firstDiagnostic: String? = null
     val checks = mutableListOf<String>()
     private var original: String? = null
     private var selected: ServiceSchema? = null
 
-    // Outside timed generation and execution, check whether the original draft was already invalid.
-    fun originalCheck(): String? = original?.let { delegate.prepare(it, checkNotNull(selected)).check.javaClass.simpleName }
+    // Outside the timer, establish whether the model's original draft already failed the same checker.
+    fun originalCheck(): String? = original?.let {
+        language.check(it, checkNotNull(selected)).javaClass.simpleName
+    }
 
-
-    override fun prepare(source: String, schema: ServiceSchema): Preparation {
+    override fun check(source: String, schema: ServiceSchema): SourceCheck {
         selected = schema
         val start = System.nanoTime()
-        val result = delegate.prepare(source, schema)
+        val result = language.check(source, schema)
         elapsed += System.nanoTime() - start
-        checks += when (val outcome = result.check) {
-            is SourceCheck.Rejected -> "rejected"
-            else -> outcome.javaClass.simpleName
-        }
+        checks += if (result is SourceCheck.Rejected) {
+            if (firstDiagnostic == null) firstDiagnostic = diagnosticKind(result)
+            "rejected"
+        } else result.javaClass.simpleName
         return result
     }
 
@@ -67,30 +79,50 @@ private class Trace(val route: String, val inject: Boolean, server: LanguageServ
         if (!inject || model.turns.size != 1) return@ChatModel response
         val source = pilotJson.readTree(response.result.output.text!!).required("source").stringValue()
         val changed = corruptMinimum(source, route == "Lisp")
-        injected = source != changed
-        if (injected) original = source
+        if (source == changed) return@ChatModel response
+        injected = true
+        original = source
         val body = pilotJson.writeValueAsString(mapOf("source" to changed))
         ChatResponse(listOf(Generation(AssistantMessage(body))))
     }
 }
 
+private const val SALES_QUERY = """function main(input) {
+    salesReports.sql("SELECT :region AS customer, :minimum AS score", "west", 600);
+    return {rows: []};
+}"""
+
 class LanguageSpendTest {
     @Test
+    fun literalMinimumFailsBeforeExecution() {
+        FollowUpFixture(SalesCase.ORIGINAL, RhinoProvider()).use { fixture ->
+            val env = ServiceEnvironment(fixture.catalog, Unit::class.java, FollowUpReport::class.java)
+                .withLanguage(ParsedJavaScript)
+            assertEquals(SourceCheck.CallsChecked, env.languageServices.check(SALES_QUERY))
+            val context = TestContexts.registered()
+            context.expectResponse(Draft(corruptMinimum(SALES_QUERY, false)))
+            val failure = assertThrows(DraftRejectedException::class.java) {
+                ServicePrograms(context).write(env, TASK, DraftChecks())
+            }
+            assertEquals("string_for_integer", diagnosticKind(failure.diagnostic))
+            assertTrue(fixture.attempts.isEmpty())
+        }
+    }
+
+    @Test
     @EnabledIfEnvironmentVariable(named = "CODE_MODE_GRAAL_HOME", matches = ".+")
-    fun syntaxAloneLetsTheInvalidArgumentReachTheHost() {
+    fun dynamicMinimumIsDeniedAtTheHost() {
         val provider = GraalProvider()
         FollowUpFixture(SalesCase.ORIGINAL, provider).use { fixture ->
-            val env = ServiceEnvironment(fixture.catalog, Unit::class.java, FollowUpReport::class.java)
-            val source = """function main(input) {
-                salesReports.sql("SELECT :region AS customer, :minimum AS score", "west", 600);
-                return {rows: []};
-            }"""
-            val ready = assertInstanceOf(Preparation.Ready::class.java,
-                env.languageServices(javaScriptServer).prepare(corruptMinimum(source, false)))
-            val outcome = ServiceSandbox(provider).run(env, env.program(ready.source), Unit)
+            val env = ServiceEnvironment(fixture.catalog, String::class.java, FollowUpReport::class.java)
+                .withLanguage(ParsedJavaScript)
+            val source = SALES_QUERY.replace("600", "input")
+            assertInstanceOf(SourceCheck.Passed::class.java, env.languageServices.check(source))
+            val outcome = ServiceSandbox(provider).run(env, env.program(source), "invalid")
             val receipt = outcome.receipts.single()
             assertEquals("salesReports.sql", receipt.operation)
             assertEquals(Disposition.DENIED, receipt.disposition)
+            assertNull(receipt.denialPhase)
             assertTrue(fixture.attempts.isEmpty())
             assertNull(outcome.value)
         }
@@ -112,10 +144,14 @@ class LanguageSpendTest {
         val output = Path.of(System.getenv("CODE_MODE_SPEND_OUTPUT"))
         val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
         val key = checkNotNull(System.getenv("OPENAI_API_KEY"))
-        val routes = listOf("JavaScript", "TypeScript", "Lisp", "Tools")
+        val routes = listOf("JavaScript", "Lisp", "Tools")
+        val rounds = System.getenv("CODE_MODE_SPEND_ROUNDS")?.toInt() ?: 3
+        require(rounds in 1..3)
         Files.createFile(output)
-        for (round in 1..2) for (inject in listOf(round == 2, round != 2)) {
-            for (route in if (round == 1) routes else routes.reversed()) {
+        // Give each route one turn in each position. Alternate which condition goes first.
+        for (round in 1..rounds) for (inject in listOf(round % 2 == 0, round % 2 != 0)) {
+            for (index in routes.indices) {
+                val route = routes[(index + round - 1) % routes.size]
                 val model = PilotOpenAi(client, key, true, MODEL, draft = route != "Tools")
                 val row = trial(model, round, route, inject)
                 Files.writeString(output, pilotJson.writeValueAsString(row) + "\n", APPEND)
@@ -128,17 +164,13 @@ class LanguageSpendTest {
     }
 
     private fun trial(model: PilotOpenAi, round: Int, route: String, inject: Boolean): Map<String, Any?> {
-        val server = when (route) {
-            "Lisp" -> LispServer
-            "TypeScript" -> TypeScriptServer
-            else -> javaScriptServer
-        }
         val tools = route == "Tools"
-        val trace = Trace(route, inject, server)
+        val trace = Trace(route, inject, if (route == "Lisp") LispLanguage else ParsedJavaScript)
         val provider = if (route == "Lisp") TypedLisp else GraalProvider()
-        val checks = if (tools) null else DraftChecks(trace, maxRepairs = 1)
-        FollowUpFixture(SalesCase.ORIGINAL, provider, checks = checks).use { fixture ->
+        val checks = if (tools) null else DraftChecks(maxRepairs = 1)
+        FollowUpFixture(SalesCase.ORIGINAL, provider, checks = checks, language = trace).use { fixture ->
             var failure: String? = null
+            var receipts = emptyList<String>()
             val started = System.nanoTime()
             val report = try {
                 if (tools) languageToolRun(fixture, model, TASK, inject, trace.tools)
@@ -148,7 +180,10 @@ class LanguageSpendTest {
                 null
             } catch (e: Exception) {
                 val cause = generateSequence<Throwable>(e) { it.cause }.last()
-                failure = if (cause is CodeModeException) cause.outcome.status.name else cause.javaClass.simpleName
+                if (cause is CodeModeException) {
+                    failure = cause.outcome.status.name
+                    receipts = cause.outcome.receipts.take(8).map { it.disposition.name }
+                } else failure = cause.javaClass.simpleName
                 null
             }
             val elapsed = Duration.ofNanos(System.nanoTime() - started).toMillis()
@@ -157,15 +192,20 @@ class LanguageSpendTest {
             } catch (e: AssertionError) {
                 failure = "wrong_report_or_calls"
             }
+            val rejected = if (tools) trace.tools.rejections else trace.checks.count { it == "rejected" }
             return mapOf(
                 "model" to MODEL, "round" to round, "route" to route,
                 "scenario" to if (inject) "invalid-minimum" else "clean",
                 "injected" to if (tools) trace.tools.injected else trace.injected,
-                "rejected" to if (tools) trace.tools.rejections else trace.checks.count { it == "rejected" },
+                "rejected" to rejected,
+                "firstDiagnostic" to if (tools && rejected > 0) "minimum_type" else trace.firstDiagnostic,
                 "feedback" to if (tools) trace.tools.feedbackSeen else trace.feedback,
-                "retry" to if (tools) trace.tools.retryAfterFeedback else (trace.checks.size > 1),
-                "originalCheck" to trace.originalCheck(), "checks" to trace.checks, "passed" to (failure == null && report != null),
-                "failure" to failure, "reads" to fixture.attempts.size,
+                "retry" to if (tools) trace.tools.retryAfterFeedback else (trace.feedback && trace.checks.size > 1),
+                "sqlRequests" to if (tools) trace.tools.sqlRequests else null,
+                "sqlRetryTurn" to trace.tools.sqlRetryTurn,
+                "originalCheck" to trace.originalCheck(), "checks" to trace.checks,
+                "passed" to (failure == null && report != null), "failure" to failure,
+                "receipts" to receipts, "reads" to fixture.attempts.size,
                 "elapsedMs" to elapsed, "checkMs" to Duration.ofNanos(trace.elapsed).toMillis(),
                 "turns" to model.turns.map { turn -> mapOf(
                     "status" to turn.status, "elapsedMs" to turn.elapsedMs,

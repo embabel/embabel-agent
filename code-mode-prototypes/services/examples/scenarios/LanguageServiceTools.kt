@@ -14,7 +14,8 @@ internal class LanguageToolTrace {
     var sqlRequests = 0
     var rejections = 0
     var feedbackSeen = false
-    var retryAfterFeedback = false
+    var sqlRetryTurn: Int? = null
+    val retryAfterFeedback get() = sqlRetryTurn != null
 }
 
 private const val SQL_ERROR =
@@ -47,7 +48,9 @@ internal fun languageToolRun(
     }
     val instructions = "$task\n$returns\nBatch independent tool calls when possible. Return the required report."
     val tools = pilotTools(fixture).map { it.checkMinimum(trace) }
+    var turn = 0
     val observed = ChatModel { prompt ->
+        turn++
         val feedback = prompt.instructions.filterIsInstance<ToolResponseMessage>().any { message ->
             message.responses.any { it.responseData() == SQL_ERROR }
         }
@@ -58,7 +61,7 @@ internal fun languageToolRun(
         val calls = answer.toolCalls.map { call ->
             if (call.name() != "sql") return@map call
             trace.sqlRequests++
-            if (feedback) trace.retryAfterFeedback = true
+            if (feedback && trace.sqlRetryTurn == null) trace.sqlRetryTurn = turn
             if (!inject || trace.sqlRequests != 1) return@map call
 
             // Modify the assistant turn so the next prompt contains the rejected argument as well as

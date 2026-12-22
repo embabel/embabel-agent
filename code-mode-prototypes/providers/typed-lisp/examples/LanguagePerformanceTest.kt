@@ -5,7 +5,7 @@ import com.embabel.agent.codemode.prototype.lisp.TypedLisp
 import com.embabel.agent.codemode.prototype.sandbox.api.SandboxJson
 import com.embabel.agent.codemode.prototype.sandbox.worker.GraalProvider
 import com.embabel.agent.codemode.prototype.services.api.*
-import com.embabel.agent.codemode.prototype.services.spi.*
+import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
@@ -20,9 +20,9 @@ import kotlin.time.measureTimedValue
 class LanguagePerformanceTest {
     private class Route(
         val name: String,
-        val server: LanguageServer,
-        val sandbox: ServiceSandbox,
         val language: ServiceLanguage,
+        val sandbox: ServiceSandbox,
+        val expected: SourceCheck,
         val valid: String,
         val invalid: String,
     )
@@ -31,20 +31,17 @@ class LanguagePerformanceTest {
     @EnabledIfEnvironmentVariable(named = "CODE_MODE_TIMING_OUTPUT", matches = ".+")
     fun timeOneRead() {
         val routes = listOf(
-            Route("JAVASCRIPT", javaScriptServer, ServiceSandbox(GraalProvider()), JavaScript,
+            Route("JAVASCRIPT", ParsedJavaScript, ServiceSandbox(GraalProvider()), SourceCheck.CallsChecked,
                 """function main(input) { return checkedStock.available("TEA"); }""",
-                """function main(input) { return checkedStock.available("TEA");"""),
-            Route("TYPESCRIPT", TypeScriptServer, ServiceSandbox(GraalProvider()), JavaScript,
-                """return checkedStock.available("TEA");""",
-                "return checkedStock.available(3);"),
-            Route("LISP", LispServer, ServiceSandbox(TypedLisp), TypedLisp,
+                """function main(input) { return checkedStock.available(3); }"""),
+            Route("LISP", LispLanguage, ServiceSandbox(TypedLisp), SourceCheck.TypeChecked,
                 """(let<- [n (checkedStock/available checkedStock "TEA")] n)""",
                 "(let<- [n (checkedStock/available checkedStock 3)] n)"),
         )
         val output = Path.of(System.getenv("CODE_MODE_TIMING_OUTPUT"))
         output.parent?.let { Files.createDirectories(it) }
         Files.newBufferedWriter(output, CREATE_NEW, WRITE).use { writer ->
-            // Rotate order so each route occupies each position twice after the first round.
+            // Each route runs first three times after the initial pair.
             for (sample in 0..6) for (index in routes.indices) {
                 val route = routes[(index + sample) % routes.size]
                 writer.appendLine(SandboxJson.mapper.writeValueAsString(measure(route, sample)))
@@ -57,22 +54,22 @@ class LanguagePerformanceTest {
         val stock = CheckedStock()
         val env = ServiceEnvironment(ServiceCatalog.of(stock), Unit::class.java, Int::class.java)
             .withLanguage(route.language)
-        val services = env.languageServices(route.server)
-        val (valid, prepareTime) = measureTimedValue { services.prepare(route.valid) }
-        val ready = assertInstanceOf(Preparation.Ready::class.java, valid)
-        val (invalid, invalidTime) = measureTimedValue { services.prepare(route.invalid) }
-        assertInstanceOf(Preparation.Invalid::class.java, invalid)
+        val services = env.languageServices
+        val (valid, checkTime) = measureTimedValue { services.check(route.valid) }
+        assertEquals(route.expected, valid)
+        val (invalid, invalidTime) = measureTimedValue { services.check(route.invalid) }
+        assertInstanceOf(SourceCheck.Rejected::class.java, invalid)
         assertEquals(0, stock.reads)
 
-        // Run exactly the checked output. Sandbox.run includes linking and worker startup where applicable.
-        val program = env.program(ready.source)
+        // Execute exactly the checked source. Include linking and worker startup where applicable.
+        val program = env.program(route.valid)
         val (result, executionTime) = measureTimedValue { route.sandbox.run(env, program, Unit) }
         assertEquals(Status.ACCEPTED, result.status)
         assertEquals(42, checkNotNull(result.value))
         assertEquals(1, stock.reads)
         return mapOf(
             "route" to route.name, "sample" to sample,
-            "prepareNs" to prepareTime.inWholeNanoseconds,
+            "checkNs" to checkTime.inWholeNanoseconds,
             "invalidNs" to invalidTime.inWholeNanoseconds,
             "executionNs" to executionTime.inWholeNanoseconds,
             "reads" to stock.reads,

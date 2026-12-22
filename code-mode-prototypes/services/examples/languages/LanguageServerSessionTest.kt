@@ -110,7 +110,7 @@ class LanguageServerSessionTest {
     @Test
     @EnabledIfEnvironmentVariable(named = "TYPESCRIPT_HOME", matches = ".+")
     fun typeScriptUsesDraftCoordinatesAndNeverRunsTheEmittedProgram() {
-        val ts = DraftClient(env.languageServices(TypeScriptServer), "typescript")
+        val ts = DraftClient(env.withLanguage(TypeScriptLanguage).languageServices, "typescript")
         ts.initialize()
         ts.open("return checkedStock.av")
         assertEquals("checkedStock.available(sku)", ts.complete(0, 22).at("/0/label").stringValue())

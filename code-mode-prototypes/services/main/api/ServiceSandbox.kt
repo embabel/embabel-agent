@@ -15,7 +15,7 @@ import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 open class ServiceSandbox(
     provider: SandboxProvider,
     callbacks: CallbackThread,
-    policy: SandboxPolicy,
+    internal val policy: SandboxPolicy,
     vararg required: Control,
 ) {
     constructor(provider: SandboxProvider, callbacks: CallbackThread, vararg required: Control) :

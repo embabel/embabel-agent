@@ -1,5 +1,6 @@
 package com.embabel.agent.codemode.prototype.services.api
 
+import com.embabel.agent.api.codemode.Assessment
 import com.embabel.agent.api.codemode.CodeMode
 import com.embabel.agent.api.codemode.ResultAssessment
 import com.embabel.agent.api.codemode.Status
@@ -19,6 +20,7 @@ class CodeModeInvocation internal constructor(
     private val selections: Map<String, ServiceCatalog> = emptyMap(),
     private val allApproved: Boolean = false,
     private val checks: DraftChecks? = null,
+    private val pipeline: CodeModePipeline = CodeModePipeline(),
 ) : CodeMode() {
     private fun next(
         sandbox: ServiceSandbox = this.sandbox,
@@ -26,7 +28,7 @@ class CodeModeInvocation internal constructor(
         language: ServiceLanguage = this.language,
         selections: Map<String, ServiceCatalog> = this.selections,
         allApproved: Boolean = this.allApproved,
-    ) = CodeModeInvocation(author, sandbox, catalog, language, registered, selections, allApproved, checks)
+    ) = CodeModeInvocation(author, sandbox, catalog, language, registered, selections, allApproved, checks, pipeline)
 
     /** The explicit path can install receivers once. Further selections reuse the original bindings and grants. */
     override fun withServices(vararg services: Any) = if (catalog == null) withServices(ServiceCatalog.of(*services))
@@ -94,29 +96,53 @@ class CodeModeInvocation internal constructor(
 
     /** One attempt. Retain the program, status and host receipts even after worker loss. */
     override fun <O : Any> run(task: String, output: Class<O>, assessment: ResultAssessment<O>): Outcome<O> {
-        val environment = ServiceEnvironment(selectedCatalog(), Unit::class.java, output)
-            .withLanguage(language)
-            .withAssessment { _, candidate, calls -> assessment.assess(candidate, calls) }
-        return execute(task, environment)
+        return execute(task, output, selectedCatalog(), assessment)
     }
 
-    /** Both entry points expose reads only here. Assessed run is the fluent write boundary. */
     override fun <O : Any> createObject(task: String, output: Class<O>): O {
-        val reads = selectedCatalog().readOnly()
-        val outcome = execute(task, ServiceEnvironment(reads, Unit::class.java, output).withLanguage(language))
+        val outcome = execute(task, output, selectedCatalog().readOnly(), null)
         if (outcome.status != Status.ACCEPTED) throw CodeModeException(outcome)
         return checkNotNull(outcome.value)
     }
 
-    private fun <O : Any> execute(task: String, environment: ServiceEnvironment<Unit, O>): Outcome<O> {
-        sandbox.preflight(environment)?.let { return it }
-        val program = sandbox.author {
-            author.write(environment, task, checks) {
-                // A correction discloses the selected schema and previous draft to the model again.
-                sandbox.preflight(environment)?.let { throw CodeModeException(it) }
+    private fun <O : Any> execute(
+        task: String, output: Class<O>, selection: ServiceCatalog, assessment: ResultAssessment<O>?,
+    ): Outcome<O> {
+        val started = System.nanoTime()
+        var drafts = 0
+        var outcome: Outcome<*>? = null
+        try {
+            val base = ServiceEnvironment(selection, Unit::class.java, output).withLanguage(language)
+            // Combine the checks once. Replacing an existing assessment could silently drop write evidence.
+            val environment = base.withAssessment { _, candidate, calls ->
+                val assessed = if (assessment == null) Assessment.Supported(candidate)
+                    else checkNotNull(assessment.assess(candidate, calls))
+                pipeline.release(output, assessed) { base.snapshotResult(it, sandbox.policy) }
             }
+            sandbox.preflight(environment)?.let { refusal ->
+                outcome = refusal
+                return refusal
+            }
+            if (selection.functions.any { it.isWrite } && pipeline.sanitizes(output)) {
+                return Outcome<O>(Status.REFUSED, null, null,
+                    listOf("Result sanitizers require a read-only selection"), emptyList()).also { outcome = it }
+            }
+            val program = sandbox.author {
+                author.write(environment, task, checks, pipeline) { number ->
+                    // A correction discloses the selected schema and previous draft to the model again.
+                    if (number > 1) sandbox.preflight(environment)?.let {
+                        outcome = it
+                        throw CodeModeException(it)
+                    }
+                    drafts = number
+                }
+            }
+            return sandbox.run(environment, program, Unit).also { outcome = it }
+        } finally {
+            val terminal = outcome
+            pipeline.report(CodeModeReport(language.id, drafts, terminal?.receipts?.size ?: 0,
+                System.nanoTime() - started, terminal?.status, terminal?.writeMayHaveRun))
         }
-        return sandbox.run(environment, program, Unit)
     }
 }
 

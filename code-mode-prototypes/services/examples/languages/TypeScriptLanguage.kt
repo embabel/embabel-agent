@@ -3,13 +3,12 @@ package com.embabel.agent.codemode.prototype.services.languages
 import com.embabel.agent.codemode.prototype.sandbox.api.SandboxJson
 import com.embabel.agent.codemode.prototype.services.api.*
 import com.embabel.agent.codemode.prototype.services.spi.JavaScript
-import com.embabel.agent.codemode.prototype.services.spi.LanguageServer
+import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /** Test adapter. Only the compiler runs in Node. Its output goes to the existing JavaScript worker. */
-internal object TypeScriptServer : LanguageServer {
-    override val targetLanguageId = JavaScript.id
+internal object TypeScriptLanguage : ServiceLanguage by JavaScript {
     override fun callForm(function: ServiceFunction) = JavaScript.callForm(function)
     override fun instructions(schema: ServiceSchema) = """
         Write only the TypeScript BODY of function main(input: Input): Report.
@@ -18,7 +17,7 @@ internal object TypeScriptServer : LanguageServer {
         Call these services directly with positional arguments. Do not redeclare them.
     """.trimIndent() + "\n" + schema.typeScriptDeclarations()
 
-    override fun prepare(source: String, schema: ServiceSchema): Preparation {
+    override fun check(source: String, schema: ServiceSchema): SourceCheck {
         val home = checkNotNull(System.getenv("TYPESCRIPT_HOME")) { "Set TYPESCRIPT_HOME to the compiler package" }
         val json = SandboxJson.mapper
         val request = json.writeValueAsBytes(mapOf("source" to source, "declarations" to schema.typeScriptDeclarations()))
@@ -37,13 +36,13 @@ internal object TypeScriptServer : LanguageServer {
                 check(bytes.size <= 256 * 1024 && process.waitFor() == 0) { "Compiler unavailable" }
                 json.readTree(bytes)
             }.get(10, TimeUnit.SECONDS)
-            if (response.path("unavailable").asBoolean(false)) return Preparation.Unavailable
+            if (response.path("unavailable").asBoolean(false)) return SourceCheck.Unavailable
             if (!response.required("ok").booleanValue()) {
                 fun position(field: String) = response.get(field)?.intValue()?.takeIf { it > 0 }
-                return Preparation.Invalid(SourceCheck.Rejected(response.required("error").stringValue(),
-                    position("line"), position("column")))
+                return SourceCheck.Rejected(response.required("error").stringValue(),
+                    position("line"), position("column"))
             }
-            return Preparation.Ready(response.required("js").stringValue(), SourceCheck.TypeChecked)
+            return SourceCheck.Compiled(response.required("js").stringValue())
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
             throw e

@@ -16,7 +16,7 @@ build instructions below require no interpreter.
 | Registration | [Service annotations](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeService.kt), [scope](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeScope.kt) and [scope resolution](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/support/CodeModeScopes.kt) |
 | Invocation | [CodeMode](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt), [selection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeSelection.kt) and [outcomes](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt) |
 | Provider | [Provider contract](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeProvider.kt) and [Spring discovery](../services/main/spring/EnableCodeModeServices.kt) |
-| Draft checks | [Language services, LSP and the cost of a correction](language-services.md), [API](../services/main/api/LanguageServices.kt) and [provider SPI](../services/main/spi/LanguageServer.kt) |
+| Draft checks | [Language services, client rules and correction costs](language-services.md), [API](../services/main/api/LanguageServices.kt) and [provider SPI](../services/main/spi/ServiceLanguage.kt) |
 | Execution | [Standalone sandbox](../sandbox/README.md), [GraalVM service worker](../providers/javascript-isolate/README.md#service-worker) and [remote worker](../services/remote.md) |
 
 The [branch comparison](https://github.com/embabel/embabel-agent/compare/main...james/feat/code-mode)

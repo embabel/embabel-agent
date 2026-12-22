@@ -10,16 +10,22 @@ and build its matching framework snapshot.
 ## Language services
 
 The [language service checks](language-services.md#reproduce) cover the Java
-and Kotlin APIs, LSP messages, preparation and execution in three languages,
-and a native tool validation error. The `languages` check fails if an optional
-compiler or runtime was missing. The paid model comparison and the fixed-draft
-timings have their own opt-ins and a separate [results checker](../tools/summarize-language-services.py).
+and Kotlin APIs, JavaScript and Lisp execution, the in-process LSP example,
+transaction rollback and native tool recovery. The `languages` gate requires
+both the literal argument check and dynamic host denial. TypeScript and
+paid model generation have independent opt-ins. The [results checker](../tools/summarize-language-services.py)
+handles both the earlier four-route data and the current three-route panel.
 
-The [language services revision](https://github.com/embabel/embabel-agent/commit/f5e57ba9211dbd7c92ac94484f47bb644d818cf1)
-and the comparison fixtures in this update passed all 24 deterministic language tests
-across seven suites. The synthetic JavaScript control checked a denied SQL callback
-and no bean invocation. The live test ran separately. See the [clean and injected
-trials](language-services.md#what-it-cost) for all outcomes, including failures.
+The local `typed-lisp` build with the Graal worker and reference programs
+passed 308 tests across 92 suites and skipped 69 optional cases. The
+`languages` selection within that run passed 36 tests across nine suites.
+The three optional TypeScript tests and paid model run were disabled in
+that selection. A separate default build without Lisp passed 31 focused
+tests. All 27 Python tests passed.
+
+The [separate live run](language-services.md#what-it-cost) captured 48
+model turns across 18 trials. JavaScript ran in a local worker. This
+comparison did not qualify an off-machine provider.
 
 ## Typed scopes and Spring discovery
 

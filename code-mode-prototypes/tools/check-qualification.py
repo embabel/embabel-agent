@@ -15,8 +15,9 @@ CORE = {
     'ReadOnlyHostTest': 3, 'SpringControlSnapshotTest': 1, 'RemoteFramesTest': 8,
     'MethodSecurityIntegrationTest': 3, 'ServiceEvidenceTest': 4,
     'ProgrammingEnvironmentPolicyTest': 17, 'DeclaredScopeTest': 6, 'LanguageAdmissionTest': 4,
-    'ServiceScanTest': 6, 'TypedViewTest': 4, 'JavaServiceTest': 2, 'TypeScriptDeclarationsTest': 3,
-    'LanguageServiceToolsTest': 2,
+    'ServiceScanTest': 6, 'TypedViewTest': 4, 'JavaServiceTest': 4, 'TypeScriptDeclarationsTest': 3,
+    'LanguageServiceToolsTest': 2, 'JavaScriptArgumentsTest': 4, 'CodeModePipelineTest': 7,
+    'PipelineTransactionTest': 4,
 }
 # Triage runs once with invocation selectors and once with an Action declaration in each lane.
 PAIRED = {
@@ -51,11 +52,11 @@ def main():
         complete = set(required)
 
     if args.lane == 'languages':
-        required = {'DraftChecksTest': 8, 'LanguageServerSessionTest': 5, 'LispDraftChecksTest': 2,
-                    'JavaServiceTest': 2, 'TypeScriptDeclarationsTest': 3, 'LanguageServiceToolsTest': 2,
-                    'LanguageSpendTest': 2}
-        # The paid panel is opt-in and cannot substitute for a deterministic control.
-        complete = set(required) - {'LanguageSpendTest'}
+        required = {'DraftChecksTest': 6, 'LanguageServerSessionTest': 4, 'LispDraftChecksTest': 2,
+                    'JavaServiceTest': 4, 'JavaScriptArgumentsTest': 4, 'LanguageServiceToolsTest': 2,
+                    'LanguageSpendTest': 3, 'CodeModePipelineTest': 7, 'PipelineTransactionTest': 4}
+        # TypeScript and live authoring have independent opt-ins.
+        complete = set(required) - {'LanguageSpendTest', 'DraftChecksTest', 'LanguageServerSessionTest'}
 
     ran = {}
     errors = []
@@ -75,7 +76,8 @@ def main():
             errors.append(f'{name} has inconsistent counts')
         if args.lane == 'languages' and name == 'LanguageSpendTest':
             executed = {case.attrib['name'] for case in cases if case.find('skipped') is None}
-            for control in ('faultTargetsTheBoundArgumentOnly', 'syntaxAloneLetsTheInvalidArgumentReachTheHost'):
+            for control in ('faultTargetsTheBoundArgumentOnly', 'literalMinimumFailsBeforeExecution',
+                            'dynamicMinimumIsDeniedAtTheHost'):
                 if control not in executed:
                     errors.append(f'{name} omitted {control}')
         if name in complete and omitted:

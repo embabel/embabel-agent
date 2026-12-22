@@ -32,8 +32,21 @@ sequenceDiagram
     A->>H: Task, selected environment, result type
     H->>H: Check provider profile and derive contract
     opt Generate fresh source
+        H->>H: Preprocess and validate the task once
         H->>M: Task, language guidance and signatures
         M-->>H: Draft source
+        opt Check drafts
+            H->>H: Check selected calls and application rules
+            loop Rejected with repair budget remaining
+                H->>H: Recheck authoring permission
+                H->>M: Task, prior draft and bounded diagnostic
+                M-->>H: Replacement source
+                H->>H: Check replacement
+            end
+            break Still rejected
+                H-->>A: Draft failure before execution
+            end
+        end
     end
     H->>H: Check program compatibility and bind current scope
     H->>W: Linked program, projected input and deadline
@@ -49,6 +62,11 @@ sequenceDiagram
     end
     W-->>H: Candidate result or terminal failure
     H->>H: Check receipts, decode and assess
+    opt Supported result with application rules
+        H->>H: Sanitize reads and validate detached copies
+    end
+    H->>H: Finish sandbox transaction if configured
+    H->>H: Report invocation metadata to observers
     H-->>A: Outcome
 ```
 
@@ -70,7 +88,7 @@ The [sandbox](../sandbox/main/api/Sandbox.kt) runs a program against a typed con
 | [`ServiceCatalog`](../services/main/api/ServiceCatalog.kt) | Build descriptions from opt-in methods and retain their actual receivers, including Spring proxies. Apply narrower selections before constructing the program contract. |
 | [`ServiceEnvironment`](../services/main/api/ServiceEnvironment.kt) | Describe one input and result contract, bind a fresh scope for each execution, track released calls and run the optional domain assessment. |
 | [`LanguageServices`](../services/main/api/LanguageServices.kt) | Offer instructions, call signatures, prefix completion and draft checks for one selected schema. |
-| [`LanguageServer`](../services/main/spi/LanguageServer.kt) | Prepare a draft against the selected schema, report a diagnostic or emit code for the configured execution target. |
+| [`CodeModePipeline`](../services/main/api/CodeModePipeline.kt) | Preprocess tasks, check drafts, sanitize read results, validate typed answers and report metadata once per invocation. |
 | [`ServiceLanguage`](../services/main/spi/ServiceLanguage.kt) | Define a versioned `id`, validate the schema, render instructions and call forms, optionally check drafts and link the source for execution. |
 | [`ProgramContract`](../sandbox/main/api/ProgramContract.kt) | Define the language, application version, compatible shapes, operations, required controls, deadline and host binding function. |
 | [`Sandbox`](../sandbox/main/api/Sandbox.kt) | Check admission, create one scope and host port, count calls, retain receipts and turn a provider result into a host outcome. |
@@ -86,11 +104,12 @@ spelling in each language. The Action and the Spring receiver stay the same.
    selected function descriptions and input and result shapes. The catalog
    keeps the receivers and authorization predicates. The language adapter
    gets the metadata. Never cache it across callers by language ID alone.
-2. The runtime adapter validates the schema. A configured `LanguageServer`
-   must target the same language ID. Its instructions, signatures and checks
-   all see that schema. A native adapter keeps the checked text. A compiler
-   can emit a different language. TypeScript emits JavaScript.
-3. With `DraftChecks`, the author can send the previous draft and a bounded
+2. One service language validates the schema, describes calls, checks a draft
+   and links the accepted program. The optional `ParsedJavaScript` adapter
+   checks direct service calls and literal arguments. The basic JavaScript
+   binding has no parser. Typed Lisp checks expression types.
+   There is no LSP dependency in the host or provider contract.
+3. With a positive `DraftChecks.maxRepairs`, the author can send the previous draft and a bounded
    diagnostic back for correction. The authoring policy runs again before
    disclosure. The Spring authoring boundary covers all turns and checks.
    Only a ready result proceeds to execution, once.

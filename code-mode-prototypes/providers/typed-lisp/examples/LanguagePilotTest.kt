@@ -86,7 +86,7 @@ class LanguagePilotTest {
             assertTrue(checkNotNull(diagnostic.column) > 0)
             val js = env.withLanguage(ParsedJavaScript).languageServices
             assertEquals("accounts.history()", js.signatures.single().call)
-            assertEquals(SourceCheck.SyntaxChecked, js.check("function main(input) { return 42; }"))
+            assertEquals(SourceCheck.CallsChecked, js.check("function main(input) { return 42; }"))
             assertInstanceOf(SourceCheck.Rejected::class.java, js.check("function main("))
             assertTrue(fixture.attempts.isEmpty())
         }
@@ -305,7 +305,7 @@ class LanguagePilotTest {
                         throw IllegalArgumentException("Draft check failed")
                     }
                     SourceCheck.Unavailable -> error("This comparison requires a draft checker")
-                    SourceCheck.SyntaxChecked, SourceCheck.TypeChecked -> Unit
+                    is SourceCheck.Passed -> Unit
                 }
             }
             try {
