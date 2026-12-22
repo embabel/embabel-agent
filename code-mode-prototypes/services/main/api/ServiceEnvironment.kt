@@ -10,6 +10,8 @@ import com.embabel.agent.codemode.prototype.sandbox.api.ProgramContract
 import com.embabel.agent.codemode.prototype.sandbox.api.Reply
 import com.embabel.agent.codemode.prototype.sandbox.api.Scope
 import com.embabel.agent.codemode.prototype.services.spi.JavaScript
+import com.embabel.agent.codemode.prototype.services.spi.LanguageServer
+import com.embabel.agent.codemode.prototype.services.spi.NativeLanguageServer
 import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
 import com.embabel.agent.codemode.prototype.services.spring.SpringAuthorization
 import tools.jackson.databind.JsonNode
@@ -56,8 +58,13 @@ class ServiceEnvironment<I : Any, O : Any> private constructor(
     internal val schema = ServiceSchema(catalog.functions, inputShape.signature, resultShape.signature)
 
     val languageServices: LanguageServices by lazy {
+        languageServices(NativeLanguageServer(language))
+    }
+
+    fun languageServices(server: LanguageServer): LanguageServices {
         validate()
-        LanguageServices(language, schema)
+        require(server.targetLanguageId == language.id) { "Compiler target does not match the runtime" }
+        return ScopedLanguageServices(server, schema)
     }
 
     internal val contract = ProgramContract<I, O>(

@@ -10,15 +10,12 @@ import com.embabel.agent.codemode.prototype.sandbox.worker.GraalProvider
 import com.embabel.agent.codemode.prototype.sandbox.worker.RhinoProvider
 import com.embabel.agent.codemode.prototype.services.api.*
 import com.embabel.agent.codemode.prototype.services.environment.TestContexts
-import com.embabel.agent.codemode.prototype.services.spi.JavaScript
-import com.embabel.agent.codemode.prototype.services.spi.ServiceLanguage
+import com.embabel.agent.codemode.prototype.services.languages.ParsedJavaScript
 import com.embabel.agent.spi.codemode.CodeModeProvider
 import com.embabel.agent.spi.codemode.CodeModeRequest
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
-import org.mozilla.javascript.EvaluatorException
-import org.mozilla.javascript.Parser
 import org.opentest4j.AssertionFailedError
 import org.springframework.ai.chat.messages.AssistantMessage
 import org.springframework.ai.chat.model.ChatModel
@@ -33,16 +30,6 @@ import java.nio.file.StandardOpenOption.*
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
-
-// Rhino is test-scoped. A successful parse does not certify GraalVM execution.
-private object PilotJavaScript : ServiceLanguage by JavaScript {
-    override fun check(source: String, schema: ServiceSchema): SourceCheck = try {
-        Parser().parse(source, "draft", 1)
-        SourceCheck.SyntaxChecked
-    } catch (e: EvaluatorException) {
-        SourceCheck.Rejected(e.details().take(480), e.lineNumber().takeIf { it > 0 }, e.columnNumber().takeIf { it > 0 })
-    }
-}
 
 internal fun languageReplay(route: String, fixture: ChangeFixture, source: String): FollowUpReport {
     val original = ServiceEnvironment(fixture.catalog, Unit::class.java, FollowUpReport::class.java)
@@ -97,7 +84,7 @@ class LanguagePilotTest {
             val diagnostic = assertInstanceOf(SourceCheck.Rejected::class.java, lisp.check("(let [x 1] x]"))
             assertEquals(1, diagnostic.line)
             assertTrue(checkNotNull(diagnostic.column) > 0)
-            val js = env.withLanguage(PilotJavaScript).languageServices
+            val js = env.withLanguage(ParsedJavaScript).languageServices
             assertEquals("accounts.history()", js.signatures.single().call)
             assertEquals(SourceCheck.SyntaxChecked, js.check("function main(input) { return 42; }"))
             assertInstanceOf(SourceCheck.Rejected::class.java, js.check("function main("))
@@ -290,7 +277,7 @@ class LanguagePilotTest {
         val request = job?.question ?: ((if (queryOnly) QUERY_CONTROL else QUESTION) + sqlHint)
         val question = if (guided) "$formattingGuide\n$request" else request
         val language = if (lisp) "Lisp" else "JavaScript"
-        val adapter = if (lisp) TypedLisp else PilotJavaScript
+        val adapter = if (lisp) TypedLisp else ParsedJavaScript
         var report: FollowUpReport? = null
         var outcome = "error"
         var detail: String? = null

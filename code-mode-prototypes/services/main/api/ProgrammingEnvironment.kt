@@ -10,6 +10,7 @@ import java.util.function.Function
 class ProgrammingEnvironment @JvmOverloads constructor(
     private val sandbox: ServiceSandbox,
     private val language: ServiceLanguage = sandbox.defaultLanguage,
+    private val checks: DraftChecks? = null,
     private val bindings: Function<OperationContext, ServiceCatalog>,
 ) : CodeModeProvider {
 
@@ -25,6 +26,7 @@ class ProgrammingEnvironment @JvmOverloads constructor(
         ))
         return CodeModeInvocation(
             ServicePrograms(context), sandbox, selected, language, registered = true, allApproved = scope != null,
+            checks = checks,
         )
     }
 }

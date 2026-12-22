@@ -18,6 +18,7 @@ class CodeModeInvocation internal constructor(
     private val registered: Boolean = false,
     private val selections: Map<String, ServiceCatalog> = emptyMap(),
     private val allApproved: Boolean = false,
+    private val checks: DraftChecks? = null,
 ) : CodeMode() {
     private fun next(
         sandbox: ServiceSandbox = this.sandbox,
@@ -25,7 +26,7 @@ class CodeModeInvocation internal constructor(
         language: ServiceLanguage = this.language,
         selections: Map<String, ServiceCatalog> = this.selections,
         allApproved: Boolean = this.allApproved,
-    ) = CodeModeInvocation(author, sandbox, catalog, language, registered, selections, allApproved)
+    ) = CodeModeInvocation(author, sandbox, catalog, language, registered, selections, allApproved, checks)
 
     /** The explicit path can install receivers once. Further selections reuse the original bindings and grants. */
     override fun withServices(vararg services: Any) = if (catalog == null) withServices(ServiceCatalog.of(*services))
@@ -109,7 +110,12 @@ class CodeModeInvocation internal constructor(
 
     private fun <O : Any> execute(task: String, environment: ServiceEnvironment<Unit, O>): Outcome<O> {
         sandbox.preflight(environment)?.let { return it }
-        val program = sandbox.author { author.write(environment, task) }
+        val program = sandbox.author {
+            author.write(environment, task, checks) {
+                // A correction discloses the selected schema and previous draft to the model again.
+                sandbox.preflight(environment)?.let { throw CodeModeException(it) }
+            }
+        }
         return sandbox.run(environment, program, Unit)
     }
 }
