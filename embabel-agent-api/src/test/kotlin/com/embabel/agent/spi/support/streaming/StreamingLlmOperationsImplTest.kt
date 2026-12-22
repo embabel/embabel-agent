@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.spi.support.streaming
 
+import com.embabel.agent.api.common.InteractionId
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.callback.ToolCallInspector
 import com.embabel.agent.core.support.LlmInteraction
@@ -50,10 +51,10 @@ class StreamingLlmOperationsImplTest {
             objectMapper = jacksonObjectMapper(),
             llmService = mockk<LlmService<*>>(relaxed = true),
             toolDecorator = mockk<ToolDecorator>(relaxed = true),
-            schemaGeneratorCustomizer = mockk<SchemaGeneratorCustomizer>(relaxed = true),
+            schemaGeneratorCustomizer = SchemaGeneratorCustomizer {},
             defaultMaxToolIterations = 20,
         )
-        val interaction = mockk<LlmInteraction>(relaxed = true)
+        val interaction = LlmInteraction(id = InteractionId("test"))
 
         val objectStream = operations.doTransformObjectStream(
             messages = listOf(UserMessage("test")),
