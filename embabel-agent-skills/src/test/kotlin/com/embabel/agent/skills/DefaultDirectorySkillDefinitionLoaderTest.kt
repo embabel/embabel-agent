@@ -333,6 +333,19 @@ class DefaultDirectorySkillDefinitionLoaderTest {
         assertTrue(skill.instructions!!.contains("\n\n\nLine 6"))
     }
 
+    @Test
+    fun `load skill from SKILL file starting with a UTF-8 byte order mark`() {
+        val skillDir = createSkillDirectory(
+            "bom-skill",
+            "\uFEFF---\nname: bom-skill\ndescription: Saved with a BOM\n---\nDo the thing"
+        )
+
+        val skill = loader.load(skillDir)
+
+        assertEquals("bom-skill", skill.name)
+        assertEquals("Do the thing", skill.instructions)
+    }
+
     private fun createSkillDirectory(
         name: String,
         skillMdContent: String,

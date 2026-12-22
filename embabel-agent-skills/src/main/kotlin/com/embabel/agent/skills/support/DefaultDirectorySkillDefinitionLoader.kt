@@ -121,18 +121,20 @@ class DefaultDirectorySkillDefinitionLoader(
 
     private fun findSkillFile(directory: Path): Path? {
         // SKILL.md is case-insensitive per the spec
-        return Files.list(directory)
-            .filter { Files.isRegularFile(it) }
-            .filter { it.fileName.toString().equals(SKILL_FILE_NAME, ignoreCase = true) }
-            .findFirst()
-            .orElse(null)
+        return Files.list(directory).use { stream ->
+            stream.filter { Files.isRegularFile(it) }
+                .filter { it.fileName.toString().equals(SKILL_FILE_NAME, ignoreCase = true) }
+                .findFirst()
+                .orElse(null)
+        }
     }
 
     private fun parseFrontmatterAndBody(
         content: String,
         file: Path,
     ): Pair<String, String> {
-        val lines = content.lines()
+        // Some editors save UTF-8 with a byte order mark, which would hide the opening delimiter
+        val lines = content.removePrefix("\uFEFF").lines()
 
         if (lines.isEmpty() || lines[0].trim() != FRONTMATTER_DELIMITER) {
             throw SkillLoadException("SKILL.md must start with YAML frontmatter (---): $file")
