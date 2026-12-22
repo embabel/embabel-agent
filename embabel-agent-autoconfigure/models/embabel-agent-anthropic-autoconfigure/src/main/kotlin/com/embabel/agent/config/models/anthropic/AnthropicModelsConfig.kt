@@ -227,13 +227,13 @@ class AnthropicModelsConfig(
     private fun createDefaultOptions(modelDef: AnthropicModelDefinition): AnthropicChatOptions {
         val caps = ClaudeCapabilities.of(modelDef.modelId)
         val tokenBudget = modelDef.thinking?.tokenBudget?.takeIf { it > 0 }
-        val thinkingModeDecision = caps.resolveThinking(tokenBudget)
+        val thinkingModeDecision = ClaudeCapabilities.resolveThinking(modelDef.modelId, tokenBudget)
         return AnthropicChatOptions.builder()
             .model(modelDef.modelId)
             .maxTokens(modelDef.maxTokens)
             .apply {
                 when (thinkingModeDecision) {
-                    is ThinkingMode.Omit        -> Unit // do not set "thinking" — Claude 5.1+ rejects thinking.type="disabled" with HTTP 400
+                    is ThinkingMode.Omit        -> Unit // do not set "thinking" — Claude 5.1+, Fable 5 and Mythos 5 reject thinking.type="disabled" with HTTP 400
                     is ThinkingMode.Disabled    -> thinkingDisabled()
                     is ThinkingMode.Adaptive    -> { thinkingAdaptive(ThinkingConfigAdaptive.Display.SUMMARIZED); effort(thinkingModeDecision.effort) }
                     is ThinkingMode.BudgetBased -> thinkingEnabled(thinkingModeDecision.budgetTokens)

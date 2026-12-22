@@ -74,7 +74,7 @@ object AnthropicOptionsConverter : OptionsConverter {
             isThinkingOptOut(options) -> thinkingOff(model)
             // Effort works with thinking on or off, so it leaves thinking at the model's default.
             effort != null && budget == null -> ThinkingMode.Omit
-            else -> caps.resolveThinking(budget)
+            else -> ClaudeCapabilities.resolveThinking(model, budget)
         }
         // An explicit effort wins over the effort a budget maps to.
         val outputEffort = if (ClaudeCapabilities.supportsEffort(model)) {

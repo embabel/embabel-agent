@@ -131,6 +131,13 @@ class AnthropicModelsConfigTest {
     }
 
     @Test
+    fun `models that reject disabled thinking get no thinking default`() {
+        for (modelId in listOf("claude-fable-5", "claude-mythos-5")) {
+            assertNull(build(AnthropicModelDefinition(name = "custom", modelId = modelId)).options.thinking, modelId)
+        }
+    }
+
+    @Test
     fun `prompt tokens are taken as already including cache tokens`() {
         val llm = build(AnthropicModelDefinition(name = "sonnet55", modelId = "claude-sonnet-5-5")).llm
         assertFalse(llm.promptTokensExcludeCache)
