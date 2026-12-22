@@ -15,7 +15,8 @@ CORE = {
     'ReadOnlyHostTest': 3, 'SpringControlSnapshotTest': 1, 'RemoteFramesTest': 8,
     'MethodSecurityIntegrationTest': 3, 'ServiceEvidenceTest': 4,
     'ProgrammingEnvironmentPolicyTest': 17, 'DeclaredScopeTest': 6, 'LanguageAdmissionTest': 4,
-    'ServiceScanTest': 6, 'TypedViewTest': 4,
+    'ServiceScanTest': 6, 'TypedViewTest': 4, 'JavaServiceTest': 2, 'TypeScriptDeclarationsTest': 3,
+    'LanguageServiceToolsTest': 2,
 }
 # Triage runs once with invocation selectors and once with an Action declaration in each lane.
 PAIRED = {
@@ -30,7 +31,7 @@ SCENARIOS = {'SplitPayoutTest': 1, 'TripperTest': 3, 'FulfillmentTest': 4}
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument('lane', choices=['local', 'remote', 'live', 'follow-up'])
+    cli.add_argument('lane', choices=['local', 'remote', 'live', 'follow-up', 'languages'])
     cli.add_argument('--reports', type=Path, default=Path(__file__).resolve().parents[1] / 'target' / 'surefire-reports')
     args = cli.parse_args()
     required = {**CORE, **PAIRED, **SCENARIOS, 'FollowUpActionTest': 1, 'FollowUpLoopsTest': 1,
@@ -49,13 +50,20 @@ def main():
         required = {'FollowUpActionTest': 3, 'FollowUpLoopsTest': 2}
         complete = set(required)
 
+    if args.lane == 'languages':
+        required = {'DraftChecksTest': 8, 'LanguageServerSessionTest': 5, 'LispDraftChecksTest': 2,
+                    'JavaServiceTest': 2, 'TypeScriptDeclarationsTest': 3, 'LanguageServiceToolsTest': 2,
+                    'LanguageSpendTest': 2}
+        # The paid panel is opt-in and cannot substitute for a deterministic control.
+        complete = set(required) - {'LanguageSpendTest'}
+
     ran = {}
     errors = []
     skipped = 0
     for report in sorted(args.reports.glob('TEST-*.xml')):
         suite = ET.parse(report).getroot()
         name = suite.attrib['name'].split('.')[-1]
-        if args.lane == 'follow-up' and name not in required:
+        if args.lane in ('follow-up', 'languages') and name not in required:
             continue
         if name in ran:
             errors.append(f'{name} has multiple reports')
@@ -65,6 +73,11 @@ def main():
         ran[name] = len(cases) - omitted
         if len(cases) != int(suite.attrib['tests']) or omitted != int(suite.attrib['skipped']):
             errors.append(f'{name} has inconsistent counts')
+        if args.lane == 'languages' and name == 'LanguageSpendTest':
+            executed = {case.attrib['name'] for case in cases if case.find('skipped') is None}
+            for control in ('faultTargetsTheBoundArgumentOnly', 'syntaxAloneLetsTheInvalidArgumentReachTheHost'):
+                if control not in executed:
+                    errors.append(f'{name} omitted {control}')
         if name in complete and omitted:
             errors.append(f'{name} skipped {omitted} required tests')
         if any(int(suite.attrib[key]) for key in ('errors', 'failures')) or any(

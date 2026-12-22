@@ -356,7 +356,7 @@ application choice and does not inherit the Action's scope.
 
 | Language | Call form for the same order count |
 | --- | --- |
-| JavaScript | `orderService.completed(customerId)` |
+| JavaScript and TypeScript | `orderService.completed(customerId)` |
 | Typed Lisp | `(orderService/completed orderService customerId)` |
 | SCI renewal worker | `(completed customerId)` |
 | SpEL renewal workers | `#completed(customerId)` |
@@ -367,7 +367,13 @@ A rejection can include a one-based line and column. The
 the selected methods and the report. The comparison harness supplies a
 syntax-only JavaScript checker. The ordinary JavaScript, SCI and SpEL adapters
 report `Unavailable`. Checking never runs the program or spends a service call.
-The caller decides how to respond to a diagnostic. Code Mode adds no retry here.
+Pass `DraftChecks(server, maxRepairs = 1)` when configuring the programming
+environment to require a successful check and allow one correction before
+execution. The [language service examples](language-services.md) show a
+JavaScript parser, a TypeScript compiler, a Lisp checker and the LSP interface.
+`prepare` returns the executable source on success. With TypeScript this is
+emitted JavaScript. The default invocation still requests one draft. A service
+or worker failure never starts a draft repair.
 
 See [scope and signature tests](../services/examples/languages/LanguageAdmissionTest.kt)
 and [how adapters separate authoring from execution](architecture.md#language-adapter).

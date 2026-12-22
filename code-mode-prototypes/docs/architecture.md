@@ -70,6 +70,7 @@ The [sandbox](../sandbox/main/api/Sandbox.kt) runs a program against a typed con
 | [`ServiceCatalog`](../services/main/api/ServiceCatalog.kt) | Build descriptions from opt-in methods and retain their actual receivers, including Spring proxies. Apply narrower selections before constructing the program contract. |
 | [`ServiceEnvironment`](../services/main/api/ServiceEnvironment.kt) | Describe one input and result contract, bind a fresh scope for each execution, track released calls and run the optional domain assessment. |
 | [`LanguageServices`](../services/main/api/LanguageServices.kt) | Offer instructions, call signatures, prefix completion and draft checks for one selected schema. |
+| [`LanguageServer`](../services/main/spi/LanguageServer.kt) | Prepare a draft against the selected schema, report a diagnostic or emit code for the configured execution target. |
 | [`ServiceLanguage`](../services/main/spi/ServiceLanguage.kt) | Define a versioned `id`, validate the schema, render instructions and call forms, optionally check drafts and link the source for execution. |
 | [`ProgramContract`](../sandbox/main/api/ProgramContract.kt) | Define the language, application version, compatible shapes, operations, required controls, deadline and host binding function. |
 | [`Sandbox`](../sandbox/main/api/Sandbox.kt) | Check admission, create one scope and host port, count calls, retain receipts and turn a provider result into a host outcome. |
@@ -85,25 +86,24 @@ spelling in each language. The Action and the Spring receiver stay the same.
    selected function descriptions and input and result shapes. The catalog
    keeps the receivers and authorization predicates. The language adapter
    gets the metadata. Never cache it across callers by language ID alone.
-2. The adapter checks the environment in `validate(schema)`. Its
-   `instructions(schema)` and `callForm(function)` describe the program to write.
-   An author can ask `check(source, schema)` for a diagnostic without a host port.
-   The pilot uses this for its explicitly bounded repairs.
-3. The sandbox checks the program fingerprint, language ID, source limit and
-   start policy before `link(source, schema)` prepares the worker source.
-   The Lisp runtime checks the program again with the actual input. A positive
-   draft check carries no execution authority.
+2. The runtime adapter validates the schema. A configured `LanguageServer`
+   must target the same language ID. Its instructions, signatures and checks
+   all see that schema. A native adapter keeps the checked text. A compiler
+   can emit a different language. TypeScript emits JavaScript.
+3. With `DraftChecks`, the author can send the previous draft and a bounded
+   diagnostic back for correction. The authoring policy runs again before
+   disclosure. The Spring authoring boundary covers all turns and checks.
+   Only a ready result proceeds to execution, once.
+4. The sandbox checks the executable program fingerprint, language ID, source
+   limit and start policy before `link(source, schema)` prepares the worker
+   source. The Lisp runtime checks the program again with the actual input.
+   A positive draft check carries no execution authority.
 
-Existing prototype language adapters must replace the separate functions,
-input and result arguments with `ServiceSchema` and implement `callForm`. A
-checker is optional. The Action API and wire contract are unchanged.
-
-The interface borrows completion, signature help and diagnostics from the
-[Language Server Protocol](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textDocument_signatureHelp).
-It works in process without an editor, workspace or language server. Completion
-matches a prefix against known service calls. Cursor-aware parsing, document
-versions and JSON-RPC would belong in an optional editor adapter. A connected
-server would see source and service metadata and would need its own disclosure policy.
+The optional [LSP session](../services/examples/languages/LanguageServerSession.kt)
+exposes scoped completion and pull diagnostics over in-process JSON-RPC messages.
+It has one virtual document. It can neither author nor run a program.
+[Language services](language-services.md) describes the contracts, limitations,
+execution tests and measurements.
 
 Supplied and retained programs bypass the author. For that reason `ServiceEnvironment.validate()` checks language compatibility independently of the prompt on generated, supplied and retained paths. The host also validates the name, arguments, permissions and call budget on every guest request. A contract check cannot predict whether a particular program computes the right answer.
 

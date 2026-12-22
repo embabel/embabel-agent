@@ -48,6 +48,7 @@ internal class FollowUpFixture(
     provider: SandboxProvider?,
     private val minimum: Int = 600,
     supportTeam: SupportTeam = SupportTeam(),
+    checks: DraftChecks? = null,
 ) : AutoCloseable {
     val spring = AnnotationConfigApplicationContext()
     data class Call(val name: String, val argument: String, val result: Any, val thread: Thread)
@@ -92,7 +93,7 @@ internal class FollowUpFixture(
 
     init {
         if (provider == null) spring.register(DefaultReads::class.java)
-        else spring.beanFactory.registerSingleton("environment", ProgrammingEnvironment(ServiceSandbox(provider)) { catalog })
+        else spring.beanFactory.registerSingleton("environment", ProgrammingEnvironment(ServiceSandbox(provider), checks = checks) { catalog })
         spring.register(FollowUpAgent::class.java)
         spring.refresh()
     }

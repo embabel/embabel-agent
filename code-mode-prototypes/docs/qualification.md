@@ -7,6 +7,20 @@ Older logs and the CSV retain the original package and trace names. When reprodu
 an exact revision, use its [original settings](alternatives.md#running-an-older-example)
 and build its matching framework snapshot.
 
+## Language services
+
+The [language service checks](language-services.md#reproduce) cover the Java
+and Kotlin APIs, LSP messages, preparation and execution in three languages,
+and a native tool validation error. The `languages` check fails if an optional
+compiler or runtime was missing. The paid model comparison and the fixed-draft
+timings have their own opt-ins and a separate [results checker](../tools/summarize-language-services.py).
+
+The [language services revision](https://github.com/embabel/embabel-agent/commit/f5e57ba9211dbd7c92ac94484f47bb644d818cf1)
+and the comparison fixtures in this update passed all 24 deterministic language tests
+across seven suites. The synthetic JavaScript control checked a denied SQL callback
+and no bean invocation. The live test ran separately. See the [clean and injected
+trials](language-services.md#what-it-cost) for all outcomes, including failures.
+
 ## Typed scopes and Spring discovery
 
 The [stock example](api-review.md#method-selection-from-descriptions) asks the same question

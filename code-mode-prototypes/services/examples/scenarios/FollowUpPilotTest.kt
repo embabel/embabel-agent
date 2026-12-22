@@ -248,7 +248,7 @@ internal fun runPilotAction(
 private data class PilotCustomer(val customer: String)
 private data class PilotQuery(val statement: String, val region: String, val minimum: Int)
 
-private fun pilotTools(fixture: FollowUpFixture): List<Tool> = fixture.catalog.functions.map { fn ->
+internal fun pilotTools(fixture: FollowUpFixture): List<Tool> = fixture.catalog.functions.map { fn ->
     require(!fn.isWrite)
     val count = AtomicInteger()
     val schema = if (fn.name == "sql") PilotQuery::class.java else PilotCustomer::class.java

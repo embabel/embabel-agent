@@ -14,6 +14,13 @@ separately. [API and build instructions](docs/review-guide.md) ·
 [Framework comparison](docs/framework-comparison.md) ·
 [Design review slides](docs/code-mode-review.pdf)
 
+## Can the model fix a program before it runs?
+
+[Language services and the cost of a correction](docs/language-services.md)
+compares JavaScript, TypeScript, typed Lisp and the default Embabel tool loop.
+It includes the API, provider SPI, an in-process LSP example and fresh model
+measurements. A program can pass a compiler check and still choose the wrong calls.
+
 ## Can we run without a worker?
 
 The [typed Lisp pilot](docs/typed-lisp-pilot.md) adds an opt-in JVM default for

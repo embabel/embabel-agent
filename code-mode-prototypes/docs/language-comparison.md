@@ -20,7 +20,9 @@ application's own requests before picking a default for everyone.
 The numbers below describe the prompts at [the measured revision](https://github.com/embabel/embabel-agent/tree/9d56064969dbb5d0e7ceb87f8432e5d0cda6a4b7/code-mode-prototypes).
 The [language services prototype](api-review.md#what-can-the-author-call)
 subsequently removed placeholder calls and added the expected Lisp result type.
-We have no new accuracy or cost measurements for those edits.
+See the [follow-up experiment](language-services.md) for new measurements
+on a single SQL and service request. It uses the actual Action authoring path
+and one optional correction. It does not repeat this whole suite.
 
 ## Require a program
 

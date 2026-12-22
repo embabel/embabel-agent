@@ -10,14 +10,16 @@ build commands and execution requirements.
 | Decision | Recommendation | Evidence |
 | --- | --- | --- |
 | API ownership | Keep scope resolution and outcomes in Agent. Package execution providers separately. | [Provider contract](architecture.md) |
-| Default execution | Start with bounded calculations over projected data. Require an explicit worker for callbacks. | [Local execution](local-execution.md) |
+| Default execution | Evaluate a limited in-JVM Lisp default in an opt-in read package. Require an explicit worker when process isolation is needed. | [Typed Lisp pilot](typed-lisp-pilot.md) |
+| Draft checks | Should the public provider contract cover preparation and diagnostics while keeping the LSP transport optional? Measure one correction against conventional tool recovery. | [JavaScript, TypeScript, Lisp and tools](language-services.md) |
 | Write access | Require a recovery policy for every operation that can commit an effect. | [Duplicate shipping labels](qualification.md#one-action-history-entry-two-commits) |
 
 ## Provider options
 
 | Execution choice | What a developer can rely on | What still needs review |
 | --- | --- | --- |
-| [Bounded arithmetic](../providers/integer/README.md) | A closed set of integer operations over one supplied value, with bounded source, steps and stack. No loops, host calls, service objects, reflection or I/O in the language. | It shares the application's process, memory and failure modes. Bound request size and concurrency before evaluation. Independently check any consequential result. |
+| [Typed Lisp](typed-lisp-pilot.md) | Typed expressions can call selected read services from the JVM. | The interpreter shares memory with the application. Confirm distribution, maintenance and workload fit before offering a default. |
+| [Bounded arithmetic fixture](../providers/integer/README.md) | A closed set of integer operations over one supplied value, with bounded source, steps and stack. No loops, host calls, service objects, reflection or I/O in the language. | It shares the application's process, memory and failure modes. Bound request size and concurrency before evaluation. Independently check any consequential result. |
 | [Isolated JavaScript in process](../providers/javascript-isolate/README.md) | The tested GraalVM `UNTRUSTED` configuration uses a fresh guest VM inside a stock JDK 25 process. JSON enters and a checked integer leaves. No callbacks. | Deployment needs a matching native image. CPU and heap budgets have limits. Validate each supported platform. |
 | [GraalVM service worker](../providers/javascript-isolate/README.md#service-worker) | A JDK 25 child runs JavaScript with `UNTRUSTED`. The host checks JSON callbacks and dispatches to scoped Spring proxies on the caller thread. | Protect the native image and extraction path, cap concurrent workers and restrict the OS account. A `NO_NETWORK` requirement is refused. |
 | Local JavaScript fixture | [Rhino](../sandbox/examples/worker/RhinoProvider.kt) runs in a child JVM with a watchdog. | The child has the user's OS authority. Use trusted fixtures and synthetic data. It cannot satisfy `NO_NETWORK`. |
@@ -32,10 +34,11 @@ val score = IntegerExpressions.evaluate("input 3 * 10 + 0 max 100 min", 12L)
 ```
 
 Keep the two entry points distinct. Direct evaluation is appropriate for a closed data
-language. [The sandbox contract][contract] always requires a separate process, host-mediated
-calls and a worker timeout. The `LocalIntegerProvider` runs the same arithmetic
-in a fresh JVM. Refuse a missing language or control. Never fall back to an in-process
-engine or silently switch providers. The [value API](../sandbox/main/api/ValueSandbox.kt) has a
+language. The [worker contract][contract] requires a separate process, host-mediated
+calls and a worker timeout. The `LocalIntegerProvider` exercises that contract
+in a fresh JVM. The checked interpreter profile supports host-mediated reads
+in the current JVM. Refuse a missing language or required control. Never switch
+profiles on failure. The [value API](../sandbox/main/api/ValueSandbox.kt) has a
 separate program binding. It cannot accept a worker program, invoke service methods or use an
 ambient SpEL, SCI or JVM interpreter.
 
@@ -124,7 +127,8 @@ compatible versions and run the shared suite against every supported combination
 
 1. Embabel framework. The native entry point, registration, provider lookup and evidence types are in the Agent API. Extract the remaining standalone API, host policy and both
    worker SPIs. The [`ValueEvaluator`](../sandbox/main/spi/ValueEvaluator.kt)
-   SPI takes source and projected JSON with no host port. [`ServiceLanguage`][language] validates the contract, describes the calling convention
+   SPI takes source and projected JSON with no host port. [`LanguageServer`](../services/main/spi/LanguageServer.kt)
+   prepares a draft against a scoped schema. [`ServiceLanguage`][language] validates the contract, describes the calling convention
    and links source. [`SandboxProvider`][provider] advertises a versioned language and controls,
    starts an attempt, uses a synchronous host port one call at a time, and returns a handle
    for completion, cancellation and cleanup.
@@ -136,9 +140,10 @@ compatible versions and run the shared suite against every supported combination
    stale authority, malformed replies, call limits, late callbacks, loss and write evidence.
    Passing them establishes protocol behavior. Verify isolation and resource limits separately
    for each deployment.
-4. Ship the bounded evaluator and isolated workers in separate provider repositories. Each owns its runtime dependencies, packaging, transport,
-   limits and compatibility declarations. Bundle only the bounded evaluator in the proposed
-   starter. Keep general execution opt-in.
+4. Package qualified language services and runtimes separately. Each needs a maintainer for
+   dependencies, security fixes, packaging, transport and compatibility. Keep the arithmetic
+   fixture in tests. Evaluate typed Lisp for an opt-in read starter with a clean JVM install.
+   Keep the remote Docker recipe operator-managed.
 
 ## Local review tests
 
