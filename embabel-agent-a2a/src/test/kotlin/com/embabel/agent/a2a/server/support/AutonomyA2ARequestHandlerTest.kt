@@ -32,31 +32,84 @@ import io.a2a.spec.TaskIdParams
 import io.a2a.spec.TaskNotCancelableError
 import io.a2a.spec.TaskNotFoundError
 import io.a2a.spec.TaskQueryParams
+import io.a2a.spec.TaskResubscriptionRequest
 import io.a2a.spec.TaskState
 import io.a2a.spec.TaskStatusUpdateEvent
 import io.a2a.spec.TextPart
+import io.a2a.spec.UnsupportedOperationError
+import io.micrometer.observation.Observation
+import io.micrometer.observation.ObservationHandler
+import io.micrometer.observation.ObservationRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.spyk
+import io.mockk.verify
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import tools.jackson.databind.PropertyNamingStrategies
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.kotlinModule
 
 class AutonomyA2ARequestHandlerTest {
 
     private val autonomy = mockk<Autonomy>(relaxed = true)
     private val taskStateManager = TaskStateManager()
-    private val handler = AutonomyA2ARequestHandler(
+    private val handler = handlerWith(taskStateManager)
+
+    private fun handlerWith(
+        taskStateManager: TaskStateManager,
+        objectMapperHolder: EmbabelObjectMapperHolder = EmbabelObjectMapperHolder.createDefault(),
+        observationRegistry: ObservationRegistry = ObservationRegistry.NOOP,
+    ) = AutonomyA2ARequestHandler(
         autonomy = autonomy,
         agenticEventListener = mockk<AgenticEventListener>(relaxed = true),
-        streamingHandler = A2AStreamingHandler(EmbabelObjectMapperHolder.createDefault(), taskStateManager),
+        streamingHandler = A2AStreamingHandler(objectMapperHolder, taskStateManager),
         taskStateManager = taskStateManager,
+        observationRegistry = observationRegistry,
+        objectMapperHolder = objectMapperHolder,
     )
 
     @Nested
     inner class MessageSend {
+
+        @Test
+        fun `writes the result artifact with the platform object mapper`() {
+            val platformMapper = JsonMapper.builder()
+                .addModule(kotlinModule())
+                .propertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE)
+                .build()
+            val handler = handlerWith(taskStateManager, EmbabelObjectMapperHolder(platformMapper))
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution(Refund(orderId = "o-1"))
+
+            val task = handler.handleJsonRpc(sendMessage("task-mapper", "hello")).result as Task
+
+            val data = (task.artifacts.single().parts.single() as DataPart).data
+            assertEquals(mapOf("order_id" to "o-1"), data["output"])
+        }
+
+        @Test
+        fun `send and get preserve application JSON in the task artifact`() {
+            val mapper = EmbabelObjectMapperHolder.createDefault().get()
+            val output = mapper.readTree("""{"amount":120,"labels":["refund",null]}""")
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution(output)
+
+            val sent = handler.handleJsonRpc(sendMessage("task-json", "hello"))
+            val fetched = handler.handleJsonRpc(GetTaskRequest("req-2", TaskQueryParams("task-json")))
+
+            for (response in listOf(sent, fetched)) {
+                val wireJson = io.a2a.util.Utils.OBJECT_MAPPER.writeValueAsString(response)
+                assertEquals(output, mapper.readTree(wireJson).at("/result/artifacts/0/parts/0/data/output"))
+            }
+        }
 
         @Test
         fun `uses every text part of a multi-part message as the intent`() {
@@ -95,6 +148,18 @@ class AutonomyA2ARequestHandlerTest {
         }
 
         @Test
+        fun `returns internal error and fails the task when the agent throws an Error`() {
+            every { autonomy.chooseAndRunAgent(any(), any()) } throws NotImplementedError("not yet")
+
+            val response = handler.handleJsonRpc(sendMessage("task-1", "hello"))
+
+            assertInstanceOf(InternalError::class.java, response.error)
+            assertEquals("req-1", response.id)
+            val task = handler.handleJsonRpc(GetTaskRequest("req-2", TaskQueryParams("task-1"))).result as Task
+            assertEquals(TaskState.FAILED, task.status.state)
+        }
+
+        @Test
         fun `completed task can be read back with tasks get`() {
             every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
             handler.handleJsonRpc(sendMessage("task-1", "hello"))
@@ -115,6 +180,85 @@ class AutonomyA2ARequestHandlerTest {
             val response = handler.handleJsonRpc(GetTaskRequest("req-2", TaskQueryParams("task-1")))
 
             assertEquals(TaskState.FAILED, (response.result as Task).status.state)
+        }
+
+        @Test
+        fun `task fails when the launch fails before the agent runs`() {
+            // Starting the request's observation throws: the launch fails after the task is registered as running
+            val failingHandler = handlerWith(taskStateManager, observationRegistry = observationThatFailsToStart())
+
+            val response = failingHandler.handleJsonRpc(sendMessage("task-1", "hello"))
+
+            assertInstanceOf(InternalError::class.java, response.error)
+            assertEquals("req-1", response.id)
+            // The task does not stay working, which would refuse every later message as already running
+            assertFalse(taskStateManager.isTaskActive("task-1"))
+            verify(exactly = 0) { autonomy.chooseAndRunAgent(any(), any()) }
+        }
+
+        @Test
+        fun `a message sent to a running task is rejected and the task keeps running`() {
+            blockAgent()
+            val first = CompletableFuture.supplyAsync({ handler.handleJsonRpc(sendMessage("task-1", "hello")) }, virtualThreads)
+            assertTrue(agentStarted.await(5, TimeUnit.SECONDS))
+
+            try {
+                // On its own thread: a second agent run would block until the first agent is released
+                val second = CompletableFuture
+                    .supplyAsync({ handler.handleJsonRpc(SendMessageRequest("req-2", params("task-1", "again"))) }, virtualThreads)
+                    .get(5, TimeUnit.SECONDS)
+
+                // The client learns that its message was not delivered, and the running task is left untouched
+                assertInstanceOf(UnsupportedOperationError::class.java, second.error)
+                assertEquals("req-2", second.id)
+                assertTrue(taskStateManager.isTaskActive("task-1"))
+            } finally {
+                finishAgent.countDown()
+            }
+
+            val task = first.get(5, TimeUnit.SECONDS).result as Task
+            assertEquals(TaskState.COMPLETED, task.status.state)
+            verify(exactly = 1) { autonomy.chooseAndRunAgent(any(), any()) }
+        }
+    }
+
+    @Nested
+    inner class MessageSendResubscribe {
+
+        @Test
+        fun `resubscriber receives the result of a running message send task`() {
+            blockAgent()
+            Thread.startVirtualThread { handler.handleJsonRpc(sendMessage("task-1", "hello")) }
+            assertTrue(agentStarted.await(5, TimeUnit.SECONDS))
+            val resubscriber = resubscribe(handler, "task-1")
+
+            finishAgent.countDown()
+
+            assertEquals(listOf("completed"), resubscriber.awaitClosed().states())
+        }
+
+        @Test
+        fun `resubscriber receives the failure of a running message send task`() {
+            blockAgent { throw IllegalStateException("boom") }
+            Thread.startVirtualThread { handler.handleJsonRpc(sendMessage("task-1", "hello")) }
+            assertTrue(agentStarted.await(5, TimeUnit.SECONDS))
+            val resubscriber = resubscribe(handler, "task-1")
+
+            finishAgent.countDown()
+
+            assertEquals(listOf("failed"), resubscriber.awaitClosed().states())
+        }
+
+        @Test
+        fun `resubscriber receives the failure when the agent throws an Error`() {
+            blockAgent { throw NotImplementedError("not yet") }
+            Thread.startVirtualThread { runCatching { handler.handleJsonRpc(sendMessage("task-1", "hello")) } }
+            assertTrue(agentStarted.await(5, TimeUnit.SECONDS))
+            val resubscriber = resubscribe(handler, "task-1")
+
+            finishAgent.countDown()
+
+            assertEquals(listOf("failed"), resubscriber.awaitClosed().states())
         }
     }
 
@@ -156,6 +300,41 @@ class AutonomyA2ARequestHandlerTest {
     inner class MessageStream {
 
         @Test
+        fun `a message streamed to a running task is rejected and the task keeps running`() {
+            blockAgent()
+            val first = startStream(handler, "task-1")
+
+            val second = SseCapture(handler.handleJsonRpcStream(SendStreamingMessageRequest("req-2", params("task-1", "again"))))
+
+            // The client learns that its message was not delivered, rather than watching a task that never sees it
+            val rejection = second.awaitClosed().events().single()
+            assertEquals(-32004, rejection.path("error").path("code").asInt(), "Rejection: $rejection")
+            assertEquals("req-2", rejection.path("id").asString())
+            // The running task is left untouched
+            assertTrue(taskStateManager.isTaskActive("task-1"))
+            assertEquals(listOf(TaskState.WORKING, TaskState.WORKING), statusUpdates("task-1").map { it.status.state })
+
+            finishAgent.countDown()
+
+            assertEquals(listOf("working", "working", "completed"), first.awaitClosed().states())
+            verify(exactly = 1) { autonomy.chooseAndRunAgent(any(), any()) }
+        }
+
+        @Test
+        fun `task fails and its stream closes when the launch fails before the agent runs`() {
+            // Starting the stream's observation throws: the launch fails after the task is registered as running
+            val failingHandler = handlerWith(taskStateManager, observationRegistry = observationThatFailsToStart())
+
+            val failed = SseCapture(failingHandler.handleJsonRpcStream(SendStreamingMessageRequest("req-1", params("task-1", "hello"))))
+
+            // The task does not stay working, which would refuse every later message as already running:
+            // it fails, and its stream closes
+            assertEquals(listOf("failed"), failed.awaitClosed().states())
+            assertFalse(taskStateManager.isTaskActive("task-1"))
+            verify(exactly = 0) { autonomy.chooseAndRunAgent(any(), any()) }
+        }
+
+        @Test
         fun `error status update is final`() {
             every { autonomy.chooseAndRunAgent(any(), any()) } throws boom()
 
@@ -164,6 +343,18 @@ class AutonomyA2ARequestHandlerTest {
             val last = awaitStatusUpdates("task-1").last()
             assertEquals(TaskState.FAILED, last.status.state)
             assertTrue(last.isFinal)
+        }
+
+        @Test
+        fun `task fails and every stream closes when the agent throws an Error`() {
+            blockAgent { throw NotImplementedError("not yet") }
+            val original = startStream(handler, "task-1")
+            val resubscriber = resubscribe(handler, "task-1")
+
+            finishAgent.countDown()
+
+            assertEquals(listOf("working", "working", "failed"), resubscriber.awaitClosed().states())
+            assertEquals(listOf("working", "working", "failed"), original.awaitClosed().states())
         }
 
         @Test
@@ -191,6 +382,122 @@ class AutonomyA2ARequestHandlerTest {
             assertEquals("first\nsecond", intent.captured)
         }
 
+        @Test
+        fun `resubscriber receives the final event when the agent finishes`() {
+            blockAgent()
+            val original = startStream(handler, "task-1")
+            val resubscriber = resubscribe(handler, "task-1")
+
+            finishAgent.countDown()
+
+            assertEquals(listOf("working", "working", "completed"), resubscriber.awaitClosed().states())
+            assertEquals(listOf("working", "working", "completed"), original.awaitClosed().states())
+        }
+
+        @Test
+        fun `resubscriber receives the final event when the agent finishes during the replay`() {
+            val spiedTaskStateManager = spyk(TaskStateManager())
+            val racingHandler = handlerWith(spiedTaskStateManager)
+            blockAgent()
+            startStream(racingHandler, "task-1")
+            val firstCheck = AtomicBoolean(true)
+            every { spiedTaskStateManager.isTaskActive("task-1") } answers {
+                if (firstCheck.getAndSet(false)) {
+                    finishAgent.countDown()
+                    awaitFinalState(spiedTaskStateManager, "task-1", Duration.ofMillis(200))
+                }
+                callOriginal()
+            }
+
+            val resubscriber = resubscribe(racingHandler, "task-1")
+
+            assertEquals(listOf("working", "working", "completed"), resubscriber.awaitClosed().states())
+        }
+
+        @Test
+        fun `task completes and can be replayed when the client disconnects before the agent finishes`() {
+            blockAgent()
+            startStream(handler, "task-1").disconnect()
+
+            finishAgent.countDown()
+
+            assertEquals(TaskState.COMPLETED, awaitStatusUpdates("task-1").last().status.state)
+            assertNotNull(taskStateManager.getTaskInfo("task-1")!!.completedAt)
+            assertEquals(listOf("working", "working", "completed"), resubscribe(handler, "task-1").awaitClosed().states())
+        }
+
+        @Test
+        fun `replaying a finished task repeatedly leaves its history and retention unchanged`() {
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
+            handler.handleJsonRpcStream(SendStreamingMessageRequest("req-1", params("task-1", "hello")))
+            val events = awaitStatusUpdates("task-1")
+            val completedAt = taskStateManager.getTaskInfo("task-1")!!.completedAt
+
+            repeat(2) {
+                assertEquals(listOf("working", "working", "completed"), resubscribe(handler, "task-1").awaitClosed().states())
+            }
+
+            assertEquals(events, statusUpdates("task-1"))
+            assertEquals(completedAt, taskStateManager.getTaskInfo("task-1")!!.completedAt)
+        }
+
+        @Test
+        fun `concurrent streams with the same request id each receive only their own task`() {
+            blockAgent()
+            val first = SseCapture(handler.handleJsonRpcStream(SendStreamingMessageRequest("req-1", params("task-1", "hello"))))
+            val second = SseCapture(handler.handleJsonRpcStream(SendStreamingMessageRequest("req-1", params("task-2", "hello"))))
+
+            finishAgent.countDown()
+
+            assertEquals(setOf("task-1"), taskIdsOf(first.awaitClosed()))
+            assertEquals(setOf("task-2"), taskIdsOf(second.awaitClosed()))
+            assertEquals(listOf("working", "working", "completed"), first.states())
+            assertEquals(listOf("working", "working", "completed"), second.states())
+        }
+
+        @Test
+        fun `resubscribing with the request id of the original stream keeps both streams`() {
+            blockAgent()
+            val original = startStream(handler, "task-1")
+            val resubscriber = SseCapture(handler.handleJsonRpcStream(TaskResubscriptionRequest("req-1", TaskIdParams("task-1"))))
+
+            finishAgent.countDown()
+
+            assertEquals(listOf("working", "working", "completed"), resubscriber.awaitClosed().states())
+            assertEquals(listOf("working", "working", "completed"), original.awaitClosed().states())
+        }
+
+        @Test
+        fun `stream events answer with the request id as sent`() {
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
+
+            val stream = SseCapture(handler.handleJsonRpcStream(SendStreamingMessageRequest(7, params("task-1", "hello"))))
+            val resubscriber = SseCapture(handler.handleJsonRpcStream(TaskResubscriptionRequest(8, TaskIdParams("task-1"))))
+
+            val streamIds = stream.awaitClosed().events().map { it.path("id") }
+            assertTrue(streamIds.all { it.isNumber && it.asInt() == 7 }, "Stream ids: $streamIds")
+            val resubscriberIds = resubscriber.awaitClosed().events().map { it.path("id") }
+            assertTrue(resubscriberIds.all { it.isNumber && it.asInt() == 8 }, "Resubscriber ids: $resubscriberIds")
+        }
+
+        private fun taskIdsOf(capture: SseCapture): Set<String> =
+            capture.events().map { it.path("result").path("taskId").asString() }.toSet()
+
+        private fun startStream(handler: AutonomyA2ARequestHandler, taskId: String): SseCapture {
+            val capture = SseCapture(
+                handler.handleJsonRpcStream(SendStreamingMessageRequest("req-1", params(taskId, "hello")))
+            )
+            assertTrue(agentStarted.await(5, TimeUnit.SECONDS))
+            return capture
+        }
+
+        private fun awaitFinalState(taskStateManager: TaskStateManager, taskId: String, timeout: Duration) {
+            val deadline = Instant.now().plus(timeout)
+            while (taskStateManager.getTaskInfo(taskId)?.currentState?.isFinal != true && Instant.now().isBefore(deadline)) {
+                Thread.sleep(10)
+            }
+        }
+
         private fun statusUpdates(taskId: String): List<TaskStatusUpdateEvent> =
             taskStateManager.getTaskEvents(taskId).filterIsInstance<TaskStatusUpdateEvent>()
 
@@ -202,6 +509,31 @@ class AutonomyA2ARequestHandlerTest {
             }
             return statusUpdates(taskId)
         }
+    }
+
+    private val agentStarted = CountDownLatch(1)
+    private val virtualThreads = Executors.newVirtualThreadPerTaskExecutor()
+    private val finishAgent = CountDownLatch(1)
+
+    private fun blockAgent(result: () -> AgentProcessExecution = { execution("done") }) {
+        every { autonomy.chooseAndRunAgent(any(), any()) } answers {
+            agentStarted.countDown()
+            check(finishAgent.await(10, TimeUnit.SECONDS)) { "Agent was not released" }
+            result()
+        }
+    }
+
+    private fun resubscribe(handler: AutonomyA2ARequestHandler, taskId: String) =
+        SseCapture(handler.handleJsonRpcStream(TaskResubscriptionRequest("req-2", TaskIdParams(taskId))))
+
+    /** An observation registry whose observations throw when they start, failing the launch of a task. */
+    private fun observationThatFailsToStart() = ObservationRegistry.create().apply {
+        observationConfig().observationHandler(object : ObservationHandler<Observation.Context> {
+            override fun supportsContext(context: Observation.Context) = true
+            override fun onStart(context: Observation.Context) {
+                throw IllegalStateException("observation failed").apply { stackTrace = emptyArray() }
+            }
+        })
     }
 
     /** A deliberate agent failure, without stack frames: the handler's ERROR log stays one line. */
@@ -224,3 +556,5 @@ class AutonomyA2ARequestHandlerTest {
         null,
     )
 }
+
+private data class Refund(val orderId: String)

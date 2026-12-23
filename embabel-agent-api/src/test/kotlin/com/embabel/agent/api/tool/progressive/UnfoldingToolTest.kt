@@ -278,7 +278,7 @@ class UnfoldingToolTest {
         }
 
         @Test
-        fun `strategy replaces UnfoldingTool with inner tools`() {
+        fun `strategy replaces UnfoldingTool with inner tools and a guide tool`() {
             val innerTool = MockTool("inner", "Inner tool") { Tool.Result.text("inner") }
             val matryoshka = UnfoldingTool.of(
                 name = "outer",
@@ -302,9 +302,8 @@ class UnfoldingToolTest {
             val result = strategy.evaluate(context)
 
             Assertions.assertTrue(result.hasChanges())
-            // Only inner tools are injected (no guide tool)
-            Assertions.assertEquals(1, result.toolsToAdd.size)
-            Assertions.assertTrue(result.toolsToAdd.any { it.definition.name == "inner" })
+            // Inner tool `inner`, plus guide tool `outer` (the facade's name)
+            Assertions.assertEquals(listOf("inner", "outer"), result.toolsToAdd.map { it.definition.name })
             Assertions.assertEquals(1, result.toolsToRemove.size)
             Assertions.assertEquals("outer", result.toolsToRemove[0].definition.name)
         }
@@ -336,9 +335,9 @@ class UnfoldingToolTest {
             val result = strategy.evaluate(context)
 
             Assertions.assertTrue(result.hasChanges())
-            // removeOnInvoke is deprecated and ignored — only inner tools injected
-            Assertions.assertEquals(1, result.toolsToAdd.size)
-            Assertions.assertTrue(result.toolsToAdd.any { it.definition.name == "inner" })
+            // removeOnInvoke is deprecated and ignored.
+            // Inner tool `inner`, plus guide tool `persistent` (the facade's name)
+            Assertions.assertEquals(listOf("inner", "persistent"), result.toolsToAdd.map { it.definition.name })
             Assertions.assertEquals(1, result.toolsToRemove.size)
         }
 
@@ -371,9 +370,8 @@ class UnfoldingToolTest {
             val strategy = UnfoldingToolInjectionStrategy()
             val result = strategy.evaluate(context)
 
-            // Only selected tool (no guide tool)
-            Assertions.assertEquals(1, result.toolsToAdd.size)
-            Assertions.assertTrue(result.toolsToAdd.any { it.definition.name == "tool1" })
+            // Only the selected inner tool `tool1`, plus guide tool `selector` (the facade's name)
+            Assertions.assertEquals(listOf("tool1", "selector"), result.toolsToAdd.map { it.definition.name })
         }
 
         @Test
@@ -405,7 +403,7 @@ class UnfoldingToolTest {
         }
 
         @Test
-        fun `strategy injects inner tools`() {
+        fun `strategy injects inner tools and a guide tool`() {
             val innerTool1 = MockTool("count", "Count records") { Tool.Result.text("5") }
             val innerTool2 = MockTool("getValues", "Get distinct values") { Tool.Result.text("[]") }
             val matryoshka = UnfoldingTool.of(
@@ -429,10 +427,11 @@ class UnfoldingToolTest {
             val strategy = UnfoldingToolInjectionStrategy()
             val result = strategy.evaluate(context)
 
-            // Should inject only inner tools (no guide tool)
-            Assertions.assertEquals(2, result.toolsToAdd.size)
-            Assertions.assertTrue(result.toolsToAdd.any { it.definition.name == "count" })
-            Assertions.assertTrue(result.toolsToAdd.any { it.definition.name == "getValues" })
+            // Inner tools `count` and `getValues`, plus guide tool `composer_stats` (the facade's name)
+            Assertions.assertEquals(
+                listOf("count", "getValues", "composer_stats"),
+                result.toolsToAdd.map { it.definition.name },
+            )
         }
 
         @Test
@@ -490,12 +489,47 @@ class UnfoldingToolTest {
             val result = strategy.evaluate(context)
 
             Assertions.assertTrue(result.hasChanges())
-            Assertions.assertEquals(1, result.toolsToAdd.size)
-            Assertions.assertTrue(result.toolsToAdd.any { it.definition.name == "inner" })
+            // Exclusive mode also adds the guide tool.
+            // Inner tool `inner`, plus guide tool `exclusive_tool` (the facade's name)
+            Assertions.assertEquals(listOf("inner", "exclusive_tool"), result.toolsToAdd.map { it.definition.name })
             // All current tools should be removed (both the exclusive tool and the sibling)
             Assertions.assertEquals(2, result.toolsToRemove.size)
             Assertions.assertTrue(result.toolsToRemove.any { it.definition.name == "exclusive_tool" })
             Assertions.assertTrue(result.toolsToRemove.any { it.definition.name == "sibling" })
+        }
+
+        @Test
+        fun `exclusive UnfoldingTool returns a copy of the current tools to remove`() {
+            val innerTool = MockTool("inner", "Inner tool") { Tool.Result.text("inner") }
+            val siblingTool = MockTool("sibling", "Sibling tool") { Tool.Result.text("sibling") }
+            val exclusiveTool = UnfoldingTool.of(
+                name = "exclusive_tool",
+                description = "Exclusive tool",
+                innerTools = listOf(innerTool),
+                exclusive = true,
+            )
+            val currentTools = mutableListOf<Tool>(exclusiveTool, siblingTool)
+            val context = ToolInjectionContext(
+                conversationHistory = emptyList(),
+                currentTools = currentTools,
+                lastToolCall = ToolCallResult(
+                    toolName = "exclusive_tool",
+                    toolInput = "{}",
+                    result = "Tools now available: inner",
+                    resultObject = null,
+                ),
+                iterationCount = 1,
+            )
+
+            val result = UnfoldingToolInjectionStrategy().evaluate(context)
+            // The caller empties its own tool list after asking the strategy
+            currentTools.clear()
+
+            // The tools to remove are a copy, so they are still there
+            Assertions.assertEquals(
+                listOf("exclusive_tool", "sibling"),
+                result.toolsToRemove.map { it.definition.name },
+            )
         }
 
         @Test
@@ -525,11 +559,40 @@ class UnfoldingToolTest {
             val result = strategy.evaluate(context)
 
             Assertions.assertTrue(result.hasChanges())
-            Assertions.assertEquals(1, result.toolsToAdd.size)
-            Assertions.assertTrue(result.toolsToAdd.any { it.definition.name == "inner" })
+            // Inner tool `inner`, plus guide tool `non_exclusive_tool` (the facade's name)
+            Assertions.assertEquals(listOf("inner", "non_exclusive_tool"), result.toolsToAdd.map { it.definition.name })
             // Only the parent tool should be removed, not the sibling
             Assertions.assertEquals(1, result.toolsToRemove.size)
             Assertions.assertEquals("non_exclusive_tool", result.toolsToRemove[0].definition.name)
+        }
+
+        @Test
+        fun `strategy adds no guide when an inner tool has the facade's name`() {
+            val sameName = MockTool("search", "Search") { Tool.Result.text("search") }
+            val deep = MockTool("search_deep", "Deep search") { Tool.Result.text("deep") }
+            val facade = UnfoldingTool.of(
+                name = "search",
+                description = "Search tools",
+                innerTools = listOf(sameName, deep),
+            )
+
+            val context = ToolInjectionContext(
+                conversationHistory = emptyList(),
+                currentTools = listOf(facade),
+                lastToolCall = ToolCallResult(
+                    toolName = "search",
+                    toolInput = "{}",
+                    result = "Tools now available: search, search_deep",
+                    resultObject = null,
+                ),
+                iterationCount = 1,
+            )
+
+            val result = UnfoldingToolInjectionStrategy().evaluate(context)
+
+            // Inner tool `search` has the facade's name, so no guide tool is added.
+            // A guide tool would be a second tool named `search`.
+            Assertions.assertEquals(listOf("search", "search_deep"), result.toolsToAdd.map { it.definition.name })
         }
 
     }
@@ -591,9 +654,8 @@ class UnfoldingToolTest {
 
             val result = chained.evaluate(context)
 
-            // Only inner tool (no guide tool)
-            Assertions.assertEquals(1, result.toolsToAdd.size)
-            Assertions.assertTrue(result.toolsToAdd.any { it.definition.name == "inner" })
+            // Inner tool `inner`, plus guide tool `outer` (the facade's name)
+            Assertions.assertEquals(listOf("inner", "outer"), result.toolsToAdd.map { it.definition.name })
             Assertions.assertEquals(1, result.toolsToRemove.size)
         }
     }
@@ -659,7 +721,7 @@ class UnfoldingToolTest {
     inner class ToolLoopIntegrationTest {
 
         @Test
-        fun `tool loop removes UnfoldingTool and adds inner tools`() {
+        fun `tool loop removes UnfoldingTool and adds inner tools and a guide tool`() {
             val innerTool = MockTool("query", "Query database") {
                 Tool.Result.text("""{"rows": 5}""")
             }
@@ -694,9 +756,8 @@ class UnfoldingToolTest {
             )
 
             Assertions.assertEquals("Found 5 rows in the database.", result.result)
-            // Only inner tool (no guide tool)
-            Assertions.assertEquals(1, result.injectedTools.size)
-            Assertions.assertTrue(result.injectedTools.any { it.definition.name == "query" })
+            // Inner tool `query`, plus guide tool `database` (the facade's name)
+            Assertions.assertEquals(listOf("query", "database"), result.injectedTools.map { it.definition.name })
             Assertions.assertEquals(1, result.removedTools.size)
             Assertions.assertEquals("database", result.removedTools[0].definition.name)
         }
@@ -745,12 +806,13 @@ class UnfoldingToolTest {
             )
 
             Assertions.assertEquals("Got leaf result", result.result)
-            // Both matryoshkas inject only their inner tools (no guide tools):
-            // outer injects: inner_category
-            // inner injects: leaf
-            Assertions.assertEquals(2, result.injectedTools.size)
-            Assertions.assertTrue(result.injectedTools.any { it.definition.name == "inner_category" })
-            Assertions.assertTrue(result.injectedTools.any { it.definition.name == "leaf" })
+            // Each facade injects its inner tools, plus a guide tool with the facade's name:
+            // outer_category injects: inner_category (inner facade), outer_category (guide tool)
+            // inner_category injects: leaf, inner_category (guide tool)
+            Assertions.assertEquals(
+                listOf("inner_category", "outer_category", "leaf", "inner_category"),
+                result.injectedTools.map { it.definition.name },
+            )
             // Both outer and inner matryoshkas were removed
             Assertions.assertEquals(2, result.removedTools.size)
         }
@@ -1188,8 +1250,11 @@ class UnfoldingToolTest {
             Assertions.assertEquals("Traversed 5 levels to reach leaf", result.result)
             // 4 matryoshka tools removed (level1-4)
             Assertions.assertEquals(4, result.removedTools.size)
-            // 4 injected: 4 inner tools (level2-4 + leaf), no guide tools
-            Assertions.assertEquals(4, result.injectedTools.size)
+            // Each level injects its inner tool, plus a guide tool with that level's name
+            Assertions.assertEquals(
+                listOf("level2", "level1", "level3", "level2", "level4", "level3", "leaf", "level4"),
+                result.injectedTools.map { it.definition.name },
+            )
             Assertions.assertTrue(result.injectedTools.any { it.definition.name == "leaf" })
         }
 

@@ -20,6 +20,7 @@ import com.embabel.common.byok.InvalidApiKeyException
 import com.openai.client.okhttp.OpenAIOkHttpClient
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
@@ -69,14 +70,43 @@ class PowerTokensModelsListIT {
      */
     @Test
     fun `powerTokens responds 401 to a key it did not issue`() {
-        val ex = assertThrows<InvalidApiKeyException> {
-            OpenAiCompatibleModelFactory.byok(
-                baseUrl = PowerTokensCatalogIT.BASE_URL,
-                apiKey = unknownKey,
-                validationModel = PowerTokensCatalogIT.smokeModels().first(),
-                validationProvider = "PowerTokens",
-            ).buildValidated()
+        // Retry budget: 3 attempts (1 initial + 2 retries), linear backoff 1s then 2s.
+        // Worst case adds ~3s to the run, excluding the request time itself.
+        //
+        // Only an indeterminate outcome is replayed: statusCode == null means the validation call
+        // failed before an HTTP status was surfaced (transport / timeout). A
+        // determinate status is asserted immediately, so a real non-401 regression fails on the
+        // first attempt instead of being masked by the retry.
+        repeat(PROBE_ATTEMPTS) { attempt ->
+            val ex = assertThrows<InvalidApiKeyException> {
+                OpenAiCompatibleModelFactory.byok(
+                    baseUrl = PowerTokensCatalogIT.BASE_URL,
+                    apiKey = unknownKey,
+                    validationModel = PowerTokensCatalogIT.smokeModels().first(),
+                    validationProvider = "PowerTokens",
+                ).buildValidated()
+            }
+            if (ex.statusCode != null) {
+                assertEquals(401, ex.statusCode)
+                return
+            }
+            // Wait 1s before the 2nd attempt, 2s before the 3rd; no sleep after the last.
+            if (attempt < PROBE_ATTEMPTS - 1) {
+                Thread.sleep(PROBE_BACKOFF_MILLIS * (attempt + 1))
+            }
         }
-        assertEquals(401, ex.statusCode)
+        fail<Nothing>(
+            "The 401 probe produced no HTTP status in $PROBE_ATTEMPTS attempts " +
+                "(${PROBE_ATTEMPTS - 1} retries, ${PROBE_BACKOFF_MILLIS}ms base backoff); " +
+                "the validation call never reached a determinate answer"
+        )
+    }
+
+    private companion object {
+        /** 1 initial attempt plus 2 retries. */
+        const val PROBE_ATTEMPTS = 3
+
+        /** Linear backoff: 1s before the 1st retry, 2s before the 2nd. */
+        const val PROBE_BACKOFF_MILLIS = 1_000L
     }
 }

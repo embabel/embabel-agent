@@ -68,7 +68,7 @@ import kotlin.jvm.internal.DefaultConstructorMarker
  * To override the model used for key validation (e.g. if the key only grants access to
  * a specific set of models):
  * ```kotlin
- * AnthropicModelFactory(apiKey = userKey, validationModel = AnthropicModels.CLAUDE_SONNET_4_5)
+ * AnthropicModelFactory(apiKey = userKey, validationModel = AnthropicModels.CLAUDE_SONNET_5_5)
  * ```
  *
  * Spring AI 2.0 swapped its hand-rolled `AnthropicApi` for the official anthropic-java SDK

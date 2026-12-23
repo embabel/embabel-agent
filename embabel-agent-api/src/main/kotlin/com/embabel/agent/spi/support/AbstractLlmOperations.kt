@@ -19,6 +19,7 @@ import com.embabel.agent.api.common.Asyncer
 import com.embabel.agent.api.event.LlmRequestEvent
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolControlFlowSignal
+import com.embabel.agent.api.tool.config.ToolLoopConfiguration
 import com.embabel.agent.core.Action
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.internal.LlmOperations
@@ -86,6 +87,12 @@ abstract class AbstractLlmOperations(
 
     internal open val schemaGeneratorCustomizers: List<SchemaGeneratorCustomizer>
         get() = emptyList()
+
+    /**
+     * Iteration cap for a tool loop whose interaction sets none of its own.
+     */
+    protected open val defaultMaxToolIterations: Int
+        get() = ToolLoopConfiguration.DEFAULT_MAX_ITERATIONS
 
     /**
      * Configures the JSON schema generator of the structured-output converters, streaming or not,
@@ -173,6 +180,7 @@ abstract class AbstractLlmOperations(
     private inner class Attempts(
         private val llmRequestEvent: LlmRequestEvent<*>,
         private val interaction: LlmInteraction,
+        private val completedToolCalls: CompletedToolCalls,
     ) {
         /** Round trips made to the model in this call, counted across every [attempt] block it runs. */
         var made: Int = 0
@@ -204,6 +212,7 @@ abstract class AbstractLlmOperations(
                             )
                         )
                     }
+                    completedToolCalls.startAttempt(Duration.ofMillis(getTimeoutMillis(interaction.llm)))
                     made++
                     val attemptStarted = Instant.now()
                     try {
@@ -231,9 +240,10 @@ abstract class AbstractLlmOperations(
     private fun <O> withFailureEvents(
         llmRequestEvent: LlmRequestEvent<*>,
         interaction: LlmInteraction,
+        completedToolCalls: CompletedToolCalls,
         call: Attempts.() -> O,
     ): O {
-        val attempts = Attempts(llmRequestEvent, interaction)
+        val attempts = Attempts(llmRequestEvent, interaction, completedToolCalls)
         return try {
             attempts.call()
         } catch (e: Exception) {
@@ -259,8 +269,30 @@ abstract class AbstractLlmOperations(
     private fun <O> withRetry(
         llmRequestEvent: LlmRequestEvent<*>,
         interaction: LlmInteraction,
+        completedToolCalls: CompletedToolCalls,
         operation: () -> O,
-    ): O = withFailureEvents(llmRequestEvent, interaction) { attempt(operation) }
+    ): O = withFailureEvents(llmRequestEvent, interaction, completedToolCalls) { attempt(operation) }
+
+    /**
+     * Guards each tool with [completedToolCalls], so a retry reuses results of calls that
+     * already completed, then applies the [toolDecorator].
+     */
+    private fun withGuardedTools(
+        interaction: LlmInteraction,
+        tools: List<Tool>,
+        completedToolCalls: CompletedToolCalls,
+        agentProcess: AgentProcess,
+        action: Action?,
+    ): LlmInteraction = interaction.copy(
+        tools = tools.map {
+            toolDecorator.decorate(
+                tool = completedToolCalls.guard(it),
+                agentProcess = agentProcess,
+                action = action,
+                llmOptions = interaction.llm,
+            )
+        }
+    )
 
     final override fun <O> createObject(
         messages: List<Message>,
@@ -285,16 +317,9 @@ abstract class AbstractLlmOperations(
             outputClass = outputClass,
         )
 
-        val interactionWithToolDecoration = interaction.copy(
-            tools = allTools.map {
-                toolDecorator.decorate(
-                    tool = it,
-                    agentProcess = agentProcess,
-                    action = action,
-                    llmOptions = interaction.llm,
-                )
-            })
-
+        val completedToolCalls = CompletedToolCalls()
+        val interactionWithToolDecoration =
+            withGuardedTools(interaction, allTools, completedToolCalls, agentProcess, action)
         val (createdObject, ms) = time {
             val initialMessages =
                 if (interaction.validation &&
@@ -314,7 +339,7 @@ abstract class AbstractLlmOperations(
 
             // Binding and validation are one LLM call: a response that never validates is a
             // failure of that call, reported like an exhausted retry.
-            withFailureEvents(llmRequestEvent, interaction) {
+            withFailureEvents(llmRequestEvent, interaction, completedToolCalls) {
                 var candidate = attempt {
                     doTransform(
                         messages = initialMessages,
@@ -399,19 +424,12 @@ abstract class AbstractLlmOperations(
             outputClass = outputClass,
         )
 
-        val interactionWithToolDecoration = interaction.copy(
-            tools = allTools.map {
-                toolDecorator.decorate(
-                    tool = it,
-                    agentProcess = agentProcess,
-                    action = action,
-                    llmOptions = interaction.llm,
-                )
-            }
-        )
+        val completedToolCalls = CompletedToolCalls()
+        val interactionWithToolDecoration =
+            withGuardedTools(interaction, allTools, completedToolCalls, agentProcess, action)
 
         val (response, ms) = time {
-            withRetry(llmRequestEvent, interaction) {
+            withRetry(llmRequestEvent, interaction, completedToolCalls) {
                 doTransformIfPossible(
                     messages = messages,
                     interaction = interactionWithToolDecoration,
@@ -453,19 +471,12 @@ abstract class AbstractLlmOperations(
             outputClass = outputClass,
         )
 
-        val interactionWithToolDecoration = interaction.copy(
-            tools = allTools.map {
-                toolDecorator.decorate(
-                    tool = it,
-                    agentProcess = agentProcess,
-                    action = action,
-                    llmOptions = interaction.llm,
-                )
-            }
-        )
+        val completedToolCalls = CompletedToolCalls()
+        val interactionWithToolDecoration =
+            withGuardedTools(interaction, allTools, completedToolCalls, agentProcess, action)
 
         val (thinkingResponse, ms) = time {
-            withRetry(llmRequestEvent, interaction) {
+            withRetry(llmRequestEvent, interaction, completedToolCalls) {
                 doTransformWithThinking(
                     messages = messages,
                     interaction = interactionWithToolDecoration,
@@ -507,19 +518,12 @@ abstract class AbstractLlmOperations(
             outputClass = outputClass,
         )
 
-        val interactionWithToolDecoration = interaction.copy(
-            tools = allTools.map {
-                toolDecorator.decorate(
-                    tool = it,
-                    agentProcess = agentProcess,
-                    action = action,
-                    llmOptions = interaction.llm,
-                )
-            }
-        )
+        val completedToolCalls = CompletedToolCalls()
+        val interactionWithToolDecoration =
+            withGuardedTools(interaction, allTools, completedToolCalls, agentProcess, action)
 
         val (response, ms) = time {
-            withRetry(llmRequestEvent, interaction) {
+            withRetry(llmRequestEvent, interaction, completedToolCalls) {
                 doTransformWithThinkingIfPossible(
                     messages = messages,
                     interaction = interactionWithToolDecoration,
@@ -604,6 +608,7 @@ abstract class AbstractLlmOperations(
             llmService = llmService,
             toolDecorator = toolDecorator,
             schemaGeneratorCustomizer = SchemaGeneratorCustomizer(::customizeSchemaGenerator),
+            defaultMaxToolIterations = defaultMaxToolIterations,
         )
     }
 

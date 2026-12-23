@@ -28,6 +28,7 @@ import com.embabel.common.ai.autoconfig.RegisteredModel
 import com.embabel.common.ai.model.PerTokenPricingModel
 import com.embabel.common.ai.model.PricingModel
 import com.embabel.common.util.ExcludeFromJacocoGeneratedReport
+import com.embabel.common.util.resolveApiKey
 import io.micrometer.observation.ObservationRegistry
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Qualifier
@@ -110,8 +111,11 @@ class GeminiModelsConfig(
     webClientBuilder: ObjectProvider<WebClient.Builder>,
 ) : OpenAiCompatibleModelFactory(
     baseUrl = envBaseUrl ?: properties.baseUrl ?: DEFAULT_BASE_URL,
-    apiKey = envApiKey ?: properties.apiKey
-    ?: error("Gemini API key required: set GEMINI_API_KEY env var or embabel.agent.platform.models.gemini.api-key"),
+    apiKey = resolveApiKey(
+        envApiKey = envApiKey,
+        propertyApiKey = properties.apiKey,
+        missingKeyMessage = "Gemini API key required: set GEMINI_API_KEY env var or embabel.agent.platform.models.gemini.api-key",
+    ),
     completionsPath = null,
     embeddingsPath = null,
     observationRegistry = observationRegistry.getIfUnique { ObservationRegistry.NOOP },

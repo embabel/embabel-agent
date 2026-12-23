@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.rag.lucene
 
+import com.embabel.agent.rag.ingestion.ContentChunker
 import com.embabel.agent.rag.service.support.VectorMath
 import com.embabel.agent.rag.model.*
 import com.embabel.common.util.loggerFor
@@ -40,7 +41,8 @@ internal object LuceneDocumentMapper {
                     LuceneFields.ID_FIELD,
                     LuceneFields.CONTENT_FIELD,
                     LuceneFields.EMBEDDING_FIELD,
-                    LuceneFields.KEYWORDS_FIELD
+                    LuceneFields.KEYWORDS_FIELD,
+                    LuceneFields.PARENT_ID_FIELD,
                 )
             }
             .associate { field -> field.name() to field.stringValue() as Any? }
@@ -50,10 +52,16 @@ internal object LuceneDocumentMapper {
             metadata[LuceneFields.KEYWORDS_FIELD] = keywords as Any?
         }
 
+        val id = luceneDocument.get(LuceneFields.ID_FIELD)
+        val parentId = luceneDocument.get(LuceneFields.PARENT_ID_FIELD)
+            ?: luceneDocument.get(ContentChunker.LEAF_SECTION_ID)
+            ?: luceneDocument.get(ContentChunker.CONTAINER_SECTION_ID)
+            ?: id
+
         return Chunk(
-            id = luceneDocument.get(LuceneFields.ID_FIELD),
+            id = id,
             text = luceneDocument.get(LuceneFields.CONTENT_FIELD),
-            parentId = luceneDocument.get(LuceneFields.ID_FIELD),
+            parentId = parentId,
             metadata = metadata,
         )
     }
@@ -71,6 +79,7 @@ internal object LuceneDocumentMapper {
         return Document().apply {
             add(StringField(LuceneFields.ID_FIELD, chunk.id, Field.Store.YES))
             add(TextField(LuceneFields.CONTENT_FIELD, chunk.embeddableValue(), Field.Store.YES))
+            add(StoredField(LuceneFields.PARENT_ID_FIELD, chunk.parentId))
 
             keywords.forEach { keyword ->
                 add(TextField(LuceneFields.KEYWORDS_FIELD, keyword.lowercase(), Field.Store.YES))
@@ -82,7 +91,9 @@ internal object LuceneDocumentMapper {
             }
 
             chunk.metadata.forEach { (key, value) ->
-                if (key != LuceneFields.KEYWORDS_FIELD) {
+                // keywords and parentId are already stored above as their own fields;
+                // adding them here would index a second copy as a plain string field.
+                if (key != LuceneFields.KEYWORDS_FIELD && key != LuceneFields.PARENT_ID_FIELD) {
                     add(StringField(key, value.toString(), Field.Store.YES))
                 }
             }

@@ -230,7 +230,7 @@ class AnthropicModelLoaderTest {
 
         listOf(
             "claude-opus-4-1", "claude-sonnet-4-0", "claude-opus-4-0", "claude-opus-4-20250514",
-            "claude-3-5-haiku-latest", "claude-3-7-sonnet-latest",
+            "claude-3-5-haiku-latest", "claude-3-7-sonnet-latest", "claude-sonnet-4-5",
         )
             .forEach { assertFalse(it in modelIds, "$it is retired and must not be listed") }
     }

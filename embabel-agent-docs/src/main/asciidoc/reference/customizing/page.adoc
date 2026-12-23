@@ -399,7 +399,7 @@ OpenAiCompatibleModelFactory.openAi(userKey)
     .validating(OpenAiModels.GPT_6_LUNA, OpenAiModels.PROVIDER)
 
 // Anthropic — set validation model at construction time
-AnthropicModelFactory(apiKey = userKey, validationModel = AnthropicModels.CLAUDE_SONNET_4_5)
+AnthropicModelFactory(apiKey = userKey, validationModel = AnthropicModels.CLAUDE_SONNET_5_5)
 ----
 
 ===== Adding support for another provider
