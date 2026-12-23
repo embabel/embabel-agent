@@ -1,5 +1,7 @@
 # Embabel Actions can run generated programs against Spring services
 
+[Current architecture recommendation and experiment findings](docs/architecture-decisions.md)
+
 An Action calls `context.codeMode()` to request a program. The application selects
 the services and the runtime. The program can use one reply to choose the next call.
 Spring invokes the service methods on the host.
