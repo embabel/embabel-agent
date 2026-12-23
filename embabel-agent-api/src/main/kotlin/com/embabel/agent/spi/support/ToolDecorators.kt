@@ -160,7 +160,13 @@ class OutputTransformingTool(
         )
         val saving = rawResult.content.length - transformed.length
         logger.debug("Saved {} bytes from {}", saving, rawResult.content.length)
-        return Tool.Result.text(transformed)
+        // Preserve the result type so inspectors downstream can still tell
+        // a returned error (and its cause) or an artifact from plain text.
+        return when (rawResult) {
+            is Tool.Result.Text -> rawResult.copy(content = transformed)
+            is Tool.Result.Error -> rawResult.copy(message = transformed)
+            is Tool.Result.WithArtifact -> rawResult.copy(content = transformed)
+        }
     }
 }
 
