@@ -63,6 +63,12 @@ Use the property for local development and the environment variable in productio
 |===
 |Model Name |Model ID |Context Window |Input (per 1M tokens) |Output (per 1M tokens)
 
+|`MiniMax-M4`
+|`MiniMax-M4`
+|1M tokens
+|$0.80
+|$3.10
+
 |`MiniMax-M3`
 |`MiniMax-M3`
 |512K tokens
@@ -83,8 +89,10 @@ Use the property for local development and the environment variable in productio
 
 |===
 
-`MiniMax-M3` is the latest flagship model — the best default choice and significantly cheaper than `MiniMax-M2.7`.
-`MiniMax-M2.7` is the previous flagship, retained for backward compatibility and projects that need its 192K context window.
+MiniMax-M4 cache reads are priced at $0.05 per 1M tokens.
+
+`MiniMax-M4` is the latest flagship model with a 1M token context window.
+`MiniMax-M3` and `MiniMax-M2.7` are retained for existing applications and projects that need their respective model characteristics.
 `MiniMax-M2.7-highspeed` trades some quality for significantly lower latency and cost — a good choice for intermediate steps in a multi-action agent flow.
 
 TIP: Embabel's per-step LLM selection makes MiniMax models particularly well-suited to mixed strategies: use `MiniMax-M2.7-highspeed` for extraction and classification steps, and reserve `MiniMax-M3` (or a premium model) only for the final reasoning step.

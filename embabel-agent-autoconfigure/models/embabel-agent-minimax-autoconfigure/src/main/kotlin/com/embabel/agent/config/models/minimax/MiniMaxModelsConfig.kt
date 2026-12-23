@@ -87,7 +87,7 @@ class MiniMaxProperties : OpenAiCompatibleClientProperties(), RetryProperties {
 
 /**
  * Configuration class for MiniMax models.
- * This class provides beans for MiniMax models (M3, M2.7, M2.7-highspeed)
+ * This class provides beans for MiniMax models (M4, M3, M2.7, M2.7-highspeed)
  * via the OpenAI-compatible API provided by MiniMax.
  *
  * MiniMax models require temperature values in the range (0.0, 1.0].
@@ -131,6 +131,22 @@ class MiniMaxModelsConfig(
 
     init {
         logger.info("MiniMax models are available: {}", properties)
+    }
+
+    @Bean
+    fun miniMaxM4(): LlmService<*> {
+        return openAiCompatibleLlm(
+            model = MiniMaxModels.MINIMAX_M4,
+            provider = MiniMaxModels.PROVIDER,
+            knowledgeCutoffDate = null,
+            optionsConverter = MiniMaxOptionsConverter,
+            pricingModel = PerTokenPricingModel(
+                usdPer1mInputTokens = 0.80,
+                usdPer1mOutputTokens = 3.10,
+                usdPer1mCacheReadInputTokens = 0.05,
+            ),
+            retryTemplate = properties.retryTemplate(MiniMaxModels.MINIMAX_M4),
+        )
     }
 
     @Bean

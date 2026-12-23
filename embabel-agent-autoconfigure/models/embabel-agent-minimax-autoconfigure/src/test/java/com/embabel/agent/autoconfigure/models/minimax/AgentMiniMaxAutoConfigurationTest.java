@@ -45,9 +45,11 @@ class AgentMiniMaxAutoConfigurationTest {
          assertThat(context).hasBean("miniMaxM3");
          assertThat(context).hasBean("miniMaxM27");
          assertThat(context).hasBean("miniMaxM27Highspeed");
+         assertThat(context).hasBean("miniMaxM4");
          assertThat(context.getBean("miniMaxM3")).isInstanceOf(LlmService.class);
          assertThat(context.getBean("miniMaxM27")).isInstanceOf(LlmService.class);
          assertThat(context.getBean("miniMaxM27Highspeed")).isInstanceOf(LlmService.class);
+         assertThat(context.getBean("miniMaxM4")).isInstanceOf(LlmService.class);
       });
    }
 }
