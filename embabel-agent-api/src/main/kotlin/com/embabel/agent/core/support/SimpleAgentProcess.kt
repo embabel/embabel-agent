@@ -155,6 +155,9 @@ open class SimpleAgentProcess(
         if (plan.isComplete()) {
             handleProcessCompletion(plan, worldState)
         } else {
+            if (planVetoed(plan, worldState)) {
+                return this
+            }
             sendProcessRunningEvent(plan, worldState)
 
             val action = resolveActionFromPlan(plan)

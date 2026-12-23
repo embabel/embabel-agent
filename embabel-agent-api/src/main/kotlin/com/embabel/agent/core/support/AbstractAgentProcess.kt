@@ -37,6 +37,7 @@ import com.embabel.agent.spi.ScheduledActionExecutionSchedule
 import com.embabel.agent.spi.support.AgenticEventListenerToolsStats
 import com.embabel.common.ai.model.EmbeddingServiceMetadata
 import com.embabel.common.ai.model.LlmMetadata
+import com.embabel.plan.Plan
 import com.embabel.plan.WorldState
 import com.embabel.plan.common.condition.WorldStateDeterminer
 import com.fasterxml.jackson.annotation.JsonIgnore
@@ -128,7 +129,7 @@ abstract class AbstractAgentProcess(
                     platformServices.agentProcessRepository.update(this)
                 }
                 if (previousStatus != AgentProcessStatusCode.TERMINATED) {
-                    processContext.onProcessEvent(AgentProcessTerminatedEvent(this))
+                    processContext.onProcessEvent(AgentProcessTerminatedEvent(this, reason))
                 }
                 Unit
             }
@@ -390,7 +391,7 @@ abstract class AbstractAgentProcess(
                 if (!processOptions.ephemeral) {
                     platformServices.agentProcessRepository.update(this)
                 }
-                processContext.onProcessEvent(AgentProcessTerminatedEvent(this))
+                processContext.onProcessEvent(AgentProcessTerminatedEvent(this, earlyTermination.reason))
                 return this
             }
             tick()
@@ -481,6 +482,29 @@ abstract class AbstractAgentProcess(
     }
 
     /**
+     * Runs the [PlanChecker]s on a plan before its next action. The first veto terminates
+     * the process, as [identifyEarlyTermination] does, without throwing.
+     * @return true if the plan was vetoed
+     */
+    protected fun planVetoed(
+        plan: Plan,
+        worldState: WorldState,
+    ): Boolean {
+        for (checker in platformServices.planCheckers()) {
+            val verdict = checker.check(this, plan, worldState)
+            if (verdict is PlanVerdict.Veto) {
+                val vetoed = PlanVetoedEvent(this, worldState, plan, verdict.reason, checker)
+                logger.info("Process {} {}", id, vetoed)
+                _failureInfo = vetoed
+                setStatus(AgentProcessStatusCode.TERMINATED)
+                processContext.onProcessEvent(vetoed)
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
      * Try to resolve a stuck process using StuckHandler if provided
      */
     protected fun handleStuck(agent: Agent) {
@@ -549,7 +573,8 @@ abstract class AbstractAgentProcess(
                 if (previousStatus != AgentProcessStatusCode.TERMINATED &&
                     status == AgentProcessStatusCode.TERMINATED
                 ) {
-                    processContext.onProcessEvent(AgentProcessTerminatedEvent(this))
+                    val reason = (_failureInfo as? PlanVetoedEvent)?.reason
+                    processContext.onProcessEvent(AgentProcessTerminatedEvent(this, reason))
                 }
             }
     }
