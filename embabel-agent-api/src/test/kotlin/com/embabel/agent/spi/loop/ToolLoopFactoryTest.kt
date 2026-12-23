@@ -21,12 +21,17 @@ import com.embabel.agent.api.tool.config.ToolLoopConfiguration.ToolLoopType
 import com.embabel.agent.spi.loop.support.DefaultToolLoop
 import com.embabel.agent.spi.loop.support.ParallelToolLoop
 import com.embabel.agent.spi.support.ExecutorAsyncer
-import tools.jackson.databind.ObjectMapper
+import com.embabel.chat.EmptyLlmResponseException
+import com.embabel.chat.UserMessage
 import io.mockk.mockk
 import java.util.concurrent.Executors
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Unit tests for [ToolLoopFactory].
@@ -38,6 +43,48 @@ class ToolLoopFactoryTest {
     private val injectionStrategy = ToolInjectionStrategy.NONE
     private val asyncer = ExecutorAsyncer(Executors.newFixedThreadPool(4))
     private val defaultPolicy = AutoCorrectionPolicy()
+
+    @Nested
+    inner class RetryIsolation {
+
+        private val factory = ToolLoopFactory.create(
+            ToolLoopConfiguration(),
+            asyncer,
+            AutoCorrectionPolicy(maxRetries = 1),
+            RetryWithFeedbackPolicy(maxRetries = 1),
+        )
+
+        private fun loop(vararg responses: LlmMessageResponse) = factory.create(
+            llmMessageSender = MockLlmMessageSender(responses.toList()),
+            objectMapper = objectMapper,
+            injectionStrategy = injectionStrategy,
+            maxIterations = 20,
+            toolDecorator = null,
+            toolLoopInspectors = emptyList(),
+            toolLoopTransformers = emptyList(),
+            toolCallInspectors = emptyList(),
+            toolCallContext = ToolCallContext.EMPTY,
+        )
+
+        private fun answer(loop: ToolLoop) = loop.execute(listOf(UserMessage("Hello")), emptyList()) { it }.result
+
+        @Test
+        fun `each loop can recover from a missing tool`() {
+            val miss = MockLlmMessageSender.toolCallResponse("1", "missing", "{}")
+            val first = loop(miss, MockLlmMessageSender.textResponse("one"))
+            val second = loop(miss, MockLlmMessageSender.textResponse("two"))
+
+            assertEquals("one", answer(first))
+            assertEquals("two", answer(second))
+        }
+
+        @Test
+        fun `a new loop can retry after another exhausts its empty response retries`() {
+            val blank = MockLlmMessageSender.blankResponse()
+            assertThrows<EmptyLlmResponseException> { answer(loop(blank, blank)) }
+            assertEquals("done", answer(loop(blank, MockLlmMessageSender.textResponse("done"))))
+        }
+    }
 
     @Test
     fun `creates DefaultToolLoop for default type`() {

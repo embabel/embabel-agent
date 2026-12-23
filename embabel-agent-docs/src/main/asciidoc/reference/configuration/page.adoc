@@ -384,7 +384,7 @@ From `ToolLoopConfiguration` - configuration for tool loop execution.
 |`embabel.agent.platform.toolloop.empty-response.max-retries`
 |Int
 |`0`
-|Maximum consecutive empty-response retries before throwing `EmptyLlmResponseException`. `0` (default) preserves existing behaviour — the loop exits with blank content. Any value `> 0` activates `RetryWithFeedbackPolicy`.
+|Maximum consecutive empty-response retries per tool loop before throwing `EmptyLlmResponseException`. `0` (default) preserves existing behaviour — the loop exits with blank content. Any value `> 0` activates `RetryWithFeedbackPolicy`.
 
 |`embabel.agent.platform.toolloop.empty-response.nudge-message`
 |String

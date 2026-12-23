@@ -35,6 +35,9 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 interface EmptyResponsePolicy {
 
+    /** Override to give each tool loop its own state. */
+    fun forNewLoop(): EmptyResponsePolicy = this
+
     /**
      * Handle a blank-text-no-tool-calls response from the LLM.
      *
@@ -85,8 +88,7 @@ sealed class EmptyResponseAction {
  * giving up. After exhaustion returns [EmptyResponseAction.Throw] so
  * the caller sees the typed exception rather than blank content.
  *
- * Counter is shared across calls and reset by [onNonEmpty]. Safe for
- * concurrent use as a Spring singleton.
+ * Each tool loop tracks consecutive empty responses until [onNonEmpty] resets the count.
  */
 class RetryWithFeedbackPolicy(
     private val maxRetries: Int = DEFAULT_MAX_RETRIES,
@@ -94,6 +96,9 @@ class RetryWithFeedbackPolicy(
 ) : EmptyResponsePolicy {
 
     private val consecutiveEmpties = AtomicInteger(0)
+
+    override fun forNewLoop(): EmptyResponsePolicy =
+        RetryWithFeedbackPolicy(maxRetries, message)
 
     override fun handle(): EmptyResponseAction {
         val attempts = consecutiveEmpties.incrementAndGet()

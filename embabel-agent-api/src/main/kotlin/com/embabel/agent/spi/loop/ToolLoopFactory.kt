@@ -125,8 +125,8 @@ internal class ConfigurableToolLoopFactory(
         toolNotFoundPolicy: ToolNotFoundPolicy?,
         emptyResponsePolicy: EmptyResponsePolicy?,
     ): ToolLoop {
-        val tnfPolicy = toolNotFoundPolicy ?: defaultToolNotFoundPolicy
-        val erPolicy = emptyResponsePolicy ?: defaultEmptyResponsePolicy
+        val tnfPolicy = (toolNotFoundPolicy ?: defaultToolNotFoundPolicy).forNewLoop()
+        val erPolicy = (emptyResponsePolicy ?: defaultEmptyResponsePolicy).forNewLoop()
         return when (config.type) {
             ToolLoopType.DEFAULT -> DefaultToolLoop(
                 llmMessageSender = llmMessageSender,
