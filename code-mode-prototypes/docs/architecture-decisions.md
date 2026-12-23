@@ -1,6 +1,6 @@
 # Code Mode in Embabel Agent
 
-**Design review, 23 December 2026.** This is the working recommendation for the next API review. The other pages describe the prototype at the time of each experiment. The proposed public surface is a separate, declarations-only preview. No runtime is enabled by that preview.
+**Design review, 23 December 2026.** This is the working recommendation for the next API review. The other pages describe the prototype at the time of each experiment. The [public API and SPI preview](https://github.com/embabel/embabel-agent/blob/6feb0093954a01ef15f8a8a9935cb5948389006b/embabel-code-mode-api/README.md) contains declarations only. It does not run programs.
 
 ## Recommendation
 
@@ -15,6 +15,20 @@ The application controls which operations are available. The model can decide ho
 | A supplied or approved calculation | The application supplies the source and inputs. | The host checks today's permissions and the program's compatibility. No authoring turn is needed. |
 
 Offer the same underlying execution facility in all three cases. Keep existing prompts, tool loops and the planner unchanged for applications that do not opt in.
+
+## How to read the API preview
+
+The [Agent surface](https://github.com/embabel/embabel-agent/blob/6feb0093954a01ef15f8a8a9935cb5948389006b/embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) separates what the program can call from how the caller uses the result.
+
+| Declaration | Meaning |
+| --- | --- |
+| `withServices(...)`, `withTools(...)` | Select existing, approved operations for the same program. |
+| `withoutOperations()` | Explicitly exclude all host operations, including defaults. |
+| `tool()` | Offer the selected view as one optional conversational Tool. |
+| `createObject(...)`, `run(...)` | Request a typed read or require an assessed host decision. |
+| [`ProgramHost.run(...)`](https://github.com/embabel/embabel-agent/blob/6feb0093954a01ef15f8a8a9935cb5948389006b/embabel-code-mode-api/src/main/kotlin/com/embabel/codemode/sandbox/ProgramHost.kt) | Run supplied source with an application-defined input and result, independently of Agent. |
+
+The preview keeps `transactional()` for compatibility and deprecates it in favor of host configuration. The new optional methods fail explicitly on providers that do not support them. These are review targets. The experiments below tested the underlying choices separately.
 
 ## Why keep a direct call?
 
