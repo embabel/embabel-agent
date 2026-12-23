@@ -24,7 +24,11 @@ interface AuthoredProgram {
     val digest: String
 }
 
-/** An attempt can leave effects even if its result was rejected or never arrived. */
+/**
+ * Host evidence about an execution. A value is eligible for release only on [Status.ACCEPTED]
+ * or [Status.PARTIAL]. Consult [gaps] before using a partial answer. Acceptance covers only
+ * the checks the host applied. An attempt can leave effects even when no value is available.
+ */
 @ApiStatus.Experimental
 interface CodeModeOutcome<out O : Any> {
     val status: Status

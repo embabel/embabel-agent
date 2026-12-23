@@ -33,7 +33,10 @@ class Profile(
     }
 }
 
-/** The provider receives no application objects or credentials. */
+/**
+ * A single admitted execution. The provider receives no application objects or credentials.
+ * The host selects a compatible profile and enforces any wider request limits across attempts.
+ */
 data class Attempt(
     val source: String, val inputJson: String, val deadline: Duration, val languageId: String,
 ) {
@@ -54,7 +57,10 @@ sealed interface HostReply {
     data object Failed : HostReply
 }
 
-/** Exactly one synchronous call at a time, from start through await. Never retain a port for reuse. */
+/**
+ * Exactly one synchronous call at a time, from start through await. Never retain a port for reuse.
+ * Each call and reply remains subject to current authority. An operation name is local to this attempt.
+ */
 fun interface HostPort {
     /**
      * Invoke a declared operation with one JSON object of named arguments. Stop calling after
@@ -90,6 +96,7 @@ interface AttemptHandle : AutoCloseable {
     override fun close()
 }
 
+/** The provider's terminal observation. Returning JSON establishes neither acceptance nor commit. */
 sealed interface AttemptEnd {
     data class Returned(val json: String) : AttemptEnd
     data class Failed(val reason: String) : AttemptEnd

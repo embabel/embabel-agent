@@ -22,7 +22,8 @@ import kotlin.reflect.KClass
  * Select exact code mode service views and the metadata rows available to an Action.
  * A class declaration is the default and maximum for its Actions. A method can
  * declare its own complete subset. Each type must be an approved, registered declaring view.
- * Types match exactly, never by name or assignability.
+ * Types match exactly, never by name or assignability. The declaration limits what a
+ * program may use. It does not select a runtime, require a program or opt ordinary Tools in.
  *
  * @param value declaring service view classes or interfaces, such as `InventoryLookup::class`
  * @param actions registered Action names whose descriptions may be listed

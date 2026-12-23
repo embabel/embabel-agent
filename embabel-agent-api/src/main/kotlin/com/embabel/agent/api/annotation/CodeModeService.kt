@@ -27,7 +27,10 @@ import org.jetbrains.annotations.ApiStatus
 @Retention(AnnotationRetention.RUNTIME)
 annotation class CodeModeService(val description: String = "", val name: String = "")
 
-/** Offer a query. The service must enforce its read-only contract and the caller's permissions. */
+/**
+ * Offer a query. The service must enforce its read-only contract and the caller's permissions.
+ * @param maxCalls per-program allowance. A host may impose a stricter limit across the request.
+ */
 @ApiStatus.Experimental
 @MustBeDocumented
 @Target(AnnotationTarget.FUNCTION)
@@ -38,7 +41,10 @@ annotation class CodeModeRead(
     val returns: String = "",
 )
 
-/** Mark a command as eligible for a separate host grant. Scanning alone never authorizes a write. */
+/**
+ * Mark a command as eligible for a separate host grant. Scanning alone never authorizes a write.
+ * @param maxCalls per-program allowance. This does not provide deduplication or retry safety.
+ */
 @ApiStatus.Experimental
 @MustBeDocumented
 @Target(AnnotationTarget.FUNCTION)

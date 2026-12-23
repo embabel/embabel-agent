@@ -21,6 +21,7 @@ import com.embabel.codemode.sandbox.Execution
 interface ServiceLanguage {
     val id: String
     val execution: Execution get() = Execution.WORKER
+    /** Refuse incompatible types and any additional name collisions introduced by the language. */
     fun validate(schema: ServiceSchema) {}
     fun instructions(schema: ServiceSchema): String
     fun callForm(function: ServiceFunction): String
@@ -32,6 +33,10 @@ interface ServiceLanguage {
 
 data class ServiceParameter(val name: String, val type: String, val description: String)
 
+/**
+ * An operation visible to a program. An empty [service] denotes an ungrouped operation.
+ * [operation] is a name in this surface only. It carries no authority or cross-run identity.
+ */
 data class ServiceFunction(
     val service: String,
     val serviceDescription: String,
@@ -43,7 +48,7 @@ data class ServiceFunction(
     val isWrite: Boolean = false,
     val resultDescription: String = "",
 ) {
-    val operation: String get() = "$service.$name"
+    val operation: String get() = if (service.isEmpty()) name else "$service.$name"
 }
 
 /** The catalog's immutable projection after selection. No receivers, grants or host port. */
@@ -55,6 +60,15 @@ class ServiceSchema(
     val functions: List<ServiceFunction> = java.util.List.copyOf(functions.map {
         it.copy(parameters = java.util.List.copyOf(it.parameters))
     })
+
+    init {
+        require(this.functions.all { it.name.isNotBlank() && (it.service.isEmpty() || it.service.isNotBlank()) }) {
+            "Operations require a name and a nonblank group when grouped"
+        }
+        require(this.functions.distinctBy { it.operation }.size == this.functions.size) {
+            "Operation names must be unique within a program"
+        }
+    }
 }
 
 /** The guest call form alongside the host's parameter, result, effect and budget metadata. */
