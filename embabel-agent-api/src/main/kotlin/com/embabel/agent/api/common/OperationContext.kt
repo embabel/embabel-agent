@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.api.common
 
+import com.embabel.agent.api.codemode.CodeMode
 import com.embabel.agent.api.common.support.DelegatingStreamingPromptRunner
 import com.embabel.agent.api.common.support.OperationContextDelegate
 import com.embabel.agent.api.dsl.TypedAgentScopeBuilder
@@ -64,6 +65,11 @@ interface OperationContext : Blackboard, ToolGroupConsumer {
      * Action or operation that is being executed.
      */
     val operation: Operation
+
+    /** Experimental API preview. This branch does not include an execution provider. */
+    @org.jetbrains.annotations.ApiStatus.Experimental
+    fun codeMode(): CodeMode =
+        throw UnsupportedOperationException("Code Mode execution is unavailable in this API preview")
 
     /**
      * Any agents known to the present platform that can handle the given object and return the given result type.

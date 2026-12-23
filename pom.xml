@@ -23,6 +23,7 @@
 
     <modules>
         <module>embabel-agent-api</module>
+        <module>embabel-code-mode-api</module>
         <module>embabel-agent-systemone</module>
         <module>embabel-agent-typesafe</module>
         <module>embabel-agent-cloudflare</module>
