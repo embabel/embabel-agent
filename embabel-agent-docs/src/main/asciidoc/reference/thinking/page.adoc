@@ -155,13 +155,15 @@ Java::
 [source,java]
 ----
 // Only return the "analysis" reasoning block; model is guided to use that tag
-ThinkingResponse<MonthItem> response = runner
-        .thinking(Thinking.withIncludedTags("analysis"))
+ThinkingResponse<MonthItem> response = ai
+        .withLlm(LlmOptions.withDefaultLlm().withThinking(Thinking.withIncludedTags("analysis")))
+        .thinking()
         .createObject(prompt, MonthItem.class);
 
 // Drop "scratchpad" blocks, keep all others
-ThinkingResponse<MonthItem> response2 = runner
-        .thinking(Thinking.withExcludedTags("scratchpad"))
+ThinkingResponse<MonthItem> response2 = ai
+        .withLlm(LlmOptions.withDefaultLlm().withThinking(Thinking.withExcludedTags("scratchpad")))
+        .thinking()
         .createObject(prompt, MonthItem.class);
 ----
 
@@ -170,16 +172,55 @@ Kotlin::
 [source,kotlin]
 ----
 // Only return the "analysis" reasoning block; model is guided to use that tag
-val response = runner
-        .thinking(Thinking.withIncludedTags("analysis"))
+val response = ai
+        .withLlm(LlmOptions.withDefaultLlm().withThinking(Thinking.withIncludedTags("analysis")))
+        .thinking()
         .createObject(prompt, MonthItem::class.java)
 
 // Drop "scratchpad" blocks, keep all others
-val response2 = runner
-        .thinking(Thinking.withExcludedTags("scratchpad"))
+val response2 = ai
+        .withLlm(LlmOptions.withDefaultLlm().withThinking(Thinking.withExcludedTags("scratchpad")))
+        .thinking()
         .createObject(prompt, MonthItem::class.java)
 ----
 ====
+
+[[reference.thinking.native-structured-output]]
+==== Prompt-Based Thinking and Native Structured Output
+
+On providers with native structured output (OpenAI), a `createObject` call whose result type passes the native check goes native in the default mode (see <<reference.llms.native-structured-output,Native Structured Output>>).
+The provider then returns only the JSON object, so the model cannot write reasoning tags around it, and `thinkingBlocks` contains no `PROMPT_EXTRACTED` blocks.
+No error is raised.
+Native reasoning (`ThinkingOrigin.NATIVE`) is returned outside the JSON and is not affected.
+
+Whether a model returns native reasoning, writes prompt tags, or both, depends on the model, and is not known before the call.
+When you need prompt-based reasoning, disable native structured output for that call:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+ThinkingResponse<MonthItem> response = ai
+        .withLlm(NativeStructuredOutputMode.DISABLED.applyTo(LlmOptions.withDefaultLlm()))
+        .thinking()
+        .createObject(prompt, MonthItem.class);
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val response = ai
+        .withLlm(LlmOptions.withDefaultLlm().withNativeStructuredOutput(NativeStructuredOutputMode.DISABLED))
+        .thinking()
+        .createObject(prompt, MonthItem::class.java)
+----
+====
+
+NOTE: Disabling native structured output gives the model room for the tags, but does not make it write them.
+OpenAI reasoning models such as `gpt-6-luna` reason internally and may return only the JSON even when asked for tags.
 
 ==== Native Thinking (Anthropic Adaptive Models)
 

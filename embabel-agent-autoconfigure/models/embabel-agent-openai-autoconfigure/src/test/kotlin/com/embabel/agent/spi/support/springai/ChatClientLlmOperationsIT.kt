@@ -26,7 +26,10 @@ import com.embabel.agent.core.support.LlmInteraction
 import com.embabel.agent.test.integration.IntegrationTestUtils
 import com.embabel.chat.UserMessage
 import com.embabel.common.ai.model.LlmOptions
+import com.embabel.common.ai.model.NativeStructuredOutputMode
 import com.embabel.common.ai.model.Thinking
+import com.embabel.common.ai.model.withNativeStructuredOutput
+import com.embabel.common.core.thinking.ThinkingOrigin
 import com.embabel.common.core.thinking.ThinkingResponse
 import com.embabel.common.core.validation.ValidationResult
 import org.junit.jupiter.api.Assertions
@@ -58,9 +61,11 @@ internal class ChatClientLlmOperationsIT {
 
     private val llm = LlmOptions("gpt-4.1-mini")
 
-    // gpt-4.1-mini supports thinking via <think> tag extraction
+    // gpt-4.1-mini supports thinking via <think> tag extraction. Native structured output is
+    // DISABLED: a native reply is only the JSON, so the <think> tags could not appear (#2396).
     private val thinkingLlm = LlmOptions("gpt-4.1-mini")
         .withThinking(Thinking.withExtraction())
+        .withNativeStructuredOutput(NativeStructuredOutputMode.DISABLED)
 
     private fun dummyAgentProcess(): AgentProcess =
         IntegrationTestUtils.dummyAgentPlatform().createAgentProcess(
@@ -246,7 +251,8 @@ internal class ChatClientLlmOperationsIT {
                 messages = listOf(
                     UserMessage(
                         """
-                Think step by step about this request using <think> tags.
+                You MUST provide your step-by-step reasoning inside <think></think> tags, outside any JSON object (before it).
+                You MUST NOT put the reasoning inside a JSON object.
                 Create a person from this user input, extracting their name and star sign:
                 Bob is a Cancer.
                 """.trimIndent()
@@ -262,6 +268,10 @@ internal class ChatClientLlmOperationsIT {
             val person = response.result!!
             Assertions.assertEquals("Bob", person.name, "Expected TestPerson to be Bob, but got: $person")
             Assertions.assertEquals("Cancer", person.sign, "Expected TestPerson to be Cancer, but got: $person")
+            assertTrue(
+                response.thinkingBlocks.any { it.origin == ThinkingOrigin.PROMPT_EXTRACTED },
+                "Expected prompt-extracted thinking blocks",
+            )
         }
     }
 
