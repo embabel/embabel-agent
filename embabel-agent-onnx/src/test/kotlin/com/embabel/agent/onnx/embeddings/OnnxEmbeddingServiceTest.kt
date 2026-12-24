@@ -29,6 +29,9 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.DisabledOnOs
 import org.junit.jupiter.api.condition.OS
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 class OnnxEmbeddingServiceTest {
 
@@ -245,6 +248,52 @@ class OnnxEmbeddingServiceTest {
             service.close()
             verify { session.close() }
             verify { tokenizer.close() }
+        }
+
+        @Test
+        fun `close waits for an embed in flight and later embeds are refused`() {
+            val tokenizer = mockk<HuggingFaceTokenizer>()
+            val session = mockk<OrtSession>()
+            every { tokenizer.encode("hello") } returns mockEncoding(
+                longArrayOf(101), longArrayOf(1), longArrayOf(0),
+            )
+            val outputTensor = mockk<OnnxValue>()
+            every { outputTensor.value } returns arrayOf(arrayOf(floatArrayOf(1.0f, 2.0f, 3.0f)))
+            val ortResult = mockk<OrtSession.Result>()
+            every { ortResult[0] } returns outputTensor
+            every { ortResult.close() } returns Unit
+            val embedStarted = CountDownLatch(1)
+            val releaseEmbed = CountDownLatch(1)
+            every { session.run(any<Map<String, OnnxTensor>>()) } answers {
+                embedStarted.countDown()
+                releaseEmbed.await(10, TimeUnit.SECONDS)
+                ortResult
+            }
+            every { session.close() } returns Unit
+            every { tokenizer.close() } returns Unit
+            val service = createService(session, tokenizer)
+
+            val embedding = arrayOfNulls<FloatArray>(1)
+            val embedThread = thread { embedding[0] = service.embed("hello") }
+            assertTrue(embedStarted.await(10, TimeUnit.SECONDS))
+            val closeThread = thread { service.close() }
+            // The native session must not be freed while the embed is running.
+            Thread.sleep(200)
+            verify(exactly = 0) { session.close() }
+            assertTrue(closeThread.isAlive)
+
+            releaseEmbed.countDown()
+            embedThread.join(10_000)
+            closeThread.join(10_000)
+            assertFalse(embedThread.isAlive)
+            assertFalse(closeThread.isAlive)
+            assertArrayEquals(floatArrayOf(1.0f, 2.0f, 3.0f), embedding[0], 1e-6f)
+            verify(exactly = 1) { session.close() }
+            verify(exactly = 1) { tokenizer.close() }
+
+            assertThrows(IllegalStateException::class.java) { service.embed("hello") }
+            service.close()
+            verify(exactly = 1) { session.close() }
         }
 
         @Test
