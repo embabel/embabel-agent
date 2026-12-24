@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.config.models.googlegenai
 
+import com.embabel.agent.api.annotation.LlmTool
 import com.embabel.agent.api.common.Ai
 import com.embabel.agent.api.models.GoogleGenAiModels
 import com.embabel.agent.autoconfigure.models.googlegenai.AgentGoogleGenAiAutoConfiguration
@@ -22,11 +23,15 @@ import com.embabel.agent.spi.LlmService
 import com.embabel.common.ai.model.LlmOptions
 import com.embabel.common.ai.model.ReasoningEffort
 import com.embabel.common.ai.model.Thinking
+import com.embabel.common.core.thinking.ThinkingOrigin
+import com.embabel.common.core.thinking.ThinkingResponse
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.opentest4j.TestAbortedException
 import org.springframework.beans.factory.annotation.Autowired
@@ -74,6 +79,21 @@ class GoogleGenAiChatIntegrationIT(
         val name: String,
         val temperature: Int?,
     )
+
+    data class SumItem(
+        val sum: Int,
+    )
+
+    class Adder {
+        @Volatile
+        var called = false
+
+        @LlmTool(description = "Add two numbers. Always use this rather than adding them yourself.")
+        fun add(a: Int, b: Int): Int {
+            called = true
+            return a + b
+        }
+    }
 
     @Test
     fun `registers all google genai model beans`() {
@@ -139,27 +159,77 @@ class GoogleGenAiChatIntegrationIT(
         )
 
         val response = runGoogleCall(modelId) {
-            runner.thinking().createObject(
-                """
-                Think through the climate question carefully, then return a JSON object.
-                What is typically the hottest month in Florida and an approximate average high temperature in Fahrenheit?
-                Return:
-                - name: the month name
-                - temperature: an integer temperature in Fahrenheit
-                """.trimIndent(),
-                MonthItem::class.java,
-            )
+            runner.thinking().createObject(HOTTEST_MONTH_PROMPT, MonthItem::class.java)
         }
 
         assertNotNull(response, "Expected Google thinking mode to return a ThinkingResponse")
         assertTrue(response.hasResult(), "Expected Google thinking mode to return a typed result")
-        assertNotNull(response.thinkingBlocks, "Expected Google thinking mode to always expose thinking blocks collection")
-        val result = requireNotNull(response.result) { "Expected non-null MonthItem result from Google thinking mode" }
+        assertHottestMonth(response, "extraction")
+        assertNativeThoughts(response, "extraction")
+    }
+
+    /**
+     * thinking() turns on extraction, which sends includeThoughts, so an effort (sent as thinkingLevel) or a
+     * token budget (sent as thinkingBudget) alone is enough to get Gemini's thoughts back.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("effortOrBudget")
+    fun `returns Gemini's thoughts in thinking mode with an effort or a budget`(
+        invocation: String,
+        options: LlmOptions,
+    ) {
+        val response = runGoogleCall(THINKING_MODEL) {
+            ai.withLlm(options).thinking().createObject(HOTTEST_MONTH_PROMPT, MonthItem::class.java)
+        }
+
+        assertHottestMonth(response, invocation)
+        assertNativeThoughts(response, invocation)
+    }
+
+    /** #1813: with thoughts included, a plain createObject failed on the thought prose. */
+    @Test
+    fun `reads the typed object from the answer, not the thought, outside thinking mode`() {
+        val result = runGoogleCall(THINKING_MODEL) {
+            ai.withLlm(LlmOptions(THINKING_MODEL).withThinking(Thinking.withExtraction()))
+                .createObject(HOTTEST_MONTH_PROMPT, MonthItem::class.java)
+        }
+
         assertTrue(
             result.name.lowercase() in setOf("july", "august"),
-            "Expected a plausible hottest-month result from the model, got: ${result.name}"
+            "Expected a plausible hottest month, got: ${result.name}"
         )
-        assertNotNull(result.temperature, "Expected Google thinking mode to populate the temperature field")
+    }
+
+    @Test
+    fun `completes a tool loop with thinking on and returns the thoughts`() {
+        val adder = Adder()
+
+        val response = runGoogleCall(THINKING_MODEL) {
+            ai.withLlm(LlmOptions(THINKING_MODEL).withThinking(Thinking.withExtraction()))
+                .withToolObject(adder)
+                .thinking()
+                .createObject("Use the add tool to compute 20 + 22, then return the sum.", SumItem::class.java)
+        }
+
+        assertTrue(adder.called, "Expected Gemini to call the add tool")
+        assertEquals(42, response.result?.sum, "Expected the sum that the add tool returned")
+        assertNativeThoughts(response, "a tool call")
+    }
+
+    private fun assertHottestMonth(response: ThinkingResponse<MonthItem>, invocation: String) {
+        val result = requireNotNull(response.result) { "Expected a MonthItem with $invocation" }
+        assertTrue(
+            result.name.lowercase() in setOf("july", "august"),
+            "Expected a plausible hottest month with $invocation, got: ${result.name}"
+        )
+        assertNotNull(result.temperature, "Expected a temperature with $invocation")
+    }
+
+    private fun assertNativeThoughts(response: ThinkingResponse<*>, invocation: String) {
+        assertTrue(
+            response.thinkingBlocks.any { it.origin == ThinkingOrigin.NATIVE && it.content.isNotBlank() },
+            "Expected Gemini's thoughts as NATIVE thinking blocks with $invocation, got: ${response.thinkingBlocks}"
+        )
     }
 
     private fun <T> runGoogleCall(modelId: String, block: () -> T): T =
@@ -182,6 +252,23 @@ class GoogleGenAiChatIntegrationIT(
     }
 
     companion object {
+        private const val THINKING_MODEL = GoogleGenAiModels.GEMINI_3_8_FLASH
+
+        private val HOTTEST_MONTH_PROMPT = """
+            Think through the climate question carefully, then return a JSON object.
+            What is typically the hottest month in Florida and an approximate average high temperature in Fahrenheit?
+            Return:
+            - name: the month name
+            - temperature: an integer temperature in Fahrenheit
+            """.trimIndent()
+
+        @JvmStatic
+        fun effortOrBudget(): List<Arguments> = listOf(
+            Arguments.of("effort LOW", LlmOptions(THINKING_MODEL).withReasoningEffort(ReasoningEffort.LOW)),
+            Arguments.of("effort HIGH", LlmOptions(THINKING_MODEL).withReasoningEffort(ReasoningEffort.HIGH)),
+            Arguments.of("token budget", LlmOptions(THINKING_MODEL).withThinking(Thinking.withTokenBudget(1024))),
+        )
+
         @JvmStatic
         fun allGoogleGenAiModelIds(): List<String> = listOf(
             GoogleGenAiModels.GEMINI_4_NEON,

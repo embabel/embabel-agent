@@ -247,6 +247,61 @@ are kept for the next request.
 If Gemini splits the answer over several parts, Embabel joins them. A response of thoughts only, for example
 when the model runs out of output tokens while thinking, gives a blank answer rather than the thought text.
 
+To get Gemini's thoughts, call `.thinking()`. It turns on extraction, which sends `includeThoughts`, so an
+effort or a budget alone is enough. A reasoning effort is sent as `thinkingLevel` and a token budget as
+`thinkingBudget`; with neither, the model thinks as much as it does by default. With both set, only the effort
+is sent, since Gemini rejects a request with both.
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+// The model's default amount of thinking
+ThinkingResponse<MonthItem> response = ai.withLlm(GoogleGenAiModels.GEMINI_3_8_FLASH)
+        .thinking()
+        .createObject(prompt, MonthItem.class);
+
+// With a thinking level
+ThinkingResponse<MonthItem> withEffort = ai.withLlm(
+                LlmOptions.withModel(GoogleGenAiModels.GEMINI_3_8_FLASH)
+                        .withReasoningEffort(ReasoningEffort.HIGH))
+        .thinking()
+        .createObject(prompt, MonthItem.class);
+
+// With a token budget
+ThinkingResponse<MonthItem> withBudget = ai.withLlm(
+                LlmOptions.withModel(GoogleGenAiModels.GEMINI_3_8_FLASH)
+                        .withThinking(Thinking.withTokenBudget(1024)))
+        .thinking()
+        .createObject(prompt, MonthItem.class);
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+// The model's default amount of thinking
+val response = ai.withLlm(GoogleGenAiModels.GEMINI_3_8_FLASH)
+    .thinking()
+    .createObject(prompt, MonthItem::class.java)
+
+// With a thinking level
+val withEffort = ai.withLlm(
+    LlmOptions.withModel(GoogleGenAiModels.GEMINI_3_8_FLASH).withReasoningEffort(ReasoningEffort.HIGH)
+).thinking().createObject(prompt, MonthItem::class.java)
+
+// With a token budget
+val withBudget = ai.withLlm(
+    LlmOptions.withModel(GoogleGenAiModels.GEMINI_3_8_FLASH).withThinking(Thinking.withTokenBudget(1024))
+).thinking().createObject(prompt, MonthItem::class.java)
+----
+====
+
+Outside `.thinking()`, `Thinking.withExtraction()` asks Gemini for its thoughts too. A plain `createObject` then
+still reads the typed object from the answer parts only.
+
 ==== Reasoning Effort
 
 `LlmOptions.withReasoningEffort` sets how hard a reasoning model thinks, with one setting for every provider.

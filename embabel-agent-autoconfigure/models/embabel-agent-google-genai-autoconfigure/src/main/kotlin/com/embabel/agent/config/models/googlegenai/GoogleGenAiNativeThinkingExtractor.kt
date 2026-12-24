@@ -20,9 +20,9 @@ import org.springframework.ai.chat.messages.AssistantMessage
 import org.springframework.ai.google.genai.GoogleGenAiChatModel
 
 /**
- * With thoughts included, [GoogleGenAiChatModel] returns one generation per response part and
- * marks each thought part with [GoogleGenAiChatModel.THOUGHT_METADATA_KEY]. Those parts are the
- * model's reasoning: they become native thinking blocks and are never taken as the answer.
+ * When thoughts are included, [GoogleGenAiChatModel] makes a generation of each part of Gemini's
+ * response, and sets [GoogleGenAiChatModel.THOUGHT_METADATA_KEY] (`isThought`) to true on the
+ * thought parts. Those generations become native thinking blocks and are never used as the answer.
  */
 internal object GoogleGenAiNativeThinkingExtractor : ReasoningGenerationThinkingExtractor(
     { it.metadata[GoogleGenAiChatModel.THOUGHT_METADATA_KEY] == true },
@@ -32,8 +32,10 @@ internal object GoogleGenAiNativeThinkingExtractor : ReasoningGenerationThinking
     private const val CANDIDATE_INDEX = "candidateIndex"
 
     /**
-     * The text parts of one candidate make one answer, joined as the Google GenAI SDK's own
-     * `GenerateContentResponse.text()` joins them. Parts of another candidate are left out.
+     * Gemini can split one answer into several text parts. Spring AI makes a generation of each
+     * part and gives them all the same `candidateIndex`. So a generation with the answer's
+     * `candidateIndex` is the next part of the answer, and its text is added to it. A generation
+     * with another `candidateIndex` is a different answer to the same prompt, and is left out.
      */
     override fun continuesAnswer(answer: AssistantMessage, next: AssistantMessage): Boolean =
         answer.metadata[CANDIDATE_INDEX] == next.metadata[CANDIDATE_INDEX]

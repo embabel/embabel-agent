@@ -60,7 +60,7 @@ class ReasoningGenerationThinkingExtractorTest {
 
     @Test
     fun `isReasoning is the classifier the extractor was built with`() {
-        assertThat(extractor.isReasoning(output("x", reasoning = true))).isTrue()
-        assertThat(extractor.isReasoning(output("x", reasoning = false))).isFalse()
+        assertThat(extractor.isReasoningGeneration(output("x", reasoning = true))).isTrue()
+        assertThat(extractor.isReasoningGeneration(output("x", reasoning = false))).isFalse()
     }
 }

@@ -22,24 +22,41 @@ import org.springframework.ai.chat.messages.AssistantMessage
 import org.springframework.ai.chat.model.ChatResponse
 
 /**
- * A [SpringAiNativeThinkingExtractor] for providers that return their reasoning as generations
- * of their own, next to the answer or the tool calls (for example Google GenAI with thoughts
- * included). One classifier decides both which generations become thinking blocks and which
- * generations [SpringAiLlmMessageSender] skips when it selects the answer.
+ * A [SpringAiNativeThinkingExtractor] for providers that send their reasoning as generations of
+ * their own, before the answer or the tool calls. Google GenAI does this when thoughts are
+ * included: a Gemini response then has results like these (metadata trimmed).
  *
- * @param reasoning true for a generation that holds only reasoning. Provider details, such as
- *        the metadata key that marks it, stay in the provider module that supplies this.
+ * ```json
+ * [
+ *   { "text": "The user wants the hottest month in Florida...",
+ *     "metadata": { "isThought": true, "candidateIndex": 0 } },
+ *   { "text": "{\"name\":\"July\",\"temperature\":98}",
+ *     "metadata": { "isThought": false, "candidateIndex": 0 } }
+ * ]
+ * ```
+ *
+ * With `{ it.metadata["isThought"] == true }` as [reasoning], the first generation becomes a
+ * thinking block, and [SpringAiLlmMessageSender] reads the answer from the second. The same check
+ * decides both, so a generation is never a thinking block and part of the answer at once.
+ *
+ * @param reasoning returns true for a generation that holds only reasoning. The provider module
+ *        passes it in, so provider details such as the metadata key stay there.
  */
 open class ReasoningGenerationThinkingExtractor(
     private val reasoning: (AssistantMessage) -> Boolean,
 ) : SpringAiNativeThinkingExtractor {
 
-    override fun isReasoning(output: AssistantMessage): Boolean = reasoning(output)
+    /** True when [reasoning] says that [output] holds only reasoning. */
+    override fun isReasoningGeneration(output: AssistantMessage): Boolean = reasoning(output)
 
+    /**
+     * One [ThinkingOrigin.NATIVE] block for each reasoning generation, in the order of the
+     * response. A reasoning generation without text gives no block.
+     */
     override fun extract(response: ChatResponse): List<ThinkingBlock> =
         response.results
             .map { it.output }
-            .filter { isReasoning(it) }
+            .filter { isReasoningGeneration(it) }
             .mapNotNull { it.text?.takeIf(String::isNotBlank) }
             .map {
                 ThinkingBlock(

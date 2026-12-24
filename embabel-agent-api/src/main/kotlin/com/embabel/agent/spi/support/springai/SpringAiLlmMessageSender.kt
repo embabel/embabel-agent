@@ -107,26 +107,42 @@ internal class SpringAiLlmMessageSender(
 
         // --- Select the answer generation [A] and capture reasoning [B] separately ---
         //
-        // Some providers return reasoning as generations of their own, next to the answer
-        // (Google GenAI with thoughts included, Anthropic through Spring AI 1.x).
-        // nativeThinkingExtractor.isReasoning() recognises them, so how a provider marks
-        // reasoning stays in that provider's extractor.
+        // Some providers send their reasoning as generations of their own, next to the answer.
+        // Gemini with thoughts included, for example, returns results like these (metadata trimmed):
         //
-        // [A] assistantMessage below selects the answer generation — its text is parsed by
-        //     JacksonOutputConverter into the typed result. Reasoning generations are never the
-        //     answer, so a response of reasoning only gives a blank answer, which the tool loop's
-        //     EmptyResponsePolicy then handles.
+        //   [
+        //     { "text": "The user wants the hottest month in Florida...",
+        //       "metadata": { "isThought": true, "candidateIndex": 0 } },
+        //     { "text": "{\"name\":\"July\",\"temperature\":98}",
+        //       "metadata": { "isThought": false, "candidateIndex": 0 } }
+        //   ]
         //
-        // [B] thinkingBlocks below captures the reasoning via nativeThinkingExtractor.extract().
+        // Anthropic does the same with the answer first: after it, Spring AI adds a generation for
+        // each thinking block, marked by a "signature" key in its metadata.
         //
-        // Bedrock note: some Bedrock models return multiple generations where the first is empty
-        //     and the second contains tool calls — findGenerationWithToolCalls() handles that first.
-        check(response.results.isNotEmpty()) {                       // [A0] no generations — fail loudly
+        // nativeThinkingExtractor.isReasoningGeneration() tells them apart, so how a provider
+        // marks its reasoning stays in that provider's extractor. Here the first generation is
+        // reasoning and becomes a thinking block [B]. The second is the answer [A]:
+        // JacksonOutputConverter parses its text into the typed result.
+        //
+        // [A] is picked in this order, and the first step that applies wins:
+        //   [A0] No generations: fail, as there is nothing to read.
+        //   [A1] A generation has tool calls: one message with all the tool calls, the text of the
+        //        generations that are not reasoning, and the metadata of every generation. Some
+        //        Bedrock models put the tool calls in a later generation, and Gemini needs its
+        //        thoughtSignatures back in the next request.
+        //   [A2] The answer: the first generation with text that is not reasoning, joined with the
+        //        later generations that continue it (Gemini can split one answer into parts). If no
+        //        such generation has text, the first one that is not reasoning, which is blank.
+        //   [A3] Only reasoning came back, for example when the model ran out of output tokens while
+        //        thinking: a blank answer that keeps the metadata. The tool loop's EmptyResponsePolicy
+        //        then sees an empty turn, instead of the thought being parsed as the answer.
+        check(response.results.isNotEmpty()) {                       // [A0]
             "ChatResponse has no generations (model returned no content blocks)"
         }
-        val assistantMessage = findGenerationWithToolCalls(response)  // [A1] tool-call generation (Bedrock)
-            ?: findAnswer(response)                                   // [A2] answer generation (thinking split)
-            ?: blankAnswer(response)                                  // [A3] reasoning only: blank answer
+        val assistantMessage = findGenerationWithToolCalls(response)  // [A1]
+            ?: findAnswer(response)                                   // [A2]
+            ?: blankAnswer(response)                                  // [A3]
         val embabelMessage = assistantMessage.toEmbabelMessage()
 
         val usage = response.metadata?.usage?.toEmbabelUsage(promptTokensExcludeCache, nativeUsageReader)
@@ -150,7 +166,7 @@ internal class SpringAiLlmMessageSender(
      * @return the answer, or null if every generation is reasoning
      */
     private fun findAnswer(response: ChatResponse): org.springframework.ai.chat.messages.AssistantMessage? {
-        val answers = response.results.map { it.output }.filterNot { nativeThinkingExtractor.isReasoning(it) }
+        val answers = response.results.map { it.output }.filterNot { nativeThinkingExtractor.isReasoningGeneration(it) }
         val start = answers.indexOfFirst { !it.text.isNullOrBlank() }
         if (start < 0) {
             return answers.firstOrNull()
@@ -216,7 +232,7 @@ internal class SpringAiLlmMessageSender(
         // caller as thinking blocks, and must not become part of the answer. Metadata above is
         // still merged from every generation, so provider state such as thoughtSignatures is kept.
         val allText = allOutputs
-            .filterNot { nativeThinkingExtractor.isReasoning(it) }
+            .filterNot { nativeThinkingExtractor.isReasoningGeneration(it) }
             .mapNotNull { it.text?.takeIf { text -> text.isNotBlank() } }
             .joinToString("\n")
 
