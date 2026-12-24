@@ -29,6 +29,7 @@ import com.embabel.common.ai.model.LlmOptions
 import com.embabel.common.ai.model.NativeStructuredOutputMode
 import com.embabel.common.ai.model.Thinking
 import com.embabel.common.ai.model.withNativeStructuredOutput
+import com.embabel.common.core.thinking.ThinkingOrigin
 import com.embabel.common.core.thinking.ThinkingResponse
 import com.embabel.common.core.validation.ValidationResult
 import org.junit.jupiter.api.Assertions
@@ -267,7 +268,10 @@ internal class ChatClientLlmOperationsIT {
             val person = response.result!!
             Assertions.assertEquals("Bob", person.name, "Expected TestPerson to be Bob, but got: $person")
             Assertions.assertEquals("Cancer", person.sign, "Expected TestPerson to be Cancer, but got: $person")
-            assertFalse(response.thinkingBlocks.isEmpty(), "Expected prompt-extracted thinking blocks")
+            assertTrue(
+                response.thinkingBlocks.any { it.origin == ThinkingOrigin.PROMPT_EXTRACTED },
+                "Expected prompt-extracted thinking blocks",
+            )
         }
     }
 
