@@ -790,6 +790,45 @@ class ToolLoopLlmOperationsTest {
                 messageSender.lastRequest?.nativeStructuredOutputRequest,
             )
         }
+
+        @Test
+        fun `doTransformWithThinking propagates explicit DISABLED native structured output mode`() {
+            data class StructuredResult(val value: String)
+
+            val schema = """{"type":"object","properties":{"value":{"type":"string"}}}"""
+            val converter = object : OutputConverter<StructuredResult> {
+                override fun convert(source: String): StructuredResult = StructuredResult(source)
+                override fun getFormat(): String = "Return a structured result"
+                override fun getJsonSchema(): String = schema
+            }
+            val messageSender = CapturingRequestAwareMessageSender(
+                response = textResponse("captured"),
+            )
+            val operations = createTestableOperations(
+                messageSender = messageSender,
+                outputConverter = converter,
+            )
+
+            val result = operations.testDoTransformWithThinking(
+                messages = listOf(UserMessage("Get structured output")),
+                interaction = createInteraction(
+                    llm = LlmOptions().withNativeStructuredOutput(NativeStructuredOutputMode.DISABLED),
+                ),
+                outputClass = StructuredResult::class.java,
+            )
+
+            assertEquals("captured", result.result?.value)
+            assertEquals(
+                NativeStructuredOutputRequest(
+                    structuredOutputRequest = StructuredOutputRequest(
+                        name = StructuredResult::class.java.simpleName,
+                        schema = schema,
+                    ),
+                    nativeStructuredOutputMode = NativeStructuredOutputMode.DISABLED,
+                ),
+                messageSender.lastRequest?.nativeStructuredOutputRequest,
+            )
+        }
     }
 
     @Nested

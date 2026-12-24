@@ -37,8 +37,11 @@ private val logger = LoggerFactory.getLogger("com.embabel.agent.spi.support.nati
  * 1. the model's metadata must declare native structured output as supported
  *    (`NativeSupport.structuredOutput.supported == true`); models that do not
  *    declare it are skipped even if the caller explicitly requests it
- * 2. the request must carry a [NativeStructuredOutputRequest] — i.e. the caller opted in via
- *    [withNativeStructuredOutput] or equivalent
+ * 2. the request must carry a [NativeStructuredOutputRequest]. The tool loop attaches one, in
+ *    [NativeStructuredOutputMode.DEFAULT] unless the caller set a mode via [withNativeStructuredOutput],
+ *    to every call whose converter has a JSON schema, including thinking calls. A native reply is
+ *    only the JSON, so prompt-based reasoning tags cannot appear in it; callers that need them set
+ *    [NativeStructuredOutputMode.DISABLED]
  * 3. the caller must not disable native output explicitly ([NativeStructuredOutputMode.DISABLED])
  * 4. the schema must fit the conservative native-output shape policy
  *    ([NativeStructuredOutputMode.DEFAULT] only; [NativeStructuredOutputMode.ENABLED] bypasses this check;
