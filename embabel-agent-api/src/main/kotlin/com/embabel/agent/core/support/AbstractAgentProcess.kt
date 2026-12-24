@@ -102,43 +102,51 @@ abstract class AbstractAgentProcess(
             child.terminateAgent(reason)
         }
 
-        // Exhaustive when - compile error if new status added
-        val observedStatus = status
-        @Suppress(names=["UNUSED_VARIABLE"])
-        val _forceExhaustive = when (observedStatus) {
-            AgentProcessStatusCode.RUNNING,
-            AgentProcessStatusCode.NOT_STARTED -> {
-                // Will reach checkpoint - set signal for deferred termination
-                setTerminationRequest(TerminationSignal(TerminationScope.AGENT, reason))
-            }
-            AgentProcessStatusCode.COMPLETED,
-            AgentProcessStatusCode.KILLED,
-            AgentProcessStatusCode.FAILED,
-            AgentProcessStatusCode.TERMINATED -> {
-                // Already in terminal state - ignore
-                logger.info("Process {} already {}, ignoring terminate request", id, observedStatus)
-            }
-            AgentProcessStatusCode.STUCK,
-            AgentProcessStatusCode.WAITING,
-            AgentProcessStatusCode.PAUSED -> {
-                // No guaranteed next tick - set status immediately, but only if the
-                // status has not changed since it was read. This is not specific
-                // to kill(): any concurrent status change (kill, failure, another
-                // termination) must not be overwritten by this transition.
-                if (compareAndSetStatus(observedStatus, AgentProcessStatusCode.TERMINATED)) {
-                    logger.info("Terminating process {} (was {}): {}", id, observedStatus, reason)
-                    // Custom repositories need not inherit the base repository's ephemeral guard.
-                    if (!processOptions.ephemeral) {
-                        platformServices.agentProcessRepository.update(this)
-                    }
-                    processContext.onProcessEvent(AgentProcessTerminatedEvent(this))
-                } else {
-                    logger.info(
-                        "Process {} status changed from {} to {} while terminating, ignoring terminate request",
-                        id, observedStatus, status,
-                    )
+        // Retry/re-dispatch: if the status changes concurrently, re-evaluate
+        // the new status instead of dropping the request. A move to a terminal
+        // state ends here, a move to RUNNING/NOT_STARTED sets the signal, and
+        // another no-next-tick state retries the compare-and-set.
+        while (true) {
+            val observedStatus = status
+            // Exhaustive when - compile error if new status added
+            @Suppress(names=["UNUSED_VARIABLE"])
+            val _forceExhaustive = when (observedStatus) {
+                AgentProcessStatusCode.RUNNING,
+                AgentProcessStatusCode.NOT_STARTED -> {
+                    // Will reach checkpoint - set signal for deferred termination
+                    setTerminationRequest(TerminationSignal(TerminationScope.AGENT, reason))
+                    return
                 }
-                Unit
+                AgentProcessStatusCode.COMPLETED,
+                AgentProcessStatusCode.KILLED,
+                AgentProcessStatusCode.FAILED,
+                AgentProcessStatusCode.TERMINATED -> {
+                    // Already in terminal state - ignore
+                    logger.info("Process {} already {}, ignoring terminate request", id, observedStatus)
+                    return
+                }
+                AgentProcessStatusCode.STUCK,
+                AgentProcessStatusCode.WAITING,
+                AgentProcessStatusCode.PAUSED -> {
+                    // No guaranteed next tick - set status immediately, but only if the
+                    // status has not changed since it was read. This is not specific
+                    // to kill(): any concurrent status change (kill, failure, another
+                    // termination) must not be overwritten by this transition.
+                    if (compareAndSetStatus(observedStatus, AgentProcessStatusCode.TERMINATED)) {
+                        logger.info("Terminating process {} (was {}): {}", id, observedStatus, reason)
+                        // Custom repositories need not inherit the base repository's ephemeral guard.
+                        if (!processOptions.ephemeral) {
+                            platformServices.agentProcessRepository.update(this)
+                        }
+                        processContext.onProcessEvent(AgentProcessTerminatedEvent(this))
+                        return
+                    }
+                    logger.info(
+                        "Process {} status changed from {} while terminating, re-evaluating terminate request",
+                        id, observedStatus,
+                    )
+                    Unit
+                }
             }
         }
     }
@@ -290,11 +298,23 @@ abstract class AbstractAgentProcess(
     }
 
     /**
+     * Atomically replace the status and return the value observed before the change.
+     * Kept for source/binary compatibility with subclasses that shipped against it;
+     * prefer [compareAndSetStatus] so a concurrent status change is not overwritten.
+     */
+    @Deprecated("Use compareAndSetStatus so concurrent status changes are not overwritten")
+    protected fun setAndReturnPrevStatus(status: AgentProcessStatusCode): AgentProcessStatusCode =
+        _status.getAndSet(status)
+
+    /**
      * Atomically replace the status only if it is still [expected].
      * Returns true if the transition happened, false if the status had
      * already changed concurrently (in which case it is left untouched).
+     * Internal (not protected/open to external subclasses) so the atomic
+     * transition guarantee cannot be overridden outside this module; the
+     * module's tests hook it to interleave a concurrent transition.
      */
-    protected open fun compareAndSetStatus(
+    internal open fun compareAndSetStatus(
         expected: AgentProcessStatusCode,
         status: AgentProcessStatusCode,
     ): Boolean = _status.compareAndSet(expected, status)
