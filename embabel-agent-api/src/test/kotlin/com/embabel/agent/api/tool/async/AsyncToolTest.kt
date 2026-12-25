@@ -43,12 +43,15 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Duration
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.RejectedExecutionHandler
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -882,11 +885,145 @@ class AsyncToolTest {
         }
     }
 
+    /**
+     * Load level: [CALLERS] (50) calls are released together by one latch onto a pool of [POOL_THREADS] (2)
+     * threads with [QUEUE_SLOTS] (2) queue slots, so 46 calls arrive over capacity.
+     * - AbortPolicy: the extra calls get an error, never an exception; at most 4 are accepted, at most 2 run
+     *   at once, each accepted call completes exactly once, and refusals do not start the failure cooldown.
+     * - CallerRunsPolicy with a [CALLER_RUNS_TIMEOUT] (300 ms) timeout: every call is accepted and times out
+     *   exactly once, including the runs on the callers' own threads.
+     * - A burst of 50 reworded repeats with onePendingPerTool: one run, one call id, one completion.
+     */
+    @Nested
+    inner class UnderLoad {
+
+        private val callers = Executors.newFixedThreadPool(CALLERS)
+
+        @AfterEach
+        fun stopCallers() {
+            release.countDown()
+            callers.shutdownNow()
+        }
+
+        /** Counts runs in flight and the most seen at once, around [slowTool]. */
+        private fun counting(inFlight: AtomicInteger, maxInFlight: AtomicInteger) =
+            Tool.of("render_image", "Renders an image") { input ->
+                maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
+                try {
+                    slowTool.call(input)
+                } finally {
+                    inFlight.decrementAndGet()
+                }
+            }
+
+        /** Starts [CALLERS] calls at the same moment; each returns the reply or the exception it threw. */
+        private fun callAllAtOnce(call: (Int) -> Tool.Result): List<Any> {
+            val start = CountDownLatch(1)
+            val futures = (1..CALLERS).map { n ->
+                CompletableFuture.supplyAsync({
+                    start.await()
+                    try {
+                        call(n)
+                    } catch (e: Throwable) {
+                        e
+                    }
+                }, callers)
+            }
+            start.countDown()
+            return futures.map { it.get(10, TimeUnit.SECONDS) }
+        }
+
+        private fun pool(policy: RejectedExecutionHandler) =
+            ThreadPoolExecutor(
+                POOL_THREADS, POOL_THREADS, 0, TimeUnit.SECONDS, ArrayBlockingQueue(QUEUE_SLOTS), policy,
+            )
+
+        @Test
+        fun `a full pool refuses the extra calls with an error, and every accepted call completes once`() {
+            val pool = pool(ThreadPoolExecutor.AbortPolicy())
+            try {
+                val inFlight = AtomicInteger()
+                val maxInFlight = AtomicInteger()
+                val tool = asyncTool(
+                    delegate = counting(inFlight, maxInFlight),
+                    asyncer = ExecutorAsyncer(pool),
+                    failureCooldown = Duration.ofSeconds(30),
+                )
+                val replies = callAllAtOnce { n -> tool.call("""{"prompt":"image $n"}""") }
+
+                assertTrue(replies.none { it is Throwable }, "no call throws: $replies")
+                val (refused, pending) = replies.map { it as Tool.Result }.partition { it is Tool.Result.Error }
+                val ids = pending.map { callId(it) }
+                val capacity = POOL_THREADS + QUEUE_SLOTS
+                assertTrue(ids.size in 1..capacity, "threads + queue slots accept at most $capacity, got ${ids.size}")
+                assertEquals(CALLERS, ids.size + refused.size)
+                assertEquals(ids.size, ids.toSet().size, "each accepted call has its own call id")
+
+                release.countDown()
+                waitUntil { completions.size == ids.size && tool.runningCount() == 0 }
+                assertTrue(maxInFlight.get() <= POOL_THREADS, "never more runs than pool threads, saw ${maxInFlight.get()}")
+                assertEquals(ids.toSet(), completions.map { it.callId }.toSet(), "only accepted calls complete")
+                assertEquals(ids.size, completions.size, "exactly one completion per accepted call")
+                assertTrue(completions.all { it.result is AsyncToolResult.Success })
+                assertTrue(ids.all { tool.running(it) == null })
+
+                // A refused start is not a failed run, so it does not start the failure cooldown
+                val next = tool.call("""{"prompt":"after the load"}""")
+                assertInstanceOf(Tool.Result.Text::class.java, next, "not refused by the cooldown: $next")
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+
+        @Test
+        fun `with caller-runs every call completes once and the timeout bounds runs on caller threads`() {
+            val pool = pool(ThreadPoolExecutor.CallerRunsPolicy())
+            try {
+                val timeout = CALLER_RUNS_TIMEOUT
+                val tool = asyncTool(asyncer = ExecutorAsyncer(pool), timeout = timeout)
+                // The tool never gets released: only the timeout can end each run
+                val replies = callAllAtOnce { n -> tool.call("""{"prompt":"image $n"}""") }
+
+                assertTrue(replies.none { it is Throwable }, "no call throws: $replies")
+                val ids = replies.map { callId(it as Tool.Result) }
+                assertEquals(CALLERS, ids.toSet().size, "every call was accepted with its own call id")
+                waitUntil { completions.size == CALLERS && tool.runningCount() == 0 }
+                assertEquals(ids.toSet(), completions.map { it.callId }.toSet())
+                assertTrue(completions.all { it.result == AsyncToolResult.Timeout(timeout) }, "all timed out: $completions")
+                assertTrue(runs.get() > POOL_THREADS + QUEUE_SLOTS, "most runs happened on the callers' threads, runs=${runs.get()}")
+            } finally {
+                pool.shutdownNow()
+            }
+        }
+
+        @Test
+        fun `a burst of repeated calls runs the tool once and shares one call id`() {
+            val tool = asyncTool(onePendingPerTool = true)
+            val replies = callAllAtOnce { n -> tool.call("""{"prompt":"cat, try $n"}""") }
+
+            assertTrue(replies.none { it is Throwable }, "no call throws: $replies")
+            val ids = replies.map { callId(it as Tool.Result) }.toSet()
+            assertEquals(1, ids.size, "all calls joined one call: $ids")
+            release.countDown()
+            await(tool, ids.single())
+            assertEquals(1, runs.get())
+            assertEquals(1, completions.size)
+            assertEquals(0, tool.runningCount())
+        }
+    }
+
     private fun waitUntil(condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 5_000
         while (!condition()) {
             check(System.currentTimeMillis() < deadline) { "condition not met in 5s" }
             Thread.sleep(10)
         }
+    }
+
+    private companion object {
+        const val CALLERS = 50
+        const val POOL_THREADS = 2
+        const val QUEUE_SLOTS = 2
+        val CALLER_RUNS_TIMEOUT: Duration = Duration.ofMillis(300)
     }
 }
