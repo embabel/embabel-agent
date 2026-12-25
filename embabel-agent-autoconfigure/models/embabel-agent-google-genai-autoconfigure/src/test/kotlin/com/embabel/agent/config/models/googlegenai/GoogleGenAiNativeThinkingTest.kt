@@ -56,6 +56,20 @@ class GoogleGenAiNativeThinkingTest {
     private val thought = "The user wants the hottest month in Florida. That is July."
     private val answer = """{"name":"July","temperature":98}"""
 
+    /**
+     * With thoughts included, Gemini answers the hottest-month question like this (trimmed):
+     *
+     * ```json
+     * { "candidates": [ { "index": 0, "content": { "role": "model", "parts": [
+     *     { "text": "The user wants the hottest month in Florida. That is July.", "thought": true },
+     *     { "text": "{\"name\":\"July\",\"temperature\":98}" }
+     * ] } } ] }
+     * ```
+     *
+     * [GoogleGenAiChatModel] makes a generation of each text part, with the part's `thought` flag
+     * under `isThought` in its metadata, and [part] builds the same. The answer is the generation
+     * whose `isThought` is false, so the text content is the JSON, not the thought.
+     */
     @Test
     fun `the answer is read from the answer part, not from the thought part before it`() {
         val response = senderReturning(

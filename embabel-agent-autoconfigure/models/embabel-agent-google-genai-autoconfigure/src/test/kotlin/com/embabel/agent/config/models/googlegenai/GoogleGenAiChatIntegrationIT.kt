@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.opentest4j.TestAbortedException
 import org.springframework.beans.factory.annotation.Autowired
@@ -169,26 +169,41 @@ class GoogleGenAiChatIntegrationIT(
     }
 
     /**
-     * thinking() turns on extraction, which sends includeThoughts, so an effort (sent as thinkingLevel) or a
-     * token budget (sent as thinkingBudget) alone is enough to get Gemini's thoughts back.
+     * thinking() turns on extraction, which sends includeThoughts. The effort is sent as thinkingLevel, and
+     * is all the request needs to get Gemini's thoughts back.
      */
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("effortOrBudget")
-    fun `returns Gemini's thoughts in thinking mode with an effort or a budget`(
-        invocation: String,
-        options: LlmOptions,
-    ) {
+    @ParameterizedTest(name = "effort {0}")
+    @EnumSource(value = ReasoningEffort::class, names = ["LOW", "HIGH"])
+    fun `thinking with a reasoning effort returns Gemini's thoughts`(effort: ReasoningEffort) {
         val response = runGoogleCall(THINKING_MODEL) {
-            ai.withLlm(options).thinking().createObject(HOTTEST_MONTH_PROMPT, MonthItem::class.java)
+            ai.withLlm(LlmOptions(THINKING_MODEL).withReasoningEffort(effort))
+                .thinking()
+                .createObject(HOTTEST_MONTH_PROMPT, MonthItem::class.java)
         }
 
-        assertHottestMonth(response, invocation)
-        assertNativeThoughts(response, invocation)
+        assertHottestMonth(response, "effort $effort")
+        assertNativeThoughts(response, "effort $effort")
     }
 
-    /** #1813: with thoughts included, a plain createObject failed on the thought prose. */
+    /** As above, with a token budget instead of an effort: the budget is sent as thinkingBudget. */
     @Test
-    fun `reads the typed object from the answer, not the thought, outside thinking mode`() {
+    fun `thinking with a token budget returns Gemini's thoughts`() {
+        val response = runGoogleCall(THINKING_MODEL) {
+            ai.withLlm(LlmOptions(THINKING_MODEL).withThinking(Thinking.withTokenBudget(1024)))
+                .thinking()
+                .createObject(HOTTEST_MONTH_PROMPT, MonthItem::class.java)
+        }
+
+        assertHottestMonth(response, "a 1024-token budget")
+        assertNativeThoughts(response, "a 1024-token budget")
+    }
+
+    /**
+     * With extraction on, Gemini sends a thought part before the answer. Before #1813 was fixed, a plain
+     * createObject parsed the thought and failed.
+     */
+    @Test
+    fun `createObject parses the answer when Gemini also returns its thoughts`() {
         val result = runGoogleCall(THINKING_MODEL) {
             ai.withLlm(LlmOptions(THINKING_MODEL).withThinking(Thinking.withExtraction()))
                 .createObject(HOTTEST_MONTH_PROMPT, MonthItem::class.java)
@@ -261,13 +276,6 @@ class GoogleGenAiChatIntegrationIT(
             - name: the month name
             - temperature: an integer temperature in Fahrenheit
             """.trimIndent()
-
-        @JvmStatic
-        fun effortOrBudget(): List<Arguments> = listOf(
-            Arguments.of("effort LOW", LlmOptions(THINKING_MODEL).withReasoningEffort(ReasoningEffort.LOW)),
-            Arguments.of("effort HIGH", LlmOptions(THINKING_MODEL).withReasoningEffort(ReasoningEffort.HIGH)),
-            Arguments.of("token budget", LlmOptions(THINKING_MODEL).withThinking(Thinking.withTokenBudget(1024))),
-        )
 
         @JvmStatic
         fun allGoogleGenAiModelIds(): List<String> = listOf(
