@@ -29,7 +29,7 @@ import org.jetbrains.annotations.ApiStatus
  * and refuse operations whose effects or results it cannot handle safely.
  *
  * @param maxCallsPerTool positive per-program limit applied separately to each Tool in [tools].
- * Aliases of the same operation share a limit. Host policy may only tighten it. An empty
+ * Aliases of one operation share the lowest limit. Host policy may only tighten it. An empty
  * contribution never resets a limit. Annotated methods keep their own `maxCalls` declarations.
  */
 @ApiStatus.Experimental

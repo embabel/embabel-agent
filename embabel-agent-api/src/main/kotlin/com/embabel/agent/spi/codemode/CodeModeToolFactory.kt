@@ -22,8 +22,10 @@ import org.jetbrains.annotations.ApiStatus
 /**
  * Create a read-only Tool bound to the application's request policy. An empty [CodeModeContext]
  * permits computation without host operations. Never fall back to ambient registrations.
- * Resolve the same permitted operations for the Tool definition and execution. Refuse
- * unsupported requirements and recheck current permissions before releasing results.
+ * Use trusted host policy to establish read-only behavior before advertising each operation.
+ * Recheck current permissions at dispatch and release. A retry may reuse a prior text result
+ * without invoking the Tool. If access can change, require a check outside that cache or
+ * decline to offer the operation.
  */
 @ApiStatus.Experimental
 fun interface CodeModeToolFactory {

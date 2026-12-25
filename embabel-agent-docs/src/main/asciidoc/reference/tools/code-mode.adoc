@@ -111,22 +111,14 @@ Java::
 +
 [source,java]
 ----
-CodeModeTool ranking = codeMode.withTool(customerLookup, 3);
-return context.promptRunner()
-    .withTool(ranking)
-    .withTool(policySearch)
-    .createObject(request.getContent(), Report.class);
+include::../../../../../../embabel-agent-api/src/test/java/com/embabel/agent/api/tool/codemode/CodeModeToolJavaTest.java[tag=refund-prompt,indent=0]
 ----
 
 Kotlin::
 +
 [source,kotlin]
 ----
-val ranking = codeMode.withTool(customerLookup, maxCalls = 3)
-return context.promptRunner()
-    .withTool(ranking)
-    .withTool(policySearch)
-    .createObject<Report>(request.content)
+include::../../../../../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/tool/codemode/CodeModeToolTest.kt[tag=refund-prompt,indent=0]
 ----
 ====
 
@@ -160,13 +152,24 @@ Here `context` is a `CodeModeContext`, separate from an Action's `OperationConte
 The host must reject writes, unknown effects, ambiguous program names and objects with no eligible methods.
 A programmatic limit must be positive.
 The host may restrict an allowance further.
-Aliases for one operation share its allowance.
+Aliases for one operation share the lowest applicable allowance.
+For example, two names for the same lookup with limits of two and three permit two calls in total.
+If the host cannot identify the underlying operation safely, it must decline the registration.
 Use one composite for operations that belong together.
 Ordinary prompt resolution keeps the first Tool of a given name and does not merge the others into it.
 
 The model may submit more than one program.
 An application that needs a request-wide budget must account for each start, alias and retry.
-Keep permissions on the host and check them both before a call and before releasing its result.
+For example, the host can recognize a Tool instance registered by the application as a read-only lookup.
+A Tool name or description alone cannot establish that property.
+Check current permissions before dispatch and again before releasing results.
+
+[WARNING]
+====
+Agent can replay a successful text result during a retry without invoking the Tool again.
+If access may change between attempts, check permission outside the replay cache or leave the operation out of the program.
+====
+
 A callback through a managed receiver still needs the correct calling context.
 The composite alone cannot propagate thread-local security state or transactions.
 

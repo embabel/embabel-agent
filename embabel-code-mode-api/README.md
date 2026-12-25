@@ -143,9 +143,13 @@ return context.promptRunner()
 | `customerLookup` | No | Up to three times |
 | `policySearch` | Yes | No |
 
-These are upper bounds for one program. The host can impose stricter limits.
+These are upper bounds for one program. Aliases share the lowest applicable limit.
+The host can impose stricter limits.
 A second program can start a new per-program allowance. If the application needs
 a limit for the entire request, the host must enforce it across starts and retries.
+
+Agent may reuse successful text on retry without invoking the Tool. If access can
+change, require a permission check outside the replay cache or omit the operation.
 
 ## Decide which result to trust
 

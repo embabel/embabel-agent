@@ -52,15 +52,20 @@ interface CodeModeOutcome<out O : Any> {
         val disposition: Disposition,
         val isWrite: Boolean = false,
         val writeMayHaveRun: Boolean = isWrite,
-        /** Null for non-authorization outcomes, including a malformed call or exhausted budget. */
+        /** Use UNKNOWN when the timing of a denial cannot be established. */
         val denialPhase: DenialPhase? = null,
     ) {
+        /** Only a confirmed denial before invocation rules out execution of a write. */
+        constructor(
+            operation: String,
+            disposition: Disposition,
+            isWrite: Boolean,
+            denialPhase: DenialPhase?,
+        ) : this(operation, disposition, isWrite, isWrite && denialPhase != DenialPhase.BEFORE_INVOCATION, denialPhase)
+
         init {
-            require(if (isWrite) writeMayHaveRun || disposition == Disposition.DENIED else !writeMayHaveRun)
-            if (denialPhase != null) {
-                require(disposition == Disposition.DENIED)
-                require(writeMayHaveRun == (isWrite && denialPhase != DenialPhase.BEFORE_INVOCATION))
-            }
+            require(denialPhase == null || disposition == Disposition.DENIED)
+            require(writeMayHaveRun == (isWrite && denialPhase != DenialPhase.BEFORE_INVOCATION))
         }
     }
 }

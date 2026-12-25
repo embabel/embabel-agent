@@ -16,8 +16,11 @@
 package com.embabel.agent.api.tool.codemode;
 
 import com.embabel.agent.api.annotation.CodeModeFunction;
+import com.embabel.agent.api.common.OperationContext;
 import com.embabel.agent.api.tool.Tool;
+import com.embabel.agent.domain.io.UserInput;
 import com.embabel.agent.spi.codemode.CodeModeToolFactory;
+import com.embabel.agent.test.unit.FakeOperationContext;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -78,6 +81,37 @@ class CodeModeToolJavaTest {
         assertEquals(2, context.getMaxCallsPerTool());
         assertEquals(Tool.Result.text("{\"centsByCustomer\":{\"Ada\":275}}"),
             context.getTools().get(0).call("{\"region\":\"west\"}"));
+    }
+
+    record Report(String customer) {}
+
+    private Report investigate(OperationContext context, CodeModeTool codeMode,
+                               Tool customerLookup, Tool policySearch, UserInput request) {
+        // tag::refund-prompt[]
+        CodeModeTool ranking = codeMode.withTool(customerLookup, 3);
+        return context.promptRunner()
+            .withTool(ranking)
+            .withTool(policySearch)
+            .createObject(request.getContent(), Report.class);
+        // end::refund-prompt[]
+    }
+
+    @Test
+    void promptOffersOnlyTheCompositeAndTheSeparatePolicyTool() {
+        var context = FakeOperationContext.create();
+        context.expectResponse(new Report("Ada"));
+        Tool customer = Tool.fromFunction("customerLookup", "Look up tier",
+            String.class, String.class, id -> "Gold");
+        Tool policy = Tool.fromFunction("policySearch", "Find policy",
+            String.class, String.class, term -> "Refunds");
+        var codeMode = factory.create().withToolObject(new AnnotatedReports(reports));
+
+        var report = investigate(context, codeMode, customer, policy, new UserInput("Rank refunds"));
+
+        assertEquals(new Report("Ada"), report);
+        var offered = context.getLlmInvocations().get(0).getInteraction().getTools();
+        assertEquals(List.of("code_mode", "policySearch"),
+            offered.stream().map(tool -> tool.getDefinition().getName()).toList());
     }
 
     @Test
