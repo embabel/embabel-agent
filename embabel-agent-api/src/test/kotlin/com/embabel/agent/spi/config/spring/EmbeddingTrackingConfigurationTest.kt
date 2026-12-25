@@ -46,7 +46,7 @@ class EmbeddingTrackingConfigurationTest {
         .withUserConfiguration(EmbeddingTrackingConfiguration::class.java)
 
     @Test
-    fun `post processor registration does not require a configuration instance`() {
+    fun `creates the post processor without creating the configuration first`() {
         runner.run { ctx ->
             val definition = ctx.beanFactory.getBeanDefinition("embeddingTrackingBeanPostProcessor")
             assertNull(definition.factoryBeanName)
