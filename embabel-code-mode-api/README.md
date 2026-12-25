@@ -39,6 +39,14 @@ Use this form when the service belongs to another library or you prefer explicit
 configuration. `RefundQuery` has one string property, `region`. `RefundTotals` holds
 the totals in cents by customer. The lambda calls the existing method.
 
+Create the Tool once in application configuration. Before calling `factory.create()`,
+supply that same `refunds` instance and `customerLookup` to the application's
+read-only policy behind the factory. For instance, after verifying both operations
+are reads, the host can recognize them with `candidate === refunds || candidate === customerLookup`
+in Kotlin or `candidate == refunds || candidate == customerLookup` in Java.
+Use the guarded instance for this check when a Tool has a wrapper. The examples
+assume that wiring. The factory still has to check the current caller's permission.
+
 **Java**
 
 ```java

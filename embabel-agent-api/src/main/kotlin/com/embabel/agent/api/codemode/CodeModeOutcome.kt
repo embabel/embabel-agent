@@ -50,22 +50,15 @@ interface CodeModeOutcome<out O : Any> {
     data class Receipt @JvmOverloads constructor(
         val operation: String,
         val disposition: Disposition,
-        val isWrite: Boolean = false,
-        val writeMayHaveRun: Boolean = isWrite,
+        val isWrite: Boolean,
         /** Use UNKNOWN when the timing of a denial cannot be established. */
         val denialPhase: DenialPhase? = null,
     ) {
-        /** Only a confirmed denial before invocation rules out execution of a write. */
-        constructor(
-            operation: String,
-            disposition: Disposition,
-            isWrite: Boolean,
-            denialPhase: DenialPhase?,
-        ) : this(operation, disposition, isWrite, isWrite && denialPhase != DenialPhase.BEFORE_INVOCATION, denialPhase)
-
         init {
             require(denialPhase == null || disposition == Disposition.DENIED)
-            require(writeMayHaveRun == (isWrite && denialPhase != DenialPhase.BEFORE_INVOCATION))
         }
+
+        /** Only a confirmed denial before invocation rules out execution of a write. */
+        val writeMayHaveRun: Boolean get() = isWrite && denialPhase != DenialPhase.BEFORE_INVOCATION
     }
 }

@@ -35,9 +35,9 @@ class CodeModeOutcomeTest {
             assertTrue(Receipt("save", Disposition.DENIED, isWrite = true, denialPhase = phase).writeMayHaveRun)
         }
         assertTrue(Receipt("save", Disposition.FAILED, isWrite = true).writeMayHaveRun)
-        assertFalse(Receipt("read", Disposition.DENIED).writeMayHaveRun)
-        assertThrows<IllegalArgumentException> { before.copy(denialPhase = null) }
-        assertThrows<IllegalArgumentException> { before.copy(writeMayHaveRun = true) }
+        assertFalse(Receipt("read", Disposition.DENIED, isWrite = false).writeMayHaveRun)
+        assertTrue(before.copy(denialPhase = null).writeMayHaveRun)
+        assertTrue(before.copy(denialPhase = DenialPhase.AFTER_INVOCATION).writeMayHaveRun)
         assertThrows<IllegalArgumentException> { before.copy(disposition = Disposition.RELEASED) }
     }
 
@@ -45,7 +45,7 @@ class CodeModeOutcomeTest {
     fun `assessment evidence survives changes to the original and returned JSON`() {
         val arguments = JsonNodeFactory.instance.objectNode().put("region", "west")
         val value = JsonNodeFactory.instance.objectNode().put("cents", 275)
-        val call = CodeModeAssessment.Call("refunds", arguments, value)
+        val call = CodeModeAssessment.Call("refunds", arguments, value, isWrite = false)
         arguments.put("region", "east")
         value.put("cents", 0)
         (call.value as tools.jackson.databind.node.ObjectNode).put("cents", 1)

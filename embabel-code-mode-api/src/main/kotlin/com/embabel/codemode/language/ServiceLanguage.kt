@@ -50,7 +50,7 @@ data class ServiceFunction(
     val parameters: List<ServiceParameter>,
     val returns: String,
     val maxCalls: Int,
-    val isWrite: Boolean = false,
+    val isWrite: Boolean,
     val resultDescription: String = "",
 ) {
     init {

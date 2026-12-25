@@ -25,7 +25,9 @@ import com.embabel.agent.domain.io.UserInput
 import com.embabel.agent.spi.codemode.CodeModeToolFactory
 import com.embabel.agent.test.unit.FakeOperationContext
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
@@ -132,6 +134,17 @@ class CodeModeToolTest {
         assertSame(receiver, ranking.contributions.flatMap { it.toolObjects }.single().objects.single())
         assertSame(customer, ranking.context.tools.single())
         assertEquals(3, ranking.context.maxCallsPerTool)
+    }
+
+    @Test
+    fun `host can recognize a selected read by identity and refuse a different Tool with the same name`() {
+        val refunds = Tool.create("refunds", "Approved report") { error("No call expected") }
+        val substitute = Tool.create("refunds", "Approved report") { error("No call expected") }
+        fun isApprovedRead(candidate: Tool) = candidate === refunds
+        fun selected(tool: Tool) = (factory.create().withTool(tool, 2) as RecordingCodeModeTool).context.tools.single()
+
+        assertTrue(isApprovedRead(selected(refunds)))
+        assertFalse(isApprovedRead(selected(substitute)))
     }
 
     @Test

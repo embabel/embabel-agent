@@ -24,11 +24,11 @@ fun interface CodeModeAssessment<O : Any> {
     fun assess(result: O, calls: List<Call>): Decision<O>
 
     /** Host-only evidence for a released result. Each JSON getter returns a defensive copy. */
-    class Call @JvmOverloads constructor(
+    class Call(
         val operation: String,
         arguments: JsonNode,
         value: JsonNode,
-        val isWrite: Boolean = false,
+        val isWrite: Boolean,
     ) {
         private val originalArguments = arguments.deepCopy()
         private val originalValue = value.deepCopy()

@@ -48,6 +48,12 @@ include::../../../../../../embabel-agent-api/src/test/kotlin/com/embabel/agent/a
 ====
 
 In Kotlin, import `com.embabel.agent.api.tool.fromFunction`.
+Build the typed Tool once in application configuration.
+Give that same instance to the host policy behind `factory` and to the Action.
+For example, if the application has verified the two reads, its policy can test `candidate === tool || candidate === customerLookup` in Kotlin or `candidate == tool || candidate == customerLookup` in Java.
+This comparison belongs in the host's admission check. A same-named substitute fails it.
+The factory and its policy are supplied by the application. Authorization for the current caller is a separate check.
+
 If an existing Tool already wraps the method with authorization or other checks, supply that Tool directly.
 Creating a second adapter around the underlying method can bypass those checks.
 
@@ -161,8 +167,7 @@ Ordinary prompt resolution keeps the first Tool of a given name and does not mer
 
 The model may submit more than one program.
 An application that needs a request-wide budget must account for each start, alias and retry.
-For example, the host can recognize a Tool instance registered by the application as a read-only lookup.
-A Tool name or description alone cannot establish that property.
+A Tool name or description alone cannot establish read-only behavior.
 Check current permissions before dispatch and again before releasing results.
 
 [WARNING]

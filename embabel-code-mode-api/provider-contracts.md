@@ -85,7 +85,14 @@ When a draft passes, give `link` the compiler output for `Compiled` and the
 original draft for other successful checks. If the check is unavailable, the
 host must decide whether its policy permits the unchecked draft. Never link a
 rejected draft. Pass the result of `link` unchanged as `Attempt.source`.
-An operation's `maxCalls` must be positive.
+An operation's `maxCalls` must be positive. The host declares `isWrite` for
+each operation after checking its effects. Omit operations whose effects are unknown.
+
+For `CHECKED_INTERPRETER`, bind the trusted schema to the provider for this
+attempt. For example, a host-controlled linker can package the schema alongside
+the program in its output. The provider must be able to distinguish the host's
+declarations from the submitted code. If it cannot establish the binding, refuse
+the attempt. Do not accept declarations supplied by the program itself.
 
 A successful check cannot authorize an operation. The host must still check
 which operations the caller may use and which data it may release.
