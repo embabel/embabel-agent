@@ -948,12 +948,40 @@ It is always called; a failure to close is logged and does not change the respon
 Every session method has a default that changes nothing, so a session overrides only what it needs.
 If an extension fails to activate, the sessions already started for that request are closed and the request fails with an internal error.
 
+*Reasoning extension*
+
+The reasoning extension (`https://embabel.com/a2a/ext/reasoning/v1`) returns the reasoning an agent produced while handling a request.
+It is off by default; turn it on with:
+
+[source,yaml]
+----
+embabel:
+  agent:
+    platform:
+      a2a:
+        extensions:
+          reasoning:
+            enabled: true
+----
+
+* *What is recorded.* Every LLM call made with thinking, for example through `thinking()`, by the request's agent process and the child processes it creates.
+Whether the thinking is native or prompt-based is the agent's choice, and each thinking block keeps its origin.
+Calls made without thinking add nothing.
+* *Where it appears.* In the result artifact's `metadata`, under the extension's URI, and the artifact's `extensions` lists the URI.
+The artifact's parts, the output itself, are unchanged.
+* *What it contains.* One node for the whole run: `agent` (the agent that handled the request), `contextId` and `taskId` (the A2A task it answers), `steps` (one per LLM call: `seq`, `action`, `model`, `blocks`) and `children` (the nodes of agents it called).
+`seq` numbers steps and children from one counter, in the order they were recorded.
+
+Thinking blocks are returned as the model produced them.
+Turn the extension on only for clients that may see your agents' reasoning.
+
 [NOTE]
 ====
 Limitations:
 
 * An extension marked `required: true` on the card is not enforced: a request that does not ask for it is still handled.
 * `message/stream` does not activate extensions yet.
+* Reasoning from remote A2A agents an agent calls is not included yet; `children` is empty.
 * The server publishes an `A2ARequestEvent` before extension cleanup takes over.
 With the platform's default event listener, a listener that throws is caught and logged, so this does not matter.
 If you build `AutonomyA2ARequestHandler` yourself with a listener that is not wrapped and that throws, the request's extensions are not closed.
