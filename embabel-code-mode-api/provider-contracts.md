@@ -111,7 +111,8 @@ select the minimum requirements. A matching language alone is insufficient.
 In both cases the program can reach application operations only through the
 supplied `HostPort`. The host can require more. For example, require `NO_NETWORK`
 to prevent the guest from opening network connections. The provider can still
-use a private channel for host calls.
+use a private channel for host calls. Require `WORKER_TIMEOUT` in either mode
+when a hard execution deadline matters. Read checks alone cannot bound execution.
 
 Decline the attempt if any required control is missing. A profile states a
 provider's claims. Verifying deployment settings and enforcement remains the
@@ -158,8 +159,12 @@ Interruption alone leaves worker completion uncertain.
 
 `requestStop()` signals cancellation and must tolerate concurrent calls and
 closure. Cancelling a local future does not establish that the worker stopped.
-`close()` is idempotent and must make no further application calls. Neither
-cancellation nor transport loss rolls back a transaction.
+Call `close()` even if waiting was interrupted. Closing is idempotent and must
+stop admission of new callbacks. No new `HostPort.call` can start after
+`close()` returns, even if the worker is still running. A call already in progress
+can finish later. Retain its host resources until it finishes, record its
+disposition and discard the late reply. Neither cancellation nor transport
+loss rolls back a transaction.
 
 For a closed calculation, `ValueEvaluator.evaluate` is synchronous. The host
 checks JSON syntax and byte limits. The engine owns numeric semantics, resource

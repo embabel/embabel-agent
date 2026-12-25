@@ -112,7 +112,12 @@ interface AttemptHandle : AutoCloseable {
     fun await(): AttemptEnd
     /** Signal cancellation promptly. Must be thread-safe, including concurrent close and repeated stops. */
     fun requestStop()
-    /** Idempotent cleanup. Must not dispatch additional application calls. */
+    /**
+     * Idempotently end callback admission even if [await] was interrupted. Once close returns,
+     * no new [HostPort.call] may begin. Do not deliver a late reply to the guest. A host call
+     * already in progress can finish after close. The host retains its resources through
+     * completion and records any effects independently of the worker's state.
+     */
     override fun close()
 }
 
