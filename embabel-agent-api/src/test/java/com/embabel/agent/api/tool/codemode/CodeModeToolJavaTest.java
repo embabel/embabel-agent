@@ -23,11 +23,15 @@ import com.embabel.agent.spi.codemode.CodeModeToolFactory;
 import com.embabel.agent.test.unit.FakeOperationContext;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CodeModeToolJavaTest {
 
@@ -73,7 +77,7 @@ class CodeModeToolJavaTest {
             RefundQuery.class, RefundTotals.class,
             query -> reports.refunds(query.region())
         );
-        CodeModeTool codeMode = factory.create().withTool(tool, 2);
+        CodeModeTool codeMode = CodeModeTool.of(factory, List.of(tool), 2);
         // end::refund-tool[]
 
         var context = ((RecordingCodeModeTool) codeMode).getContext();
@@ -119,5 +123,41 @@ class CodeModeToolJavaTest {
         assertEquals(1, new CodeModeContext().getMaxCallsPerTool());
         assertEquals(1, new CodeModeContext(List.of()).getMaxCallsPerTool());
         assertEquals(1, new CodeModeContext(List.of(), List.of()).getMaxCallsPerTool());
+    }
+
+    @Test
+    void ofWithTwoArgumentsUsesOneCallAndKeepsIdentity() {
+        Tool tool = Tool.fromFunction("refunds", "Refunds", String.class, String.class, x -> x);
+        var codeMode = (RecordingCodeModeTool) CodeModeTool.of(factory, List.of(tool));
+        assertSame(tool, codeMode.getContext().getTools().get(0));
+        assertEquals(1, codeMode.getContext().getMaxCallsPerTool());
+        assertTrue(codeMode.getInnerTools().isEmpty());
+    }
+
+    @Test
+    void ofCopiesTheListAndRejectsNonpositiveLimitsBeforeTheFactory() {
+        Tool tool = Tool.fromFunction("refunds", "Refunds", String.class, String.class, x -> x);
+        var tools = new ArrayList<>(List.of(tool));
+        var codeMode = (RecordingCodeModeTool) CodeModeTool.of(factory, tools, 3);
+        tools.clear();
+        assertSame(tool, codeMode.getContext().getTools().get(0));
+
+        var invoked = new boolean[1];
+        CodeModeToolFactory counting = context -> {
+            invoked[0] = true;
+            return new RecordingCodeModeTool(context);
+        };
+        assertThrows(IllegalArgumentException.class, () -> CodeModeTool.of(counting, List.of(tool), 0));
+        assertFalse(invoked[0]);
+    }
+
+    @Test
+    void ofComposesWithAnnotatedObjects() {
+        Tool tool = Tool.fromFunction("lookup", "Refunds", String.class, String.class, x -> x);
+        var receiver = new AnnotatedReports(reports);
+        var codeMode = (RecordingCodeModeTool) CodeModeTool.of(factory, List.of(tool), 2).withToolObject(receiver);
+        assertEquals(2, codeMode.getContributions().size());
+        assertSame(tool, codeMode.getContributions().get(0).getTools().get(0));
+        assertSame(receiver, codeMode.getContext().getToolObjects().get(0).getObjects().get(0));
     }
 }

@@ -20,6 +20,10 @@ The two regional results can stay out of the model conversation if the program a
 
 Start with a factory bound to the current request.
 `factory.create()` gives the program no access to host operations.
+`CodeModeTool.of(factory, innerTools, maxCallsPerTool)` is a shortcut that asks the factory to consider the Tools you pass, so the host still decides what the program may use.
+The two-argument form `of(factory, innerTools)` allows one call per Tool.
+The names `of` and `withTools` follow `UnfoldingTool`.
+The `UnfoldingTool` injection strategy leaves the prompt's Tool list unchanged after a Code Mode call.
 You can expose the report method in either of the following ways.
 
 ====== Adapt an existing method
@@ -104,6 +108,21 @@ Supply its name when compilation does not retain parameter names.
 The `returns` attribute of `@CodeModeFunction` adds guidance about the result.
 The typed Tool alternative uses the input type and the Tool description.
 Neither form grants permission to read a customer's data.
+
+===== Inspect a Tool
+
+`CodeModeTool` is a `NestedTool`, so it has an `innerTools` property for inspection.
+The property is empty by default.
+In the refund example, a program may be allowed to use the report and `customerLookup` while the property lists neither.
+
+Providers that list children must meet all three conditions.
+
+* The host explicitly permits each child to be inspected and called on its own, without an `AgentProcess`.
+* The list is fixed and immutable, and each child is guarded.
+* Tools that work only within a program or request are left out.
+
+The property does not set or describe what a program may use.
+The Tool does not by itself provide execution, dependency injection or automatic transactions.
 
 ===== Offer the composite to a prompt
 

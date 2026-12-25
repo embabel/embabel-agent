@@ -21,8 +21,13 @@ import com.embabel.agent.api.common.createObject
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.fromFunction
+import com.embabel.agent.api.tool.progressive.NestedTool
+import com.embabel.agent.api.tool.progressive.UnfoldingTool
 import com.embabel.agent.domain.io.UserInput
 import com.embabel.agent.spi.codemode.CodeModeToolFactory
+import com.embabel.agent.spi.loop.ToolCallResult
+import com.embabel.agent.spi.loop.ToolInjectionContext
+import com.embabel.agent.spi.loop.UnfoldingToolInjectionStrategy
 import com.embabel.agent.test.unit.FakeOperationContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -32,11 +37,18 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
 // Capture the requested contributions without attempting to admit or run a program.
-internal class RecordingCodeModeTool private constructor(val contributions: List<CodeModeContext>) : CodeModeTool {
-    constructor(context: CodeModeContext) : this(listOf(context))
+// Only children explicitly selected for inspection are visible outside the program.
+internal class RecordingCodeModeTool private constructor(
+    val contributions: List<CodeModeContext>,
+    private val enumerableChildren: List<Tool>,
+) : CodeModeTool {
+    constructor(context: CodeModeContext) : this(listOf(context), emptyList())
 
     val context get() = contributions.last()
-    override fun withContext(context: CodeModeContext) = RecordingCodeModeTool(contributions + context)
+    override val innerTools: List<Tool> get() = enumerableChildren
+    fun withEnumerableChildren(children: List<Tool>) = RecordingCodeModeTool(contributions, java.util.List.copyOf(children))
+    override fun withContext(context: CodeModeContext) =
+        RecordingCodeModeTool(contributions + context, enumerableChildren)
     override val definition = Tool.Definition("code_mode", "Registration test", Tool.InputSchema.empty())
     override fun call(input: String, context: ToolCallContext): Tool.Result = error("No program execution")
 }
@@ -85,7 +97,7 @@ class CodeModeToolTest {
         val tool = Tool.fromFunction<RefundQuery, RefundTotals>(
             "refunds", "Paid-order refunds by customer, in cents",
         ) { query -> reports.refunds(query.region) }
-        val codeMode = factory.create().withTool(tool, maxCalls = 2)
+        val codeMode = CodeModeTool.of(factory, innerTools = listOf(tool), maxCallsPerTool = 2)
         // end::refund-tool[]
 
         val context = (codeMode as RecordingCodeModeTool).context
@@ -173,5 +185,96 @@ class CodeModeToolTest {
         val tool = Tool.create("refunds", "Refund totals") { error("Must never run") }
         assertThrows<IllegalArgumentException> { factory.create().withTool(tool, 0) }
         assertThrows<IllegalArgumentException> { CodeModeContext(maxCallsPerTool = -1) }
+    }
+
+    @Test
+    fun `of with two arguments uses one call per Tool and keeps guarded identity`() {
+        val tool = Tool.create("refunds", "Refund totals") { error("Must never run") }
+            .withName("regionalRefunds")
+        val codeMode = CodeModeTool.of(factory, listOf(tool)) as RecordingCodeModeTool
+        assertSame(tool, codeMode.context.tools.single())
+        assertEquals(1, codeMode.context.maxCallsPerTool)
+        assertEquals(1, codeMode.contributions.size)
+    }
+
+    @Test
+    fun `of copies the supplied list`() {
+        val tool = Tool.create("refunds", "Refund totals") { error("Must never run") }
+        val tools = mutableListOf(tool)
+        val codeMode = CodeModeTool.of(factory, tools, 3) as RecordingCodeModeTool
+        tools.clear()
+        assertSame(tool, codeMode.context.tools.single())
+        assertEquals(3, codeMode.context.maxCallsPerTool)
+    }
+
+    @Test
+    fun `of rejects nonpositive limits before the factory runs`() {
+        var invoked = false
+        val counting = CodeModeToolFactory { invoked = true; RecordingCodeModeTool(it) }
+        val tool = Tool.create("refunds", "Refund totals") { error("Must never run") }
+        assertThrows<IllegalArgumentException> { CodeModeTool.of(counting, listOf(tool), 0) }
+        assertThrows<IllegalArgumentException> { CodeModeTool.of(counting, listOf(tool), -1) }
+        assertFalse(invoked)
+    }
+
+    @Test
+    fun `of composes with annotated objects`() {
+        val tool = Tool.create("lookup", "Refund totals") { error("Must never run") }
+        val receiver = AnnotatedReports(reports)
+        val codeMode = CodeModeTool.of(factory, listOf(tool), 2).withToolObject(receiver) as RecordingCodeModeTool
+        assertEquals(2, codeMode.contributions.size)
+        assertSame(tool, codeMode.contributions.first().tools.single())
+        assertSame(receiver, codeMode.contributions.last().toolObjects.single().objects.single())
+    }
+
+    @Test
+    fun `innerTools defaults to empty for an opaque provider`() {
+        val opaque = object : CodeModeTool {
+            override fun withContext(context: CodeModeContext) = this
+            override val definition = Tool.Definition("opaque", "Opaque", Tool.InputSchema.empty())
+            override fun call(input: String, context: ToolCallContext): Tool.Result = error("No program execution")
+        }
+        val nested: NestedTool = opaque
+        assertTrue(nested.innerTools.isEmpty())
+        assertTrue(factory.create().innerTools.isEmpty())
+    }
+
+    @Test
+    fun `explicitly enumerable children are exposed without being derived from candidates`() {
+        val child = Tool.create("refunds", "Refund totals") { error("Must never run") }
+        val other = Tool.create("other", "Other") { error("Must never run") }
+        val codeMode = CodeModeTool.of(factory, listOf(child)) as RecordingCodeModeTool
+        assertTrue(codeMode.innerTools.isEmpty())
+        val source = mutableListOf(child)
+        val enumerating = codeMode.withEnumerableChildren(source).withTool(other) as RecordingCodeModeTool
+        source.add(other)
+        assertSame(child, enumerating.innerTools.single())
+    }
+
+    @Test
+    fun `injection leaves CodeModeTool unchanged but discloses UnfoldingTool children`() {
+        val a = Tool.create("a", "A") { error("Must never run") }
+        val b = Tool.create("b", "B") { error("Must never run") }
+        val codeMode = (CodeModeTool.of(factory, listOf(a, b)) as RecordingCodeModeTool)
+            .withEnumerableChildren(listOf(a, b))
+        val unfolding = UnfoldingTool.of("group", "Group", listOf(a, b))
+        val strategy = UnfoldingToolInjectionStrategy()
+
+        fun evaluate(tool: Tool) = strategy.evaluate(
+            ToolInjectionContext(
+                conversationHistory = emptyList(),
+                currentTools = listOf(tool),
+                lastToolCall = ToolCallResult(tool.definition.name, "{}", "ok", null),
+                iterationCount = 1,
+            )
+        )
+
+        val codeModeResult = evaluate(codeMode)
+        assertTrue(codeModeResult.toolsToAdd.isEmpty())
+        assertTrue(codeModeResult.toolsToRemove.isEmpty())
+
+        val unfoldingResult = evaluate(unfolding)
+        assertTrue(unfoldingResult.toolsToAdd.containsAll(listOf(a, b)))
+        assertEquals(listOf(unfolding), unfoldingResult.toolsToRemove)
     }
 }

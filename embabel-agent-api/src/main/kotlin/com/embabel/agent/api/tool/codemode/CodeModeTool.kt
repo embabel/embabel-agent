@@ -19,6 +19,8 @@ import com.embabel.agent.api.annotation.CodeModeFunction
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.ToolObject
+import com.embabel.agent.api.tool.progressive.NestedTool
+import com.embabel.agent.spi.codemode.CodeModeToolFactory
 import org.jetbrains.annotations.ApiStatus
 
 /**
@@ -31,7 +33,22 @@ import org.jetbrains.annotations.ApiStatus
  * unsupported contributions before advertising the program API.
  */
 @ApiStatus.Experimental
-interface CodeModeTool : Tool {
+interface CodeModeTool : NestedTool {
+
+    /**
+     * The tools that anyone holding this Tool can safely look at and call without an
+     * AgentProcess. The list passed to [of] only offers candidates for admission. Return
+     * an immutable snapshot of the ones the host has explicitly made safe for both, such
+     * as a guarded lookup that keeps its authority and budget checks on every call.
+     *
+     * Leave out handles that only work inside a program or a request, including async and
+     * guarded references, so they can't escape through introspection. The empty default is
+     * always safe.
+     *
+     * Never use this list for progressive disclosure, and never implement UnfoldingTool on
+     * a CodeModeTool. Doing so promotes these children to tools the model can call directly.
+     */
+    override val innerTools: List<Tool> get() = emptyList()
 
     /** Add a group of candidates within the host's existing limits. An empty group adds nothing. */
     fun withContext(context: CodeModeContext): CodeModeTool
@@ -77,4 +94,16 @@ interface CodeModeTool : Tool {
      * Missing request state must never widen access. A Tool reply is conversation input.
      */
     override fun call(input: String, context: ToolCallContext): Tool.Result
+
+    companion object {
+        /**
+         * Create a Tool from [factory] for [innerTools], requesting up to [maxCallsPerTool] calls
+         * per Tool per program. The context copies the list and preserves the supplied instances and guards.
+         * @throws IllegalArgumentException if [maxCallsPerTool] is less than one.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun of(factory: CodeModeToolFactory, innerTools: List<Tool>, maxCallsPerTool: Int = 1): CodeModeTool =
+            factory.create(CodeModeContext(tools = innerTools, maxCallsPerTool = maxCallsPerTool))
+    }
 }

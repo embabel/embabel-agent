@@ -28,6 +28,23 @@ retains its guards. An object contributes explicitly marked methods through the
 supplied receiver. Both paths have per-program limits. The host verifies
 read-only behavior and applies the caller's permissions.
 
+`CodeModeTool.of(factory, innerTools, maxCallsPerTool)` asks the request's factory to
+consider the supplied Tools, so the host still decides what a program may use. The
+`withTool`, `withTools`, `withToolObject`, `withToolObjects` and `withContext` methods
+remain.
+
+The names `of` and `withTools` follow [UnfoldingTool](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/progressive/UnfoldingTool.kt).
+Its [injection strategy](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/loop/UnfoldingToolInjectionStrategy.kt)
+leaves the prompt's Tool list unchanged after a Code Mode call.
+
+`CodeModeTool` is a [NestedTool](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/progressive/NestedTool.kt). Its `innerTools` property is for inspection and is
+empty by default. A refund program may be allowed to use the report and
+`customerLookup` while the property lists neither. A Tool listed there must be safe to
+inspect and call on its own, without an `AgentProcess`, and the host must explicitly
+permit that. The list must be fixed, immutable and guarded. Tools that work only within
+a program or request stay off it. The property does not set or describe what a program
+may use.
+
 Keep [supplied programs and sandbox contracts](../../embabel-code-mode-api/provider-contracts.md)
 independent of Agent. The application can require execution of known source
 without offering a Tool to a model.

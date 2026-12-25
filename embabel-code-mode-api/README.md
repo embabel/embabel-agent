@@ -47,7 +47,7 @@ in Kotlin or `candidate == refunds || candidate == customerLookup` in Java.
 Use the guarded instance for this check when a Tool has a wrapper. The examples
 assume that wiring. The factory still has to check the current caller's permission.
 
-**Java**
+**Java** · Import `java.util.List`.
 
 ```java
 Tool refunds = Tool.fromFunction(
@@ -55,8 +55,7 @@ Tool refunds = Tool.fromFunction(
     RefundQuery.class, RefundTotals.class,
     query -> reports.refunds(query.region()));
 
-CodeModeTool code = factory.create()
-    .withTool(refunds, 2)
+CodeModeTool code = CodeModeTool.of(factory, List.of(refunds), 2)
     .withTool(customerLookup, 3);
 ```
 
@@ -67,10 +66,24 @@ val refunds = Tool.fromFunction<RefundQuery, RefundTotals>(
     "refunds", "Paid-order refunds by customer, in cents"
 ) { query -> reports.refunds(query.region) }
 
-val code = factory.create()
-    .withTool(refunds, maxCalls = 2)
+val code = CodeModeTool.of(factory, innerTools = listOf(refunds), maxCallsPerTool = 2)
     .withTool(customerLookup, maxCalls = 3)
 ```
+
+`CodeModeTool.of` asks your factory to consider the Tools you pass, so the host still
+decides what the program may use. The two-argument form, `of(factory, innerTools)`,
+allows one call per Tool.
+
+The names `of` and `withTools` follow `UnfoldingTool`. Calling the Code Mode Tool
+keeps `refunds` and `customerLookup` inside the program. To offer either one for
+direct model calls as well, register it separately with `PromptRunner`.
+
+`CodeModeTool` is also a `NestedTool`, with an `innerTools` property for inspection.
+It is empty by default. The program can use `refunds` and `customerLookup`, if allowed,
+even when the property lists neither. A Tool listed there must be safe to inspect and
+call on its own, without an `AgentProcess`, and the host must explicitly permit that.
+The list must be fixed, immutable and guarded. Tools that work only within a program
+or request stay off it. The property does not set or describe what a program may use.
 
 The name `refunds` identifies the operation in the program. The compiler resolves
 the method call. If you already have a guarded Tool, pass that instance to
