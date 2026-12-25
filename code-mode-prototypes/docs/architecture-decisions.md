@@ -1,23 +1,49 @@
 # Code Mode in Embabel Agent
 
-**Design review, 24 December 2026.** See [draft PR #2398](https://github.com/embabel/embabel-agent/pull/2398). The API proposal is on `james/feat/code-mode-framework` at `b4c1cd3c3031e5f7adf9b9df52892354644841a6`. Start with `embabel-code-mode-api/README.md`. That revision contains contracts only. The examples and measurements elsewhere in this branch describe the earlier prototype.
+**Design review, 24 December 2026.** See [draft PR #2398](https://github.com/embabel/embabel-agent/pull/2398). The [Java and Kotlin guide](https://github.com/embabel/embabel-agent/blob/48baa215fdba8b8a4c6ad5fc471db27ce67cfa68/embabel-code-mode-api/README.md), [provider contracts](https://github.com/embabel/embabel-agent/blob/48baa215fdba8b8a4c6ad5fc471db27ce67cfa68/embabel-code-mode-api/provider-contracts.md) and [decision record](https://github.com/embabel/embabel-agent/blob/48baa215fdba8b8a4c6ad5fc471db27ce67cfa68/docs/decisions/0001-code-mode-tool.md) describe the proposed API at `48baa215fdba8b8a4c6ad5fc471db27ce67cfa68`. That revision contains contracts and tests. The execution examples and measurements elsewhere in this branch describe the earlier prototype.
 
 ## Recommendation
 
 Give the model one Code Mode Tool for the work a single program can legitimately do together. Configure that Tool the way we configure other composite Tools in Agent. The prompt already knows how to offer it. There is no reason to teach the prompt, the agent scanner or the operation context how to build a programming environment.
 
-```kotlin
-val code = factory.create()
-    .withToolObject(reports)
-    .withTool(customerLookup)
+For example, compare paid-order refunds in two regions. One application owns the report service and can annotate it. Another uses an existing client it cannot change. Both should be able to offer the same two calls to a program.
 
+Adapt the method on the supplied receiver when the service has no annotations.
+
+```kotlin
+val refunds = Tool.fromFunction<RefundQuery, RefundTotals>(
+    "refunds", "Paid-order refunds by customer, in cents"
+) { query -> reports.refunds(query.region) }
+val codeMode = factory.create().withTool(refunds, maxCalls = 2)
+```
+
+Alternatively, keep the description and allowance with a method on an object you supply.
+
+```kotlin
+// On the reports service
+@CodeModeFunction(description = "Paid-order refunds by customer, in cents", readOnly = true, maxCalls = 2)
+fun refunds(@CodeModeFunction.Param("Sales region") region: String): RefundTotals =
+    ledger.refunds(region)
+
+// In the Action
+val codeMode = factory.create().withToolObject(reports)
+```
+
+The typed form gets the parameter names and types from the input class. The annotation can document individual parameters and the result. A Tool description can give the same business guidance in prose. If a guarded Tool already exists, use the original Tool. Recreating it around the method could lose a guard. The host must establish read-only behavior independently for either registration. Bind the exact Tool instance to host policy in application configuration. Verify the caller's permissions on every dispatch and release. If a retry can replay text without checking current access, omit sensitive operations unless the application can check outside the cache.
+
+Use either registration in the same Action.
+
+```kotlin
+val ranking = codeMode.withTool(customerLookup, maxCalls = 3)
 return context.promptRunner()
-    .withTool(code)
+    .withTool(ranking)
     .withTool(policySearch)
     .createObject<Report>(request.content)
 ```
 
 The model can write a program that queries refunds and calls `customerLookup` for the customers it found. It can ask `policySearch` a question separately. Moving `policySearch` inside the first chain lets the program use it. Adding it to both chains makes both routes available and requires the host to account for both.
+
+The limits apply per program. Aliases share the lowest applicable limit. A request can involve multiple programs and retries. An application that needs a request-wide ceiling has to enforce it on the host. See the [Java](https://github.com/embabel/embabel-agent/blob/48baa215fdba8b8a4c6ad5fc471db27ce67cfa68/embabel-agent-api/src/test/java/com/embabel/agent/api/tool/codemode/CodeModeToolJavaTest.java) and [Kotlin](https://github.com/embabel/embabel-agent/blob/48baa215fdba8b8a4c6ad5fc471db27ce67cfa68/embabel-agent-api/src/test/kotlin/com/embabel/agent/api/tool/codemode/CodeModeToolTest.kt) contract tests for the actual prompt registrations.
 
 The distinction matters even when the same object backs both routes. The author of an Action chooses which capabilities a program can combine, which the model can call directly and where the final answer must come from.
 
@@ -35,7 +61,7 @@ The [previous API](https://github.com/embabel/embabel-agent/blob/6feb0093954a01e
 | --- | --- |
 | `context.codeMode().…tool()` | Supply a `CodeModeTool` or use `CodeModeToolFactory.create()`. Register it with the existing `PromptRunner.withTool`. |
 | `@CodeModeScope`, selection at agent or Action registration | Pass an explicit `CodeModeContext` to the factory or compose it with `withContext`. Start empty. Build a fresh view for the request. No inherited ceiling. |
-| `withServices`, service views and method selectors | Use `withToolObject` or `withToolObjects` on the Tool. Supply a narrow receiver or a filtered `ToolObject`. There is no automatic class scan or direct method-reference overload in this preview. |
+| `withServices`, service views and method selectors | Use `Tool.fromFunction` with `withTool` or select annotated objects with `withToolObject` and `withToolObjects`. Supply a narrow receiver or a filtered `ToolObject`. There is no automatic class scan or direct method-reference overload in this preview. |
 | `@CodeModeRead`, `@CodeModeWrite`, `@CodeModeParam` | `@CodeModeFunction` requires an explicit `readOnly` choice. Use `@CodeModeFunction.Param` for guidance. The conversational Tool refuses writes. Check each call allowance when migrating. It defaults to one. |
 | `withTools` on the builder | `withTool` and `withTools` on the composite accept existing registered Tools. Passing a Tool to the prompt alone leaves it outside the program. |
 | `createObject` and assessed `run` on the builder | Use ordinary `PromptRunner.createObject` for a conversational answer. For required execution the host must return evidence. `CodeModeOutcome` and `CodeModeAssessment` describe that evidence and assessment. The preview has no automatic bridge. |
@@ -66,7 +92,9 @@ These are follow-ups for Agent as a whole. The first preview can use the existin
 | Retain a checked value through display formatting | The inner artifact sink received 6,300. The scripted model answered 999. Without decoration the inspector saw an artifact or error. Default decoration made both text. | Preserve structured outcomes for trusted consumers separately from text released to the model. Require a decision tied to this request before publishing. |
 | Recheck release after a change in permission | A completed text result replayed on a later attempt without entering the Tool. Calling the uncached control after the change refused. An artifact result executed twice across two attempts. | Support a per-Tool veto or recheck on replay. Keep a host start limit across aliases, concurrent attempts and retries. |
 
-The new checks used the packaged Agent API, a scripted sender, a forwarding test Tool, real Spring proxy advice and a separate fixture for Agent’s retry guard. They exercise the framework boundaries. They do not exercise a generated program, a remote sandbox, Spring Security or transaction propagation. See the [PR description](https://github.com/embabel/embabel-agent/pull/2398) for source links.
+The Java and Kotlin examples compile against the packaged Agent API. Both forms keep the same per-program call allowance. The standalone contract now states the minimum controls for each execution mode and how to link a compiled draft. Java callers can handle interruption of both evaluation and waiting. Closing a sandbox handle stops new callbacks. The host retains resources for any call already in progress until it finishes, records its effects and discards a late reply. Providers must set `isWrite` explicitly on service functions, receipts and assessment calls. A receipt now derives whether a write might have run from the effect and the denial phase.
+
+The integration checks used the packaged Agent API, a scripted sender, a forwarding test Tool, real Spring proxy advice and a separate fixture for Agent’s retry guard. They exercise the framework boundaries. They do not exercise a generated program, a remote sandbox, Spring Security or transaction propagation. See the [PR description](https://github.com/embabel/embabel-agent/pull/2398) for source links.
 
 ## What happens when the prompt has two Code Mode Tools?
 
