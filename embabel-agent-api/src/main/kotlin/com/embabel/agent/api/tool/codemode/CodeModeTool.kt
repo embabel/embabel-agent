@@ -36,9 +36,18 @@ interface CodeModeTool : Tool {
     /** Add a group of candidates within the host's existing limits. An empty group adds nothing. */
     fun withContext(context: CodeModeContext): CodeModeTool
 
-    /** Preserve the registered Tool, including its guards. Never resolve it by display name. */
+    /** Add the original Tool with its guards and a limit of one call per program. */
     fun withTool(tool: Tool): CodeModeTool = withTools(listOf(tool))
 
+    /**
+     * Request up to [maxCalls] calls to this Tool per program, subject to stricter host limits.
+     * Keep the supplied instance and its guards. Never resolve a Tool by display name.
+     * @throws IllegalArgumentException if [maxCalls] is less than one.
+     */
+    fun withTool(tool: Tool, maxCalls: Int): CodeModeTool =
+        withContext(CodeModeContext(tools = listOf(tool), maxCallsPerTool = maxCalls))
+
+    /** Request one call per Tool per program. Aliases of the same operation share a limit. */
     fun withTools(tools: List<Tool>): CodeModeTool =
         withContext(CodeModeContext(tools = tools))
 

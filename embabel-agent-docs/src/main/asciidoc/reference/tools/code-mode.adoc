@@ -1,0 +1,187 @@
+[[reference.tools__code-mode]]
+==== Code Mode
+
+A `CodeModeTool` lets a model submit a program that can call selected operations.
+Use it when the result of one call determines which calls the program should make next.
+If you know the sequence in advance, an ordinary application method can perform the same work.
+
+[IMPORTANT]
+====
+This experimental API requires an application-supplied `CodeModeToolFactory`.
+The preview includes the interfaces and data types only.
+It does not install an interpreter, start a sandbox or discover application services.
+====
+
+===== Choose the operations
+
+Suppose a user asks for the three customers with the largest refunds across the East and West regions and their account tiers.
+The program can ask for each region once, combine the totals by customer, and look up only the three customers it selects.
+The two regional results can stay out of the model conversation if the program and host return only the selected rows.
+
+Start with a factory bound to the current request.
+`factory.create()` gives the program no access to host operations.
+You can expose the report method in either of the following ways.
+
+====== Adapt an existing method
+
+Use `Tool.fromFunction` when you cannot change the service.
+The input record or data class `RefundQuery` has a `region` property.
+`RefundTotals` contains a map called `centsByCustomer`.
+The compiler checks the call to `reports.refunds`.
+The string `"refunds"` is the name the program sees.
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+include::../../../../../../embabel-agent-api/src/test/java/com/embabel/agent/api/tool/codemode/CodeModeToolJavaTest.java[tag=refund-tool,indent=0]
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+include::../../../../../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/tool/codemode/CodeModeToolTest.kt[tag=refund-tool,indent=0]
+----
+====
+
+In Kotlin, import `com.embabel.agent.api.tool.fromFunction`.
+If an existing Tool already wraps the method with authorization or other checks, supply that Tool directly.
+Creating a second adapter around the underlying method can bypass those checks.
+
+====== Select an annotated method
+
+Use `@CodeModeFunction` to keep the method description and call limit with a service you control.
+Here an application object delegates to the same report service.
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+include::../../../../../../embabel-agent-api/src/test/java/com/embabel/agent/api/tool/codemode/CodeModeToolJavaTest.java[tag=refund-method,indent=0]
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+include::../../../../../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/tool/codemode/CodeModeToolTest.kt[tag=refund-method,indent=0]
+----
+====
+
+Supply that object explicitly.
+For a managed service, pass the injected instance so calls can go through its proxy.
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+include::../../../../../../embabel-agent-api/src/test/java/com/embabel/agent/api/tool/codemode/CodeModeToolJavaTest.java[tag=refund-object,indent=0]
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+include::../../../../../../embabel-agent-api/src/test/kotlin/com/embabel/agent/api/tool/codemode/CodeModeToolTest.kt[tag=refund-object,indent=0]
+----
+====
+
+`@CodeModeFunction.Param` describes an argument.
+Supply its name when compilation does not retain parameter names.
+The `returns` attribute of `@CodeModeFunction` adds guidance about the result.
+The typed Tool alternative uses the input type and the Tool description.
+Neither form grants permission to read a customer's data.
+
+===== Offer the composite to a prompt
+
+Use the `codeMode` value from either example.
+The customer lookup belongs inside the program.
+For a separate question about refund policy, the model can call `policySearch` directly.
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+CodeModeTool ranking = codeMode.withTool(customerLookup, 3);
+return context.promptRunner()
+    .withTool(ranking)
+    .withTool(policySearch)
+    .createObject(request.getContent(), Report.class);
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+val ranking = codeMode.withTool(customerLookup, maxCalls = 3)
+return context.promptRunner()
+    .withTool(ranking)
+    .withTool(policySearch)
+    .createObject<Report>(request.content)
+----
+====
+
+In Kotlin, import `com.embabel.agent.api.common.createObject`.
+The prompt exposes two Tools.
+The model can invoke the composite or search the policy.
+A program submitted to the composite can call the report and lookup operations.
+It cannot search the policy through this configuration.
+
+===== Compose a scope
+
+Each configuration method returns a new view.
+Keep the returned value.
+You can pass a group of operations to `factory.create(context)` or add one with `codeMode.withContext(context)`.
+Here `context` is a `CodeModeContext`, separate from an Action's `OperationContext`.
+
+[cols="1,3",options="header"]
+|===
+|Selection |Contract
+
+|`withTool`, `withTools`
+|Preserve the registered Tools and their guards. The default is one call per Tool per program. Use `withTool(tool, maxCalls)` for an individual allowance.
+
+|`withToolObject`, `withToolObjects`
+|Only `@CodeModeFunction` methods on the supplied objects qualify. Ordinary `@LlmTool` discovery is independent. A `ToolObject` filter applies before renaming.
+
+|`CodeModeContext`
+|The context copies membership while retaining the original receivers. `maxCallsPerTool` applies separately to each Tool in that contribution. Annotated methods keep their own limits. An empty addition leaves earlier choices intact.
+|===
+
+The host must reject writes, unknown effects, ambiguous program names and objects with no eligible methods.
+A programmatic limit must be positive.
+The host may restrict an allowance further.
+Aliases for one operation share its allowance.
+Use one composite for operations that belong together.
+Ordinary prompt resolution keeps the first Tool of a given name and does not merge the others into it.
+
+The model may submit more than one program.
+An application that needs a request-wide budget must account for each start, alias and retry.
+Keep permissions on the host and check them both before a call and before releasing its result.
+A callback through a managed receiver still needs the correct calling context.
+The composite alone cannot propagate thread-local security state or transactions.
+
+===== Accept an answer
+
+`createObject` converts the final model response to the requested type.
+The model can skip the Tool or give a different figure from the one the Tool returned.
+If an Action must use a verified amount, require the application host to supply an outcome for that execution.
+The preview does not transfer an outcome from the conversational Tool to the Action automatically.
+
+* For `CodeModeOutcome.Status.ACCEPTED`, require a value and check that the assessment covers the decision you intend to make.
+* For `PARTIAL`, inspect `gaps` and use the value only if the application tolerates those omissions.
+* For other statuses, withhold the value. Handle an authorization denial separately from an unavailable worker or a rejected business claim.
+
+`CodeModeAssessment` allows an application to compare a proposed answer with observed calls.
+For example, a report can omit the West region even when every returned row is valid.
+An application can check coverage of the requested regions without implementing the ranking algorithm again.
+A receipt records the disposition of a reply. It cannot establish transaction commit.

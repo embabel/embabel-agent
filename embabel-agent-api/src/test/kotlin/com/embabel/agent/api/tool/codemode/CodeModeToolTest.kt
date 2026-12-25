@@ -1,0 +1,109 @@
+/*
+ * Copyright 2024-2026 Embabel Pty Ltd.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.embabel.agent.api.tool.codemode
+
+import com.embabel.agent.api.annotation.CodeModeFunction
+import com.embabel.agent.api.tool.Tool
+import com.embabel.agent.api.tool.ToolCallContext
+import com.embabel.agent.api.tool.fromFunction
+import com.embabel.agent.spi.codemode.CodeModeToolFactory
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+
+// Capture a single contribution without attempting to admit or run a program.
+internal class RecordingCodeModeTool(val context: CodeModeContext) : CodeModeTool {
+    override fun withContext(context: CodeModeContext) = RecordingCodeModeTool(context)
+    override val definition: Tool.Definition get() = error("No program definition")
+    override fun call(input: String, context: ToolCallContext): Tool.Result = error("No program execution")
+}
+
+class CodeModeToolTest {
+
+    data class RefundQuery(val region: String)
+    data class RefundTotals(val centsByCustomer: Map<String, Long>)
+
+    class Reports {
+        fun refunds(region: String): RefundTotals {
+            require(region == "west")
+            return RefundTotals(mapOf("Ada" to 275L))
+        }
+    }
+
+    class AnnotatedReports(private val reports: Reports) {
+        // tag::refund-method[]
+        @CodeModeFunction(description = "Paid-order refunds by customer, in cents", readOnly = true, maxCalls = 2)
+        fun refunds(
+            @CodeModeFunction.Param(description = "Sales region", name = "region") region: String,
+        ): RefundTotals = reports.refunds(region)
+        // end::refund-method[]
+    }
+
+    private val factory = CodeModeToolFactory(::RecordingCodeModeTool)
+    private val reports = Reports()
+
+    @Test
+    fun `annotated methods keep their receiver and their own call limit`() {
+        val annotatedReports = AnnotatedReports(reports)
+        // tag::refund-object[]
+        val codeMode = factory.create().withToolObject(annotatedReports)
+        // end::refund-object[]
+
+        val context = (codeMode as RecordingCodeModeTool).context
+        assertSame(annotatedReports, context.toolObjects.single().objects.single())
+        val method = AnnotatedReports::class.java.getMethod("refunds", String::class.java)
+        assertEquals(2, method.getAnnotation(CodeModeFunction::class.java).maxCalls)
+        assertEquals(1, context.maxCallsPerTool)
+    }
+
+    @Test
+    fun `ordinary method adapts to a typed Tool with an explicit call limit`() {
+        // tag::refund-tool[]
+        val tool = Tool.fromFunction<RefundQuery, RefundTotals>(
+            "refunds", "Paid-order refunds by customer, in cents",
+        ) { query -> reports.refunds(query.region) }
+        val codeMode = factory.create().withTool(tool, maxCalls = 2)
+        // end::refund-tool[]
+
+        val context = (codeMode as RecordingCodeModeTool).context
+        assertSame(tool, context.tools.single())
+        assertEquals(2, context.maxCallsPerTool)
+        assertEquals(
+            Tool.Result.text("""{"centsByCustomer":{"Ada":275}}"""),
+            context.tools.single().call("""{"region":"west"}"""),
+        )
+    }
+
+    @Test
+    fun `both overloads preserve the registered wrapper`() {
+        val tool = Tool.fromFunction<RefundQuery, RefundTotals>("refunds", "Refund totals") {
+            reports.refunds(it.region)
+        }.withName("regionalRefunds")
+        val default = (factory.create().withTool(tool) as RecordingCodeModeTool).context
+        assertSame(tool, default.tools.single())
+        assertEquals(1, default.maxCallsPerTool)
+        val explicit = (factory.create().withTool(tool, 2) as RecordingCodeModeTool).context
+        assertSame(tool, explicit.tools.single())
+    }
+
+    @Test
+    fun `nonpositive call limits fail at configuration time`() {
+        val tool = Tool.create("refunds", "Refund totals") { error("Must never run") }
+        assertThrows<IllegalArgumentException> { factory.create().withTool(tool, 0) }
+        assertThrows<IllegalArgumentException> { CodeModeContext(maxCallsPerTool = -1) }
+    }
+}

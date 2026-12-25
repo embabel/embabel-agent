@@ -27,12 +27,29 @@ import org.jetbrains.annotations.ApiStatus
  * Keep these references on the host. Membership is a request for inclusion and confers
  * no permission. The host must preserve wrappers, enforce limits across aliases and retries,
  * and refuse operations whose effects or results it cannot handle safely.
+ *
+ * @param maxCallsPerTool positive per-program limit applied separately to each Tool in [tools].
+ * Aliases of the same operation share a limit. Host policy may only tighten it. An empty
+ * contribution never resets a limit. Annotated methods keep their own `maxCalls` declarations.
  */
 @ApiStatus.Experimental
-class CodeModeContext @JvmOverloads constructor(
+class CodeModeContext(
     tools: List<Tool> = emptyList(),
     toolObjects: List<ToolObject> = emptyList(),
+    val maxCallsPerTool: Int,
 ) : ToolSpec {
+
+    /** Each supplied Tool can be called once per program unless the host imposes a tighter limit. */
+    @JvmOverloads
+    constructor(
+        tools: List<Tool> = emptyList(),
+        toolObjects: List<ToolObject> = emptyList(),
+    ) : this(tools, toolObjects, 1)
+
+    init {
+        require(maxCallsPerTool > 0) { "maxCallsPerTool must be positive" }
+    }
+
     override val tools: List<Tool> = java.util.List.copyOf(tools)
     val toolObjects: List<ToolObject> = java.util.List.copyOf(
         toolObjects.map { it.copy(objects = java.util.List.copyOf(it.objects)) }

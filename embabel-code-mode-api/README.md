@@ -1,79 +1,160 @@
-# Code Mode API review
+# Code Mode and sandbox APIs
 
-This experimental preview contains contracts only. Applications supply a
-[CodeModeToolFactory](../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeToolFactory.kt).
-There is no execution provider in this preview.
+Code Mode lets a model write a program that calls operations selected by the application.
+For example, a program can rank customers by refund amount and look up the account
+tier of just the three customers at the top of the list.
 
-## One Tool, two places to add a capability
+> **Experimental API preview.** This branch defines contracts. It includes no execution
+> provider, default language, Spring Boot auto-configuration or sandbox. You can compile
+> the examples against the branch. Running a program requires a compatible provider.
 
-Suppose a program needs to query refunds and then look up the customers it found.
-The model can also search the refund policy directly.
+| I want to… | Entry point | Module |
+| --- | --- | --- |
+| Let the model choose when to use a program | [CodeModeTool](../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/codemode/CodeModeTool.kt) on a `PromptRunner` | `embabel-agent-api` |
+| Run source my application already has | [ProgramHost.run](src/main/kotlin/com/embabel/codemode/sandbox/ProgramHost.kt) | `embabel-code-mode-api` |
+| Support a language or execution environment | [Provider contracts](provider-contracts.md) | `embabel-code-mode-api` |
+
+The standalone module has no Agent or Spring dependency. It targets Java 21.
+The preview [skips Maven deployment](pom.xml). Build from the repository root with
+`mvn -pl embabel-code-mode-api,embabel-agent-api -am package`.
+
+## Choose what the program can call
+
+Consider this request.
+
+> Across the East and West regions, which three customers received the most refunds
+> on paid orders? Include their account tiers and summarize the refund policy.
+
+The application has a report service, a customer lookup Tool and a policy search Tool.
+The program needs the first two. The model can use the third directly to explain the policy.
+One program can compare both regions before making any customer lookups.
+
+The following examples are alternative ways to expose the same service method.
+Both assume the application supplies a [CodeModeToolFactory](../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/codemode/CodeModeToolFactory.kt)
+and the original service instance, including any Spring proxy.
+
+### Register a typed function
+
+Use this form when the service belongs to another library or you prefer explicit
+configuration. `RefundQuery` has one string property, `region`. `RefundTotals` holds
+the totals in cents by customer. The lambda calls the existing method.
+
+**Java**
+
+```java
+Tool refunds = Tool.fromFunction(
+    "refunds", "Paid-order refunds by customer, in cents",
+    RefundQuery.class, RefundTotals.class,
+    query -> reports.refunds(query.region()));
+
+CodeModeTool code = factory.create()
+    .withTool(refunds, 2)
+    .withTool(customerLookup, 3);
+```
+
+**Kotlin** · Import `com.embabel.agent.api.tool.fromFunction`.
 
 ```kotlin
-val code = factory.create()
-    .withToolObject(reports)
-    .withTool(customerLookup)
+val refunds = Tool.fromFunction<RefundQuery, RefundTotals>(
+    "refunds", "Paid-order refunds by customer, in cents"
+) { query -> reports.refunds(query.region) }
 
-return context.promptRunner()
-    .withTool(code)
-    .withTool(policySearch)
-    .createObject<Report>(request.content)
+val code = factory.create()
+    .withTool(refunds, maxCalls = 2)
+    .withTool(customerLookup, maxCalls = 3)
+```
+
+The name `refunds` identifies the operation in the program. The compiler resolves
+the method call. If you already have a guarded Tool, pass that instance to
+`withTool` so the call goes through its guards.
+
+### Register an annotated object
+
+When you own the service, you can put the description and limit on the method.
+Use the following registration **instead of** registering the typed function above.
+
+**Java**
+
+```java
+@CodeModeFunction(description = "Paid-order refunds by customer, in cents",
+        readOnly = true, maxCalls = 2)
+public RefundTotals refunds(
+        @CodeModeFunction.Param(name = "region", description = "Sales region") String region) {
+    return ledger.refunds(region);
+}
 ```
 
 ```java
 CodeModeTool code = factory.create()
     .withToolObject(reports)
-    .withTool(customerLookup);
+    .withTool(customerLookup, 3);
+```
 
+**Kotlin**
+
+```kotlin
+@CodeModeFunction(
+    description = "Paid-order refunds by customer, in cents",
+    readOnly = true,
+    maxCalls = 2,
+)
+fun refunds(
+    @CodeModeFunction.Param("Sales region") region: String,
+): RefundTotals = ledger.refunds(region)
+```
+
+```kotlin
+val code = factory.create()
+    .withToolObject(reports)
+    .withTool(customerLookup, maxCalls = 3)
+```
+
+The annotation applies only to an explicitly supplied object. It can describe
+individual parameters and the return value. In the typed form, the input class
+supplies the parameter names and types. Put any additional guidance in the Tool
+description. In both cases the host must verify the operation is read-only.
+
+## Offer the Tool to the model
+
+Use the `code` value from either registration in your Action.
+
+**Java**
+
+```java
 return context.promptRunner()
     .withTool(code)
     .withTool(policySearch)
     .createObject(request.getContent(), Report.class);
 ```
 
-The prompt offers two Tools. The program can use the selected report methods and
-`customerLookup`. The model can call `policySearch` directly. To offer the same Tool
-in both places, add it explicitly to both. No prompt or agent registration changes.
-
-[CodeModeTool](../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/codemode/CodeModeTool.kt)
-follows the `withTool`, `withTools`, `withToolObject` and `withToolObjects` conventions. A
-[CodeModeContext](../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/codemode/CodeModeContext.kt)
-groups contributions for `factory.create(context)` or `code.withContext(context)`.
-Starting with `factory.create()` selects no host operations. Each addition returns
-a new view subject to the same host policy. Compose related operations before
-registering the Tool. Agent resolves duplicate Tool names to the first registration.
-
-## Which methods can a program use?
+**Kotlin** · Import `com.embabel.agent.api.common.createObject`.
 
 ```kotlin
-@CodeModeFunction(description = "Available units for one SKU", readOnly = true, maxCalls = 8)
-fun available(@CodeModeFunction.Param("Stock keeping unit") sku: String): Int
+return context.promptRunner()
+    .withTool(code)
+    .withTool(policySearch)
+    .createObject<Report>(request.content)
 ```
 
-On a supplied object, only methods marked with
-[CodeModeFunction](../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/annotation/CodeModeFunction.kt)
-are candidates. Agent's ordinary `@LlmTool` discovery stays independent. For an
-existing Tool, pass the registered instance to `withTool` so its guards stay in place.
-The read-only Tool must refuse writes and unverified effects. A declaration alone
-cannot enforce read-only behavior or grant the caller permission.
+| Operation | The model can call it directly | The program can call it |
+| --- | --- | --- |
+| Code Mode | Yes | No |
+| `refunds` | No | Up to twice |
+| `customerLookup` | No | Up to three times |
+| `policySearch` | Yes | No |
 
-## When execution matters
+These are upper bounds for one program. The host can impose stricter limits.
+A second program can start a new per-program allowance. If the application needs
+a limit for the entire request, the host must enforce it across starts and retries.
 
-The model can skip the Tool, call it more than once or change a result in its
-answer. `PromptRunner.createObject` types that answer. An Action requiring evidence
-must check a [host outcome](../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeOutcome.kt)
-before accepting a value. The preview supplies [assessment types](../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeModeAssessment.kt).
-It provides no automatic handoff from the Tool to the Action.
+## Decide which result to trust
 
-[ProgramHost](src/main/kotlin/com/embabel/codemode/sandbox/ProgramHost.kt)
-accepts supplied source and input without an authoring model. The application
-chooses the result type, which can carry the host decision. A program carries no grants.
+`createObject<Report>` converts the model's answer to a `Report`. The model can
+skip the Tool, call it repeatedly or change a number when writing its response.
+For an exploratory report, that may be acceptable. For an amount used to issue a
+refund, require a checked result from the host and keep the payment decision in
+application code.
 
-[ServiceLanguage](src/main/kotlin/com/embabel/codemode/language/ServiceLanguage.kt)
-describes a calling convention and source checks.
-[SandboxProvider](src/main/kotlin/com/embabel/codemode/sandbox/SandboxProvider.kt)
-covers one admitted execution attempt. The host chooses the required controls.
-[ValueEvaluator](src/main/kotlin/com/embabel/codemode/sandbox/ValueEvaluator.kt)
-is limited to closed calculations without callbacks.
-
-The standalone module has no Agent or Spring dependency.
+- [Agent reference](../embabel-agent-docs/src/main/asciidoc/reference/tools/code-mode.adoc) covers scope, call limits, result assessment and failure handling.
+- [Standalone execution and provider contracts](provider-contracts.md) covers supplied programs, source checks, callbacks, cancellation and lost replies.
+- [Design decision](../docs/decisions/0001-code-mode-tool.md) explains why Code Mode uses the existing Tool integration and which guarantees need additional work.
