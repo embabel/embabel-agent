@@ -41,6 +41,13 @@ Import `ProgramHost` and `ProgramSource` from `com.embabel.codemode.sandbox`.
 All three source fields must be nonblank. For a program with no input, bind a
 nullable input type and pass `null`. The result type must be non-null.
 
+In Java, `AttemptHandle.await()` and `ValueEvaluator.evaluate()` can throw
+`InterruptedException`, which `ProgramHost.run` does not declare. If your host
+catches it and turns it into a failure decision or unchecked exception, first stop
+execution where possible and close any attempt handle. Call
+`Thread.currentThread().interrupt()` on the interrupted thread before you return
+or throw. Never report success, retry or assume cancellation has completed.
+
 The contract ID lets the application detect an incompatible program. For example,
 a stored report that expects cents may be incompatible with an operation that now
 returns decimal currency amounts. Check compatibility and the current caller's

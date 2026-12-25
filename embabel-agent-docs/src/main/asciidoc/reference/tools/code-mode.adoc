@@ -58,6 +58,11 @@ For example, if the application has verified the two reads, its policy can test 
 This comparison belongs in the host's admission check. A same-named substitute fails it.
 The factory and its policy are supplied by the application. Authorization for the current caller is a separate check.
 
+An Agent `Tool.Definition` describes the inputs and has no standard field for the result type.
+Before registration, tell the host that `RefundTotals.centsByCustomer` maps customer identifiers to integer amounts in cents.
+Supply the result type for `customerLookup` as well.
+Each host defines how to register this information. Refuse an operation if its result type is unknown.
+
 If an existing Tool already wraps the method with authorization or other checks, supply that Tool directly.
 Creating a second adapter around the underlying method can bypass those checks.
 

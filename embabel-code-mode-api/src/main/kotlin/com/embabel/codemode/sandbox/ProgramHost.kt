@@ -27,6 +27,11 @@ fun interface ProgramHost<in I, out R : Any> {
     /**
      * Check compatibility and current authority on each run. Reject unsupported requirements
      * before starting. Reusing source must never restore earlier grants or imply retry safety.
+     *
+     * A Java host that catches [InterruptedException] and turns it into a failure decision or
+     * unchecked exception must first stop execution where possible and close any attempt handle.
+     * It must call `Thread.currentThread().interrupt()` on the interrupted thread before it
+     * returns or throws. Never report success, retry or assume cancellation has completed.
      */
     fun run(program: ProgramSource, input: I): R
 }

@@ -47,6 +47,13 @@ in Kotlin or `candidate == refunds || candidate == customerLookup` in Java.
 Use the guarded instance for this check when a Tool has a wrapper. The examples
 assume that wiring. The factory still has to check the current caller's permission.
 
+The compiler checks the call to `reports.refunds`. An Agent `Tool.Definition`
+describes the inputs and has no standard field for the result type. Before
+registration, tell the host that `RefundTotals.centsByCustomer` maps customer
+identifiers to integer amounts in cents. Supply the result type for
+`customerLookup` as well. Each host defines how to register this information.
+Refuse an operation if its result type is unknown.
+
 **Java** · Import `java.util.List`.
 
 ```java
