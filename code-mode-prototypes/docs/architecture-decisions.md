@@ -1,34 +1,49 @@
 # Code Mode in Embabel Agent
 
-**Design review, 23 December 2026.** This is the working recommendation for the next API review. The other pages describe the prototype at the time of each experiment. The [public API and SPI preview](https://github.com/embabel/embabel-agent/blob/6feb0093954a01ef15f8a8a9935cb5948389006b/embabel-code-mode-api/README.md) contains declarations only. It does not run programs.
+**Design review, 24 December 2026.** See [draft PR #2398](https://github.com/embabel/embabel-agent/pull/2398). The API proposal is on `james/feat/code-mode-framework` at `b4c1cd3c3031e5f7adf9b9df52892354644841a6`. Start with `embabel-code-mode-api/README.md`. That revision contains contracts only. The examples and measurements elsewhere in this branch describe the earlier prototype.
 
 ## Recommendation
 
-Use one programming environment for the work a program can legitimately do together. Give a conversation one composite Tool by default. Let a registered Action require a program and take responsibility for the answer. Let an application run an existing program with fresh inputs and permissions, without asking a model for source.
+Give the model one Code Mode Tool for the work a single program can legitimately do together. Configure that Tool the way we configure other composite Tools in Agent. The prompt already knows how to offer it. There is no reason to teach the prompt, the agent scanner or the operation context how to build a programming environment.
 
-The application controls which operations are available. The model can decide how to combine them. This is most useful when the question changes enough that the developer could not predict the sequence of calls.
+```kotlin
+val code = factory.create()
+    .withToolObject(reports)
+    .withTool(customerLookup)
+
+return context.promptRunner()
+    .withTool(code)
+    .withTool(policySearch)
+    .createObject<Report>(request.content)
+```
+
+The model can write a program that queries refunds and calls `customerLookup` for the customers it found. It can ask `policySearch` a question separately. Moving `policySearch` inside the first chain lets the program use it. Adding it to both chains makes both routes available and requires the host to account for both.
+
+The distinction matters even when the same object backs both routes. The author of an Action chooses which capabilities a program can combine, which the model can call directly and where the final answer must come from.
 
 | What the application needs | Who chooses the work | Who accepts the result |
 | --- | --- | --- |
-| A conversation that can use code | The model may call a composite Tool, use another allowed Tool or answer directly. | The host controls each release. The model can use the reply in its final answer. |
-| A report that must come from a program | An existing Action requests a typed result or an assessed outcome. | The Action uses the host's decision and can withhold a report. |
-| A supplied or approved calculation | The application supplies the source and inputs. | The host checks today's permissions and the program's compatibility. No authoring turn is needed. |
+| A conversation that can use code | The model may call the Tool, use another allowed Tool or answer directly. | The host controls each release. The model can use the reply in its final answer. |
+| A report that must come from a program | The Action requires a host decision tied to this request and program. | The Action can withhold the report. The conversational contract alone cannot supply this guarantee. |
+| A supplied or approved calculation | The application supplies source and inputs to `ProgramHost.run`. | The host checks current authority and compatibility. No authoring turn is needed. |
 
-Offer the same underlying execution facility in all three cases. Keep existing prompts, tool loops and the planner unchanged for applications that do not opt in.
+## Changes from the previous preview
 
-## How to read the API preview
+The [previous API](https://github.com/embabel/embabel-agent/blob/6feb0093954a01ef15f8a8a9935cb5948389006b/embabel-code-mode-api/README.md) could already compose services and Tools. The change is who owns that composition. This is a source and binary break for the experimental preview.
 
-The [Agent surface](https://github.com/embabel/embabel-agent/blob/6feb0093954a01ef15f8a8a9935cb5948389006b/embabel-agent-api/src/main/kotlin/com/embabel/agent/api/codemode/CodeMode.kt) separates what the program can call from how the caller uses the result.
-
-| Declaration | Meaning |
+| Previous preview | Revised contract |
 | --- | --- |
-| `withServices(...)`, `withTools(...)` | Select existing, approved operations for the same program. |
-| `withoutOperations()` | Explicitly exclude all host operations, including defaults. |
-| `tool()` | Offer the selected view as one optional conversational Tool. |
-| `createObject(...)`, `run(...)` | Request a typed read or require an assessed host decision. |
-| [`ProgramHost.run(...)`](https://github.com/embabel/embabel-agent/blob/6feb0093954a01ef15f8a8a9935cb5948389006b/embabel-code-mode-api/src/main/kotlin/com/embabel/codemode/sandbox/ProgramHost.kt) | Run supplied source with an application-defined input and result, independently of Agent. |
+| `context.codeMode().…tool()` | Supply a `CodeModeTool` or use `CodeModeToolFactory.create()`. Register it with the existing `PromptRunner.withTool`. |
+| `@CodeModeScope`, selection at agent or Action registration | Pass an explicit `CodeModeContext` to the factory or compose it with `withContext`. Start empty. Build a fresh view for the request. No inherited ceiling. |
+| `withServices`, service views and method selectors | Use `withToolObject` or `withToolObjects` on the Tool. Supply a narrow receiver or a filtered `ToolObject`. There is no automatic class scan or direct method-reference overload in this preview. |
+| `@CodeModeRead`, `@CodeModeWrite`, `@CodeModeParam` | `@CodeModeFunction` requires an explicit `readOnly` choice. Use `@CodeModeFunction.Param` for guidance. The conversational Tool refuses writes. Check each call allowance when migrating. It defaults to one. |
+| `withTools` on the builder | `withTool` and `withTools` on the composite accept existing registered Tools. Passing a Tool to the prompt alone leaves it outside the program. |
+| `createObject` and assessed `run` on the builder | Use ordinary `PromptRunner.createObject` for a conversational answer. For required execution the host must return evidence. `CodeModeOutcome` and `CodeModeAssessment` describe that evidence and assessment. The preview has no automatic bridge. |
+| `transactional()` | The host owns transaction boundaries. Retain the original receiver and any existing proxy advice. |
 
-The preview keeps `transactional()` for compatibility and deprecates it in favor of host configuration. The new optional methods fail explicitly on providers that do not support them. These are review targets. The experiments below tested the underlying choices separately.
+A `CodeModeContext` groups candidates for the program. Its `tools` use Agent's `ToolSpec`. A contributor can supply registered Tools without Spring or reflection. An object contributor can supply a managed receiver. This design still requires a Tool or object adapter for other kinds of capability. An arbitrary description, a class on the classpath and a name in the prompt grant nothing.
+
+An Agent Tool can have a string result, return an error or carry an artifact. Neither its input schema nor its name tells us whether the result has a usable program type or whether it can write. Reject an unsupported mapping before showing it to the model. Use the actual registered wrapper for calls. Ordinary `@LlmTool` discovery and program-only methods remain independent.
 
 ## Why keep a direct call?
 
@@ -38,7 +53,20 @@ We compared the Action API with an ordinary application call and Agent's existin
 
 In a second set of controls, the scripted model returned an empty report claiming success regardless of the Tool result. An Action that trusted the final answer accepted that claim even when the program had been rejected. An Action that used the recorded host decision withheld the rejected report. Both behaviors are possible with a Tool. The public API should make the choice apparent.
 
-Keep the short `context.codeMode()` call experimental. The reason to retain it is automatic scope enforcement and simple Java and Kotlin use. Existing Agent APIs can express a direct call when the application supplies a bounded view itself. Before stabilizing a new builder, compare both paths with inherited scopes, ambiguous registrations and supervised Actions.
+Keep the host decision when execution is mandatory. The existing Action can use a request-local artifact sink or call the application host directly. A conversation alone cannot guarantee a start, an authorized release or a correct final answer. The API preview removes the extra builder. An application that depended on its inherited scope must explicitly supply an equivalent policy.
+
+## What would improve with Agent changes?
+
+These are follow-ups for Agent as a whole. The first preview can use the existing Tool integration with a deliberately limited set of supported operations.
+
+| Desired behavior | What we verified | Possible enhancement |
+| --- | --- | --- |
+| Describe arbitrary Tools to a program | `Tool.Definition` exposes input schema and application metadata. A host still has to know the result representation and whether an operation can write. | Give producers a standard way to describe output and effects. Preserve unknown as unknown across decorators. |
+| Observe each child like a direct Tool | We ran the same Spring proxy and supplied guard directly and through a composite. Both ran once per route. The loop inspector saw only the composite on the nested route. | Offer composite Tools a request-bound way to invoke approved children under the same configured Agent policies. Keep the children off the direct prompt list. |
+| Retain a checked value through display formatting | The inner artifact sink received 6,300. The scripted model answered 999. Without decoration the inspector saw an artifact or error. Default decoration made both text. | Preserve structured outcomes for trusted consumers separately from text released to the model. Require a decision tied to this request before publishing. |
+| Recheck release after a change in permission | A completed text result replayed on a later attempt without entering the Tool. Calling the uncached control after the change refused. An artifact result executed twice across two attempts. | Support a per-Tool veto or recheck on replay. Keep a host start limit across aliases, concurrent attempts and retries. |
+
+The new checks used the packaged Agent API, a scripted sender, a forwarding test Tool, real Spring proxy advice and a separate fixture for Agent’s retry guard. They exercise the framework boundaries. They do not exercise a generated program, a remote sandbox, Spring Security or transaction propagation. See the [PR description](https://github.com/embabel/embabel-agent/pull/2398) for source links.
 
 ## What happens when the prompt has two Code Mode Tools?
 
@@ -58,7 +86,7 @@ These are scripted sender counts. Overlapping views allowed either plan. One Too
 | Finding | Consequence |
 | --- | --- |
 | [An operation may be eligible for direct calls, program calls or both](api-review.md). | Preserve explicit opt-in. Combine approved Tools and business methods using their registered identities. Never grant access just because an object exists in a container. |
-| The application can enable [Spring discovery](../services/examples/environment/ServiceScanTest.kt) once. | An agent or Action can set a maximum scope. An invocation can narrow it. An explicit empty scope stays empty. Adding a read to a scanned default can expand future unscoped uses. |
+| The older prototype supported [Spring discovery](../services/examples/environment/ServiceScanTest.kt). | The revised contract starts empty. A host can use an approved catalog, but must enforce its own maximum scope across contributions. Adding an empty context cannot clear an earlier selection. |
 | A Tool description may omit its result type. Tool replies can also signal errors or produce artifacts. | Require a usable mapping before exposing a typed operation. Preserve the original guards and distinguish host outcomes before formatting for the model. |
 | Two programs in one request each consumed a one-call allowance on the same method. | Define per-program and request-wide limits separately. Include aliases, retries and multiple Tools in request accounting. |
 | A model retry reused a previous result when arguments matched. A space inside the script led to two synthetic Tool body executions. | Count starts across attempts. Recheck current permission at release. A retry after a possible write needs independent reconciliation. |
@@ -73,8 +101,8 @@ Keep compiler integrations, transport choices, session sharing, file staging, ar
 
 ## Evidence and remaining work
 
-The follow-up review used 82 controlled cases across call counts, retries, report assessment and entry points. It ran with scripted model responses and local test fixtures on an integrated build. The ordinary Action paths had an explicitly bounded service set. These results do not establish parity with inherited scopes, remote operation or production security. The fixtures for this follow-up are separate from this snapshot.
+The earlier prototype review used 82 controlled cases across call counts, retries, report assessment and entry points. It ran with scripted model responses and local test fixtures on an integrated build. The ordinary Action paths had an explicitly bounded service set. These results do not establish parity with inherited scopes, remote operation or production security. The fixtures for this follow-up are separate from this snapshot.
 
 The [matched model study](four-way-pilot.md) found an advantage on dependent SQL work. Other workloads and output costs changed the result. The [optional-use study](language-comparison.md) also found small reports where ordinary tools answered every question without a program. Measure correctness, disclosure, repairs, actual model usage, latency and cost per correct result against a good conventional or batch implementation.
 
-**Next decision.** Exercise one query, a decorated Agent Tool and a managed Spring method in one program. Compare conversational, required and supplied execution with a permission change between calls. Check the caller, invocation count, data released and final decision before stabilizing the contracts.
+**Next experiment.** Exercise one query, a decorated Agent Tool and a managed Spring method in one program. Compare conversational, required and supplied execution with a permission change between calls. Check the caller, invocation count, data released and final decision before stabilizing the contracts.
