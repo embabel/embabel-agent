@@ -125,8 +125,8 @@ internal class ConfigurableToolLoopFactory(
         toolNotFoundPolicy: ToolNotFoundPolicy?,
         emptyResponsePolicy: EmptyResponsePolicy?,
     ): ToolLoop {
-        val tnfPolicy = (toolNotFoundPolicy ?: defaultToolNotFoundPolicy).forNewLoop()
-        val erPolicy = (emptyResponsePolicy ?: defaultEmptyResponsePolicy).forNewLoop()
+        val loopToolNotFoundPolicy = (toolNotFoundPolicy ?: defaultToolNotFoundPolicy).forNewLoop()
+        val loopEmptyResponsePolicy = (emptyResponsePolicy ?: defaultEmptyResponsePolicy).forNewLoop()
         return when (config.type) {
             ToolLoopType.DEFAULT -> DefaultToolLoop(
                 llmMessageSender = llmMessageSender,
@@ -138,8 +138,8 @@ internal class ConfigurableToolLoopFactory(
                 toolLoopTransformers = toolLoopTransformers,
                 toolCallInspectors = toolCallInspectors,
                 toolCallContext = toolCallContext,
-                toolNotFoundPolicy = tnfPolicy,
-                emptyResponsePolicy = erPolicy,
+                toolNotFoundPolicy = loopToolNotFoundPolicy,
+                emptyResponsePolicy = loopEmptyResponsePolicy,
             )
             ToolLoopType.PARALLEL -> ParallelToolLoop(
                 llmMessageSender = llmMessageSender,
@@ -153,8 +153,8 @@ internal class ConfigurableToolLoopFactory(
                 asyncer = asyncer,
                 parallelConfig = config.parallel,
                 toolCallContext = toolCallContext,
-                toolNotFoundPolicy = tnfPolicy,
-                emptyResponsePolicy = erPolicy,
+                toolNotFoundPolicy = loopToolNotFoundPolicy,
+                emptyResponsePolicy = loopEmptyResponsePolicy,
             )
         }
     }

@@ -69,7 +69,7 @@ class ToolLoopFactoryTest {
         private fun answer(loop: ToolLoop) = loop.execute(listOf(UserMessage("Hello")), emptyList()) { it }.result
 
         @Test
-        fun `each loop can recover from a missing tool`() {
+        fun `each loop gets its own retry for a missing tool`() {
             val miss = MockLlmMessageSender.toolCallResponse("1", "missing", "{}")
             val first = loop(miss, MockLlmMessageSender.textResponse("one"))
             val second = loop(miss, MockLlmMessageSender.textResponse("two"))
@@ -79,7 +79,7 @@ class ToolLoopFactoryTest {
         }
 
         @Test
-        fun `a new loop can retry after another exhausts its empty response retries`() {
+        fun `empty response retries used by one loop do not carry over to the next`() {
             val blank = MockLlmMessageSender.blankResponse()
             assertThrows<EmptyLlmResponseException> { answer(loop(blank, blank)) }
             assertEquals("done", answer(loop(blank, MockLlmMessageSender.textResponse("done"))))
