@@ -124,6 +124,12 @@ carries source, input JSON, a strictly positive deadline expressed as a duration
 Keep credentials and application objects on the host. The caller owns the returned
 handle and must close it, including when waiting fails.
 
+If `start()` throws, ownership never transfers. Before propagating the failure,
+the provider must stop admitting callbacks, request worker shutdown and apply
+the same cleanup rules as `close()`. A callback might already have reached the
+host. Retain its resources until it finishes, record any effects and discard
+the late reply. Reconcile those effects before considering another attempt.
+
 ## Handle a callback
 
 A provider may issue one synchronous `HostPort.call` at a time during the attempt.
@@ -161,7 +167,7 @@ Interruption alone leaves worker completion uncertain.
 closure. Cancelling a local future does not establish that the worker stopped.
 Call `close()` even if waiting was interrupted. Closing is idempotent and must
 stop admission of new callbacks. No new `HostPort.call` can start after
-`close()` returns, even if the worker is still running. A call already in progress
+`close()` returns or throws, even if the worker is still running. A call already in progress
 can finish later. Retain its host resources until it finishes, record its
 disposition and discard the late reply. Neither cancellation nor transport
 loss rolls back a transaction.

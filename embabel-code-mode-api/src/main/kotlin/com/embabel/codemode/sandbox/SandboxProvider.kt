@@ -77,7 +77,8 @@ sealed interface HostReply {
 }
 
 /**
- * Exactly one synchronous call at a time, from start through await. Never retain a port for reuse.
+ * Allow at most one synchronous call at a time, only while the attempt admits callbacks.
+ * Never retain a port for reuse. See [SandboxProvider.start] and [AttemptHandle.close].
  * Each call and reply remains subject to current authority. An operation name is local to this attempt.
  */
 fun interface HostPort {
@@ -98,7 +99,12 @@ fun interface DefaultServiceRuntime {
 interface SandboxProvider {
     val profile: Profile
 
-    /** Start a single attempt. The returned handle belongs to the caller. */
+    /**
+     * Start one attempt and transfer cleanup responsibility to the caller on return.
+     * If startup throws, the provider must stop admitting callbacks before propagating the
+     * failure, request worker shutdown and perform the cleanup required by [AttemptHandle.close].
+     * The caller receives no handle. A failed start does not rule out earlier host effects.
+     */
     fun start(attempt: Attempt, port: HostPort): AttemptHandle
 }
 
@@ -113,7 +119,8 @@ interface AttemptHandle : AutoCloseable {
     /** Signal cancellation promptly. Must be thread-safe, including concurrent close and repeated stops. */
     fun requestStop()
     /**
-     * Idempotently end callback admission even if [await] was interrupted. Once close returns,
+     * Idempotently end callback admission even if [await] was interrupted. Before returning
+     * or throwing, revoke access to the port even if worker shutdown fails. After that point,
      * no new [HostPort.call] may begin. Do not deliver a late reply to the guest. A host call
      * already in progress can finish after close. The host retains its resources through
      * completion and records any effects independently of the worker's state.
