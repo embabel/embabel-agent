@@ -1,6 +1,6 @@
 # Code Mode in Embabel Agent
 
-**Design review, 24 December 2026.** See [draft PR #2398](https://github.com/embabel/embabel-agent/pull/2398). The [Java and Kotlin guide](https://github.com/embabel/embabel-agent/blob/ced35fec8e4f644f2d90238c1899377b3e71cb1e/embabel-code-mode-api/README.md), [provider contracts](https://github.com/embabel/embabel-agent/blob/ced35fec8e4f644f2d90238c1899377b3e71cb1e/embabel-code-mode-api/provider-contracts.md) and [decision record](https://github.com/embabel/embabel-agent/blob/ced35fec8e4f644f2d90238c1899377b3e71cb1e/docs/decisions/0001-code-mode-tool.md) describe the proposed API at `ced35fec8e4f644f2d90238c1899377b3e71cb1e`. That revision contains contracts and tests. The execution examples and measurements elsewhere in this branch describe the earlier prototype.
+**Design review, 24 December 2026.** See [draft PR #2398](https://github.com/embabel/embabel-agent/pull/2398). The [Java and Kotlin guide](https://github.com/embabel/embabel-agent/blob/cc08597c33ea2ff3397b6dd8269c6763b1070e2c/embabel-code-mode-api/README.md), [provider contracts](https://github.com/embabel/embabel-agent/blob/cc08597c33ea2ff3397b6dd8269c6763b1070e2c/embabel-code-mode-api/provider-contracts.md) and [decision record](https://github.com/embabel/embabel-agent/blob/cc08597c33ea2ff3397b6dd8269c6763b1070e2c/docs/decisions/0001-code-mode-tool.md) describe the proposed API at `cc08597c33ea2ff3397b6dd8269c6763b1070e2c`. That revision contains contracts and tests. The execution examples and measurements elsewhere in this branch describe the earlier prototype.
 
 ## Recommendation
 
@@ -14,8 +14,20 @@ Adapt the method on the supplied receiver when the service has no annotations.
 val refunds = Tool.fromFunction<RefundQuery, RefundTotals>(
     "refunds", "Paid-order refunds by customer, in cents"
 ) { query -> reports.refunds(query.region) }
-val codeMode = factory.create().withTool(refunds, maxCalls = 2)
+val codeMode = CodeModeTool.of(factory, innerTools = listOf(refunds), maxCallsPerTool = 2)
 ```
+
+```java
+// Java callers import java.util.List
+Tool refunds = Tool.fromFunction(
+    "refunds", "Paid-order refunds by customer, in cents",
+    RefundQuery.class, RefundTotals.class,
+    query -> reports.refunds(query.region())
+);
+CodeModeTool codeMode = CodeModeTool.of(factory, List.of(refunds), 2);
+```
+
+`CodeModeTool.of` asks the host's `factory` to consider the Tools in `innerTools` for this request. Each admitted Tool gets up to `maxCallsPerTool` calls per program, or one with the two-argument form.
 
 Alternatively, keep the description and allowance with a method on an object you supply.
 
@@ -43,7 +55,7 @@ return context.promptRunner()
 
 The model can write a program that queries refunds and calls `customerLookup` for the customers it found. It can ask `policySearch` a question separately. Moving `policySearch` inside the first chain lets the program use it. Adding it to both chains makes both routes available and requires the host to account for both.
 
-The limits apply per program. Aliases share the lowest applicable limit. A request can involve multiple programs and retries. An application that needs a request-wide ceiling has to enforce it on the host. See the [Java](https://github.com/embabel/embabel-agent/blob/ced35fec8e4f644f2d90238c1899377b3e71cb1e/embabel-agent-api/src/test/java/com/embabel/agent/api/tool/codemode/CodeModeToolJavaTest.java) and [Kotlin](https://github.com/embabel/embabel-agent/blob/ced35fec8e4f644f2d90238c1899377b3e71cb1e/embabel-agent-api/src/test/kotlin/com/embabel/agent/api/tool/codemode/CodeModeToolTest.kt) contract tests for the actual prompt registrations.
+The limits apply per program. Aliases share the lowest applicable limit. A request can involve multiple programs and retries. An application that needs a request-wide ceiling has to enforce it on the host. See the [Java](https://github.com/embabel/embabel-agent/blob/cc08597c33ea2ff3397b6dd8269c6763b1070e2c/embabel-agent-api/src/test/java/com/embabel/agent/api/tool/codemode/CodeModeToolJavaTest.java) and [Kotlin](https://github.com/embabel/embabel-agent/blob/cc08597c33ea2ff3397b6dd8269c6763b1070e2c/embabel-agent-api/src/test/kotlin/com/embabel/agent/api/tool/codemode/CodeModeToolTest.kt) contract tests for the actual prompt registrations.
 
 The distinction matters even when the same object backs both routes. The author of an Action chooses which capabilities a program can combine, which the model can call directly and where the final answer must come from.
 
@@ -53,15 +65,23 @@ The distinction matters even when the same object backs both routes. The author 
 | A report that must come from a program | The Action requires a host decision tied to this request and program. | The Action can withhold the report. The conversational contract alone cannot supply this guarantee. |
 | A supplied or approved calculation | The application supplies source and inputs to `ProgramHost.run`. | The host checks current authority and compatibility. No authoring turn is needed. |
 
+## Naming, inspection and security
+
+`CodeModeTool.of` and `withTools` borrow their names from `UnfoldingTool`. The behavior differs. The existing `UnfoldingTool` injection strategy leaves Code Mode Tools alone, so their children are not added to the prompt. The model passes a program to the composite Tool, and that program calls the selected operations.
+
+`CodeModeTool` is a `NestedTool`. In the refund example, a program may be allowed to use `refunds` and `customerLookup` while the `innerTools` property lists neither, which is the default. A Tool listed there must be safe for the host to inspect and call on its own, without an `AgentProcess`. The host must explicitly permit that use, and the list must be fixed, immutable and guarded. Tools that work only within a program or request stay off it. The property does not set or describe what a program may use.
+
+The `withTool`, `withTools`, `withToolObject`, `withToolObjects` and `withContext` methods remain, as does the annotation option. None of them scans for operations. One scoped program can combine approved services through supplied proxies and Tools. The host decides how operations are bound and where the program runs. A host-supplied AOP proxy runs its interceptors when called, but thread-bound security and transaction state depend on the host's dispatch context. `ProgramHost` remains independent of the conversational Tool.
+
 ## Changes from the previous preview
 
 The [previous API](https://github.com/embabel/embabel-agent/blob/6feb0093954a01ef15f8a8a9935cb5948389006b/embabel-code-mode-api/README.md) could already compose services and Tools. The change is who owns that composition. This is a source and binary break for the experimental preview.
 
 | Previous preview | Revised contract |
 | --- | --- |
-| `context.codeMode().…tool()` | Supply a `CodeModeTool` or use `CodeModeToolFactory.create()`. Register it with the existing `PromptRunner.withTool`. |
+| `context.codeMode().…tool()` | Supply a `CodeModeTool`, or build one with `CodeModeTool.of` or `CodeModeToolFactory.create()`. Register it with the existing `PromptRunner.withTool`. |
 | `@CodeModeScope`, selection at agent or Action registration | Pass an explicit `CodeModeContext` to the factory or compose it with `withContext`. Start empty. Build a fresh view for the request. No inherited ceiling. |
-| `withServices`, service views and method selectors | Use `Tool.fromFunction` with `withTool` or select annotated objects with `withToolObject` and `withToolObjects`. Supply a narrow receiver or a filtered `ToolObject`. There is no automatic class scan or direct method-reference overload in this preview. |
+| `withServices`, service views and method selectors | Use `Tool.fromFunction` with `CodeModeTool.of` or `withTool`, or select annotated objects with `withToolObject` and `withToolObjects`. Supply a narrow receiver or a filtered `ToolObject`. There is no automatic class scan or direct method-reference overload in this preview. |
 | `@CodeModeRead`, `@CodeModeWrite`, `@CodeModeParam` | `@CodeModeFunction` requires an explicit `readOnly` choice. Use `@CodeModeFunction.Param` for guidance. The conversational Tool refuses writes. Check each call allowance when migrating. It defaults to one. |
 | `withTools` on the builder | `withTool` and `withTools` on the composite accept existing registered Tools. Passing a Tool to the prompt alone leaves it outside the program. |
 | `createObject` and assessed `run` on the builder | Use ordinary `PromptRunner.createObject` for a conversational answer. For required execution the host must return evidence. `CodeModeOutcome` and `CodeModeAssessment` describe that evidence and assessment. The preview has no automatic bridge. |
