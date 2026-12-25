@@ -1,19 +1,15 @@
-# Standalone execution and provider contracts
+# A host runs supplied source without an Agent
 
-Use [ProgramHost](src/main/kotlin/com/embabel/codemode/sandbox/ProgramHost.kt) when the
-application already has source. The host binds the allowed operations, the input type
-and the result policy. No Agent, model call or Spring context is required.
+Use [ProgramHost](src/main/kotlin/com/embabel/codemode/sandbox/ProgramHost.kt) when your
+application already has a program's source. The host binds the allowed operations, input
+type and result policy. No Agent, model call or Spring context is required.
 
-This module defines interfaces. Your application supplies their implementations.
-There is no built-in meaning for a language ID, a contract ID or a profile name.
+This is a draft API and SPI. Your application supplies the implementations and defines
+the meaning of language IDs, contract IDs and profile names.
 
-## Run a supplied program
+## Standalone execution
 
-Suppose an application has saved a program that compares the refunds for a region.
-The application already knows which language and version of the reporting contract
-the program expects. It supplies the region for this run. Here the host returns an
-application-defined `Report`. A host that must represent partial results or uncertain
-completion can choose a decision type instead.
+This method runs a stored regional report against an application-supplied host.
 
 **Java**
 
@@ -39,7 +35,15 @@ fun runReport(
 
 Import `ProgramHost` and `ProgramSource` from `com.embabel.codemode.sandbox`.
 All three source fields must be nonblank. For a program with no input, bind a
-nullable input type and pass `null`. The result type must be non-null.
+nullable input type and pass `null`. The result type must be non-null. `Report` is
+your type. Use a decision type if you need to represent partial results or uncertain
+completion.
+
+On every run, check compatibility and the caller's current permissions, and reject
+unsupported requirements before starting. The contract ID identifies the application
+contract the source expects. A report that expects cents, for example, is incompatible
+with an operation that now returns decimal amounts. Stored source restores no earlier
+permission and does not make a retry safe.
 
 In Java, `AttemptHandle.await()` and `ValueEvaluator.evaluate()` can throw
 `InterruptedException`, which `ProgramHost.run` does not declare. If your host
@@ -48,139 +52,139 @@ execution where possible and close any attempt handle. Call
 `Thread.currentThread().interrupt()` on the interrupted thread before you return
 or throw. Never report success, retry or assume cancellation has completed.
 
-The contract ID lets the application detect an incompatible program. For example,
-a stored report that expects cents may be incompatible with an operation that now
-returns decimal currency amounts. Check compatibility and the current caller's
-permissions on every run. Retaining source grants no right to reuse data, a prior
-authorization or a previous execution session.
+## Contracts
 
-## Choose the integration point
-
-| Contract | Use it when | Responsibility |
+| Contract | Caller and operation | Effect |
 | --- | --- | --- |
-| [ProgramHost](src/main/kotlin/com/embabel/codemode/sandbox/ProgramHost.kt) | An application has source and a typed input. | Decide whether to run it and what result the application can accept. |
-| [ValueEvaluator](src/main/kotlin/com/embabel/codemode/sandbox/ValueEvaluator.kt) | A trusted engine evaluates a closed calculation. | Evaluate source over JSON without callbacks. The engine enforces its own limits. |
-| [ServiceLanguage](src/main/kotlin/com/embabel/codemode/language/ServiceLanguage.kt) | A provider supports another language. | Describe callable operations, check drafts and prepare source for the runtime. |
-| [SandboxProvider](src/main/kotlin/com/embabel/codemode/sandbox/SandboxProvider.kt) | A host has admitted an execution attempt. | Start the attempt, report its terminal state and clean up its resources. |
+| [ProgramHost](src/main/kotlin/com/embabel/codemode/sandbox/ProgramHost.kt) | An application calls `run` with source and input. | Returns the application's checked result or decision. |
+| [ValueEvaluator](src/main/kotlin/com/embabel/codemode/sandbox/ValueEvaluator.kt) | A host calls `evaluate` for a closed calculation. | Returns one JSON value without callbacks. |
+| [ServiceLanguage](src/main/kotlin/com/embabel/codemode/language/ServiceLanguage.kt) | A host asks a language to describe, check and link source. | Produces the source for an attempt. |
+| [SandboxProvider](src/main/kotlin/com/embabel/codemode/sandbox/SandboxProvider.kt) | A host calls `start` after admitting an attempt. | Returns a handle for completion and cleanup. |
 
-The interfaces do not prescribe a fixed chain. A closed calculation, for example,
-has no reason to create a callback port.
+Use only the contracts your execution needs. A closed calculation needs no `HostPort`.
 
-## Describe and check a program
+## Service schema
 
-`ServiceSchema` describes the selected operations and the input and result types.
-It contains no service instances or credentials. An ungrouped operation has the
-name `name`. A grouped operation has the name `service.name`. Names must be unique
-in the schema. A language that maps two distinct names to the same identifier must
-reject that mapping.
+`ServiceSchema` holds the selected operations and the input and result type strings.
+It contains no service instances, grants or credentials. Never pass a service object
+or grant to a worker.
 
-A `ServiceLanguage` supplies authoring instructions and a call form for each
-function. Its `validate` method can reject unsupported types or names. The default
-does nothing. `check` examines a draft without executing it. `link` prepares source
-for the runtime.
+An ungrouped operation is called `name`. A grouped one is called `service.name`.
+Names must be unique. `ServiceLanguage.validate` rejects incompatible types and any
+name collisions the language introduces. Its default does nothing. `instructions`
+supplies authoring guidance, and `callForm` shows how source calls one function.
+
+| `ServiceFunction` property | Meaning |
+| --- | --- |
+| `returns` | The result's type string, used to describe and check calls. |
+| `resultDescription` | Guidance about the returned value, such as its currency unit. It does not define the type. Empty by default. |
+| `maxCalls` | A positive call limit that the host enforces. |
+| `isWrite` | The host's effect classification. Omit operations whose effects are unknown. |
+
+## Source checks and linking
+
+`check` inspects a draft without executing it.
 
 | `SourceCheck` | What the host can conclude |
 | --- | --- |
-| `Unavailable` | No check was performed. This is the default. Refuse execution if policy requires a check. |
+| `Unavailable` | No check ran. This is the default. Refuse execution if policy requires a check. |
 | `SyntaxChecked` | The draft passed a syntax check. |
-| `CallsChecked` | The checker examined direct calls. Values computed at run time still need validation. |
-| `TypeChecked` | The draft passed the language's type checks. Business correctness remains open. |
+| `CallsChecked` | Direct calls were checked. Run-time values can still have the wrong type. |
+| `TypeChecked` | The draft passed the language's type checks. |
 | `Compiled` | The compiler supplied executable source, which may differ from the draft. |
-| `Rejected` | Correct the draft before execution. Line and column, when present, start at one. |
+| `Rejected` | Correct the draft. Line and column, when present, start at one. |
 
-When a draft passes, give `link` the compiler output for `Compiled` and the
-original draft for other successful checks. If the check is unavailable, the
-host must decide whether its policy permits the unchecked draft. Never link a
-rejected draft. Pass the result of `link` unchanged as `Attempt.source`.
-An operation's `maxCalls` must be positive. The host declares `isWrite` for
-each operation after checking its effects. Omit operations whose effects are unknown.
+Give `link` the compiler output for `Compiled` and the admitted draft otherwise.
+The host's policy decides whether an unchecked draft is admitted. Never link a
+rejected draft. Pass the linked text unchanged as `Attempt.source`.
 
-For `CHECKED_INTERPRETER`, bind the trusted schema to the provider for this
-attempt. For example, a host-controlled linker can package the schema alongside
-the program in its output. The provider must be able to distinguish the host's
-declarations from the submitted code. If it cannot establish the binding, refuse
-the attempt. Do not accept declarations supplied by the program itself.
+A successful check grants no permission and does not prove the business result.
 
-A successful check cannot authorize an operation. The host must still check
-which operations the caller may use and which data it may release.
+## Admission
 
-## Admit one attempt
+`ServiceLanguage.id`, `Profile.languageId` and `Attempt.languageId` must identify
+the same language and calling convention. `ServiceLanguage.execution` selects the
+minimum controls. The host can require more.
 
-Match `ServiceLanguage.id`, `Profile.languageId` and `Attempt.languageId` using
-the same language and calling convention. Use `ServiceLanguage.execution` to
-select the minimum requirements. A matching language alone is insufficient.
-
-| Execution | Required controls | Additional restriction |
+| Execution | Required controls | Restriction |
 | --- | --- | --- |
-| `WORKER` (default) | `HOST_CALLS_ONLY`, `SEPARATE_PROCESS`, `WORKER_TIMEOUT` | The guest runs outside the host process. The provider must enforce the deadline even if the guest does not cooperate. |
-| `CHECKED_INTERPRETER` | `HOST_CALLS_ONLY`, `CHECKED_READS` | Allow only a read-only schema. Before evaluation, reject a program unless all its host calls can be verified against those reads. This profile can run in the host process. |
+| `WORKER` (default) | `HOST_CALLS_ONLY`, `SEPARATE_PROCESS`, `WORKER_TIMEOUT` | The guest runs outside the host process. The provider enforces the timeout without guest cooperation. |
+| `CHECKED_INTERPRETER` | `HOST_CALLS_ONLY`, `CHECKED_READS` | The schema must be read-only. Before evaluation, reject any program whose host calls cannot all be verified as declared reads. No process boundary is implied. |
 
-In both cases the program can reach application operations only through the
-supplied `HostPort`. The host can require more. For example, require `NO_NETWORK`
-to prevent the guest from opening network connections. The provider can still
-use a private channel for host calls. Require `WORKER_TIMEOUT` in either mode
-when a hard execution deadline matters. Read checks alone cannot bound execution.
+`HOST_CALLS_ONLY` limits access to application operations to the supplied `HostPort`.
+It does not block the network. Require `NO_NETWORK` to stop the guest opening
+connections. The provider can still use a private control channel. A separate process
+alone limits no resources. Require `WORKER_TIMEOUT` when either mode needs a hard
+execution limit.
 
-Decline the attempt if any required control is missing. A profile states a
-provider's claims. Verifying deployment settings and enforcement remains the
-operator's responsibility. An application can supply a `DefaultServiceRuntime`
-through its own configuration. There is no automatic lookup in this module.
+For `CHECKED_INTERPRETER`, the host must bind its trusted schema to the provider for
+the attempt. A host-controlled linker can, for example, package the schema with the
+program. The provider must distinguish those declarations from submitted code. Refuse
+the attempt if it cannot. Never accept declarations from the program.
 
-Call `SandboxProvider.start(attempt, port)` only after admission. An `Attempt`
-carries source, input JSON, a strictly positive deadline expressed as a duration and a language ID.
-Keep credentials and application objects on the host. The caller owns the returned
-handle and must close it, including when waiting fails.
+Decline an attempt if any required control is missing. A profile is the provider's
+claim. The operator must verify deployment settings and enforcement. An application
+can configure a `DefaultServiceRuntime` to supply a provider. This module does not
+discover one automatically.
 
-If `start()` throws, ownership never transfers. Before propagating the failure,
-the provider must stop admitting callbacks, request worker shutdown and apply
-the same cleanup rules as `close()`. A callback might already have reached the
-host. Retain its resources until it finishes, record any effects and discard
-the late reply. Reconcile those effects before considering another attempt.
+Call `SandboxProvider.start(attempt, port)` only after admission. `Attempt` carries
+source, input JSON, `timeout` and a language ID. `Attempt.timeout` is a positive
+relative `Duration`. Keep credentials and application objects on the host. The host
+also enforces any request limits that span attempts.
 
-## Handle a callback
+The caller owns a returned handle and must close it, even if waiting fails. If `start`
+throws, the caller receives no handle. Before propagating the failure, the provider
+must stop admitting callbacks, request worker shutdown and perform the cleanup that
+`close` requires. A failed start does not rule out earlier host effects.
 
-A provider may issue one synchronous `HostPort.call` at a time during the attempt.
-Pass the operation name and one JSON object of named arguments, for example
-`{"region":"west"}`. The host checks authority before invocation and before release.
-The provider must never reuse the port for another attempt.
+## Callbacks
+
+The provider may make only one synchronous `HostPort.call` at a time, while the
+attempt admits callbacks. Pass the operation name and one JSON object of named
+arguments, for example `{"region":"west"}`. The host checks the caller's permission
+before invocation and again before releasing the result. Never reuse a port.
 
 | Reply | Provider behavior |
 | --- | --- |
-| `Released(valueJson)` | Supply exactly one JSON value to the program. JSON `null` is a value. Do not quote the JSON again. |
-| `Withheld` | The program may continue without the value. Preserve the distinction from a returned zero or empty list. |
-| `Denied` | Stop making callbacks. A denial can occur after a method ran. |
-| `Failed` | Stop making callbacks. Do not automatically repeat the operation. |
-| `IOException` | Treat the missing reply as uncertain. The host may already have executed the operation. Do not retry it. |
+| `Released(valueJson)` | Give the program exactly one JSON value. `null` is a value. Do not encode it again. |
+| `Withheld` | The program may continue without the value. Do not turn it into zero or an empty list. |
+| `Denied` | Stop calling. The method may already have run. |
+| `Failed` | Stop calling. Never retry automatically. |
+| `IOException` | The host may have executed the operation. Treat it as uncertain and do not retry. |
 
-If the host withholds one region, a report that totals only the other region is
-incomplete. This remains true even if its JSON is valid.
+A report missing a withheld region's total is incomplete, even if its JSON is valid.
 
-## Finish or cancel
+## Completion and cancellation
 
-`AttemptHandle.await()` reports what the provider observed. Once the attempt is
-terminal, no more host calls are permitted. A caller interrupted during
-`await()` receives `InterruptedException`. Request a stop and close the handle.
-Interruption alone leaves worker completion uncertain.
+`AttemptHandle.await()` returns the provider's terminal observation. No host calls
+are permitted after the attempt is terminal. If `await` throws `InterruptedException`,
+request a stop and close the handle. Interruption does not confirm that the worker stopped.
 
-| `AttemptEnd` | Interpretation |
+| `AttemptEnd` | Meaning |
 | --- | --- |
-| `Returned(json)` | The program returned JSON. The application still has to assess it. |
-| `Failed(reason)` | The provider reports failure. The host decides which diagnostics may be disclosed. |
-| `TimedOut` | The attempt exceeded its deadline. Inspect host records before considering another run. |
-| `Cancelled` | Worker cancellation was confirmed. Earlier host calls may have completed. |
-| `Lost` | Completion could not be confirmed. Reconcile any possible effects before retrying. |
+| `Returned(json)` | The program returned JSON. This establishes neither acceptance nor commit. |
+| `Failed(reason)` | The provider reports failure. The host decides what to disclose. |
+| `TimedOut` | The attempt exceeded `Attempt.timeout`. Inspect host records before another run. |
+| `Cancelled` | Worker cancellation is confirmed. Earlier host calls may have completed. |
+| `Lost` | Completion cannot be confirmed. Reconcile possible effects before retrying. |
 
-`requestStop()` signals cancellation and must tolerate concurrent calls and
-closure. Cancelling a local future does not establish that the worker stopped.
-Call `close()` even if waiting was interrupted. Closing is idempotent and must
-stop admission of new callbacks. No new `HostPort.call` can start after
-`close()` returns or throws, even if the worker is still running. A call already in progress
-can finish later. Retain its host resources until it finishes, record its
-disposition and discard the late reply. Neither cancellation nor transport
-loss rolls back a transaction.
+A transport exception or a cancelled local future leaves worker completion uncertain.
+`requestStop` must signal cancellation promptly and tolerate repeated or concurrent
+calls, including during `close`.
 
-For a closed calculation, `ValueEvaluator.evaluate` is synchronous. The host
-checks JSON syntax and byte limits. The engine owns numeric semantics, resource
-limits and interruption handling. The interface supplies no host-enforced
-deadline. A missing Java return or an exception is a failure. Propagate
-interruption as `InterruptedException` and never switch engines implicitly.
+`close` is idempotent. It must revoke port access before returning or throwing, even
+if worker shutdown fails. No new `HostPort.call` can start afterwards. A call already
+in progress can finish later. The host retains its resources until then and records
+its effects. The provider discards the late reply. Cancellation and transport loss
+do not roll back a transaction.
+
+## Value evaluation
+
+`ValueEvaluator.evaluate(source, inputJson)` is synchronous. The engine must be
+trusted. The host checks input JSON syntax and byte limits. The engine enforces the
+language, numeric semantics and resource limits. The host cannot impose a deadline
+on this call.
+
+The evaluator must not expose host objects, invoke services or switch engines.
+Return exactly one JSON value. A missing Java return or an exception is a failure.
+Propagate `InterruptedException`.

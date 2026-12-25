@@ -4,50 +4,64 @@
 
 ## Context
 
-An application already has a refund report and a customer lookup. A user asks for
-a ranking across two regions and the account tiers of the three customers at the
-top. The set of lookups depends on the ranking. A model could request both reports
-and reason over the rows in its conversation. A program could do the same work
-and return only the selected customers.
+A user asks which three customers received the most refunds across two regions,
+and what account tier each one has. The application already has a refund report
+and a customer lookup. Which customers to look up depends on the ranking.
 
-The second option is useful when the question varies and the host can restrict
-both the operations and the data released. It introduces the cost of describing,
-checking and executing a program. For a stable question a dedicated method may
-be cheaper and easier to verify.
+A model can request both reports and rank the rows in its conversation. A program
+can rank them, look up three customers and return only those results. A program
+helps when the question varies and the host can restrict both the operations and
+the data released. It also has to be described, checked and executed. For a stable
+question, a dedicated method may be cheaper and easier to verify.
 
 ## Decision
 
 Offer a [CodeModeTool](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/codemode/CodeModeTool.kt)
-through the existing `PromptRunner.withTool` API. Compose the operations that
-belong in one program before registering the Tool. An ordinary Tool added to the
-prompt remains available for direct model calls.
+through the existing `PromptRunner.withTool` API. Add every operation that belongs
+in one program before registering the Tool. An ordinary Tool added to the prompt
+remains available for direct model calls.
 
-The application supplies a factory and selects operations for the request.
-An empty selection permits calculation without callbacks. A registered Tool
-retains its guards. An object contributes explicitly marked methods through the
-supplied receiver. Both paths have per-program limits. The host verifies
-read-only behavior and applies the caller's permissions.
+```mermaid
+flowchart LR
+    M[Model] -->|program| C[CodeModeTool]
+    M -->|direct call| P[policySearch]
+    C --> H[Host checks]
+    H --> R[refunds]
+    H --> L[customerLookup]
+```
 
-`CodeModeTool.of(factory, innerTools, maxCallsPerTool)` asks the request's factory to
-consider the supplied Tools, so the host still decides what a program may use. The
-`withTool`, `withTools`, `withToolObject`, `withToolObjects` and `withContext` methods
-remain.
+The host supplies a request-bound `CodeModeToolFactory`, and the application selects
+the operations. An empty selection permits calculation without callbacks. A
+registered Tool keeps its guards. An object contributes only its
+`@CodeModeFunction` methods, and only when passed to `withToolObject` or a related
+method. `@LlmTool` does not select a method for a program.
+
+`CodeModeTool.of(factory, innerTools, maxCallsPerTool)` offers candidate Tools to
+the factory. The `withTool`, `withTools`, `withToolObject`, `withToolObjects` and
+`withContext` methods add to the selection.
+
+A signature names an operation and its input types. It grants no access. Before
+advertising an operation, the host verifies that it is read-only, establishes its
+result type and sets its limit. The host checks the caller's permission at
+invocation and again before releasing the result.
 
 The names `of` and `withTools` follow [UnfoldingTool](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/progressive/UnfoldingTool.kt).
-Its [injection strategy](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/loop/UnfoldingToolInjectionStrategy.kt)
+The [injection strategy](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/loop/UnfoldingToolInjectionStrategy.kt)
 leaves the prompt's Tool list unchanged after a Code Mode call.
 
-`CodeModeTool` is a [NestedTool](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/progressive/NestedTool.kt). Its `innerTools` property is for inspection and is
-empty by default. A refund program may be allowed to use the report and
-`customerLookup` while the property lists neither. A Tool listed there must be safe to
-inspect and call on its own, without an `AgentProcess`, and the host must explicitly
-permit that. The list must be fixed, immutable and guarded. Tools that work only within
-a program or request stay off it. The property does not set or describe what a program
-may use.
+`CodeModeTool` is a [NestedTool](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/progressive/NestedTool.kt).
+Its `innerTools` property lists only guarded Tools that the host has permitted to
+be inspected and called on their own, without an `AgentProcess`. The list is fixed
+and immutable, and empty by default. Tools that work only within a program or
+request stay off it, so private references cannot escape. The property does not
+set or describe what a program may use. A program may call `refunds` and
+`customerLookup` while the property lists neither.
 
-Keep [supplied programs and sandbox contracts](../../embabel-code-mode-api/provider-contracts.md)
-independent of Agent. The application can require execution of known source
-without offering a Tool to a model.
+[Supplied programs and sandbox contracts](../../embabel-code-mode-api/provider-contracts.md)
+are independent of Agent. An application can run known source without offering a
+Tool to a model.
+
+This is a draft API and SPI. It includes no production host or provider.
 
 ## Use cases
 
@@ -60,33 +74,33 @@ without offering a Tool to a model.
 
 ## Alternatives rejected
 
-- **A Code Mode builder on every operation context.** The existing Tool registration
-  path covers optional execution. A dedicated builder would make program selection
-  and scope discovery part of every Action's context.
+- **A Code Mode builder on every operation context.** Tool registration already
+  covers optional execution. A dedicated builder would add program selection and
+  scope discovery to every Action's context.
 - **Inherit the prompt's Tools or scan every service.** Direct use and use inside
   a program can have different disclosure and authorization requirements.
   Explicit selection keeps those decisions visible to the application.
-- **One Code Mode Tool per service by default.** If a lookup depends on a ranking
-  produced in a different environment, the model may have to carry the intermediate
-  result across turns. Separate Tools remain useful across incompatible trust
-  boundaries or when a person must review the intermediate result.
+- **One Code Mode Tool per service by default.** When a lookup in one Tool depends
+  on a ranking from another, the model has to carry the intermediate result across
+  turns. Separate Tools remain useful across incompatible trust boundaries or when
+  a person must review the intermediate result.
 
 ## Consequences
 
 The model may skip the Tool or call it repeatedly. Registering one composite
 guarantees neither one program nor one model call. A required execution needs a
-host decision, and a request-wide limit needs accounting across aliases and retries.
+host decision. A request-wide limit needs accounting across aliases and retries.
 
 The following Agent capabilities would change what a provider can promise.
-They are open design questions, outside this preview.
+They are open design questions, outside this draft.
 
-| Current boundary | Potential Agent enhancement |
+| Current behavior | Potential Agent enhancement |
 | --- | --- |
 | [Tool definitions](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/Tool.kt) describe inputs. A provider still has to establish a usable output type and permitted effects. | Optional output and effect descriptors preserved by decorators. Treat missing information as unknown. |
 | [Loop inspection](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/loop/support/ToolExecutionSupport.kt) observes the composite. Calling a child directly preserves its own wrappers but does not schedule or inspect it independently. | Let composite Tools invoke approved children through request-bound Agent dispatch without publishing the children to the model. |
 | [Output transformation](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/support/ToolDecorators.kt) can turn an error or artifact into text. | Keep the result type available to trusted consumers while formatting only the content the model may see. |
 | [Retry handling](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/support/CompletedToolCalls.kt) can reuse a successful text reply before the Tool checks current permission again. | Allow a Tool to decline reuse or have the host recheck permission before releasing a cached reply. |
 
-In the meantime, a provider must refuse a capability when it cannot preserve
-the required checks. An application requiring evidence can retain it on the
-host before formatting the result for the model.
+Until then, a provider must refuse a capability when it cannot preserve the
+required checks. An application that requires evidence can retain it on the host
+before formatting the result for the model.

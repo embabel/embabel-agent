@@ -40,7 +40,10 @@ data class ServiceParameter(val name: String, val type: String, val description:
 
 /**
  * An operation visible to a program. An empty [service] denotes an ungrouped operation.
- * [operation] is a name in this surface only. It carries no authority or cross-run identity.
+ * [operation] is a name in this program API only. It carries no authority or cross-run identity.
+ *
+ * @property returns the result type
+ * @property resultDescription optional guidance on what the result means
  */
 data class ServiceFunction(
     val service: String,

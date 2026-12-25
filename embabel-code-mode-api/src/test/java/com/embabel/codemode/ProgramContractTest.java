@@ -52,6 +52,8 @@ class ProgramContractTest {
 
     @Test
     void attemptsAndOperationsRequirePositiveLimits() {
+        var timeout = Duration.ofSeconds(1);
+        assertEquals(timeout, new Attempt("x", "{}", timeout, "js").getTimeout());
         for (int limit : List.of(-1, 0)) {
             assertThrows(IllegalArgumentException.class,
                 () -> new Attempt("x", "{}", Duration.ofSeconds(limit), "js"));

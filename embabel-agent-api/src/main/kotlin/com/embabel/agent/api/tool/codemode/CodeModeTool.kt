@@ -36,14 +36,14 @@ import org.jetbrains.annotations.ApiStatus
 interface CodeModeTool : NestedTool {
 
     /**
-     * The tools that anyone holding this Tool can safely look at and call without an
-     * AgentProcess. The list passed to [of] only offers candidates for admission. Return
-     * an immutable snapshot of the ones the host has explicitly made safe for both, such
-     * as a guarded lookup that keeps its authority and budget checks on every call.
+     * The tools that anyone holding this Tool can safely inspect and call without an
+     * AgentProcess. This is separate from the list passed to [of], which is input that
+     * offers candidates for admission. Return an immutable snapshot of the tools the host
+     * has explicitly made safe to inspect and call. A guarded standalone Tool can qualify
+     * if it checks authority and budget on every call.
      *
-     * Leave out handles that only work inside a program or a request, including async and
-     * guarded references, so they can't escape through introspection. The empty default is
-     * always safe.
+     * Leave out handles bound to a program or a request, including async and guarded
+     * references, so they can't escape through inspection. The empty default is always safe.
      *
      * Never use this list for progressive disclosure, and never implement UnfoldingTool on
      * a CodeModeTool. Doing so promotes these children to tools the model can call directly.
@@ -72,7 +72,8 @@ interface CodeModeTool : NestedTool {
         withTools(listOf(tool) + tools)
 
     /**
-     * Select only [CodeModeFunction] methods on this receiver. Preserve the supplied
+     * Select only [CodeModeFunction] methods on this receiver. An `@LlmTool` annotation
+     * does not make a method eligible. Preserve the supplied
      * instance, including any proxy. Apply [ToolObject] filters before renaming.
      * Exclude methods declared readOnly=false before selection. Reject ambiguous names,
      * selected methods with unverified effects and objects with no eligible methods.

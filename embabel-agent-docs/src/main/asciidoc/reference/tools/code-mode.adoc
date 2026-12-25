@@ -1,38 +1,58 @@
 [[reference.tools__code-mode]]
 ==== Code Mode
 
-A `CodeModeTool` lets a model submit a program that can call selected operations.
-Use it when the result of one call determines which calls the program should make next.
-If you know the sequence in advance, an ordinary application method can perform the same work.
+A `CodeModeTool` lets a model submit a program that calls operations your application selects.
+Use it when the result of one call determines which calls come next.
+If you know the sequence in advance, write an ordinary application method.
 
 [IMPORTANT]
 ====
-This experimental API requires an application-supplied `CodeModeToolFactory`.
-The preview includes the interfaces and data types only.
-It does not install an interpreter, start a sandbox or discover application services.
+This is a draft API and SPI.
+Your application supplies the `CodeModeToolFactory`, language and execution provider.
+Embabel ships no production host or provider and discovers no application services.
+The contracts alone give no security or execution guarantee.
 ====
 
-===== Choose the operations
+===== Operations
 
-Suppose a user asks for the three customers with the largest refunds across the East and West regions and their account tiers.
-The program can ask for each region once, combine the totals by customer, and look up only the three customers it selects.
-The two regional results can stay out of the model conversation if the program and host return only the selected rows.
+A user asks for the three customers with the largest refunds across the East and West regions, with their account tiers.
+The program requests each region once, combines the totals by customer and looks up the three customers it selects.
+The regional results stay out of the model conversation if the program and host return only the selected rows.
 
-Start with a factory bound to the current request.
+The host supplies a factory bound to the current request.
 `factory.create()` gives the program no access to host operations.
-`CodeModeTool.of(factory, innerTools, maxCallsPerTool)` is a shortcut that asks the factory to consider the Tools you pass, so the host still decides what the program may use.
-The two-argument form `of(factory, innerTools)` allows one call per Tool.
-The names `of` and `withTools` follow `UnfoldingTool`.
-The `UnfoldingTool` injection strategy leaves the prompt's Tool list unchanged after a Code Mode call.
-You can expose the report method in either of the following ways.
+`CodeModeTool.of(factory, innerTools, maxCallsPerTool)` submits candidate Tools to the factory, and the host decides which to admit.
+`of(factory, innerTools)` allows one call per Tool.
 
-====== Adapt an existing method
+Before exposing an operation, the host must establish the following.
 
-Use `Tool.fromFunction` when you cannot change the service.
-The input record or data class `RefundQuery` has a `region` property.
-`RefundTotals` contains a map called `centsByCustomer`.
+[cols="1,3",options="header"]
+|===
+|Check |Contract
+
+|Effect
+|The operation is verified read-only. Refuse writes and unknown effects. A Tool name, description or `readOnly` declaration does not prove this.
+
+|Types
+|Input and result types are known. A Tool `Definition` describes inputs and has no standard field for the result type.
+
+|Description
+|The program author can tell what the operation returns, including units.
+
+|Name
+|The program name is unambiguous.
+
+|Permission
+|The current caller may use the operation. Check again at invocation and before releasing the result.
+|===
+
+====== Existing method
+
+Use `Tool.fromFunction` to adapt a method without changing its service.
+`RefundQuery` has a `region` property.
+`RefundTotals.centsByCustomer` maps customer identifiers to integer amounts in cents.
 The compiler checks the call to `reports.refunds`.
-The string `"refunds"` is the name the program sees.
+The program sees the operation as `refunds`.
 
 [tabs]
 ====
@@ -52,23 +72,22 @@ include::../../../../../../embabel-agent-api/src/test/kotlin/com/embabel/agent/a
 ====
 
 In Kotlin, import `com.embabel.agent.api.tool.fromFunction`.
-Build the typed Tool once in application configuration.
-Give that same instance to the host policy behind `factory` and to the Action.
-For example, if the application has verified the two reads, its policy can test `candidate === tool || candidate === customerLookup` in Kotlin or `candidate == tool || candidate == customerLookup` in Java.
-This comparison belongs in the host's admission check. A same-named substitute fails it.
-The factory and its policy are supplied by the application. Authorization for the current caller is a separate check.
+In Java, import `java.util.List`.
+Build the Tool once in application configuration.
+Give the same instance to the host policy behind `factory` and to the Action.
+After verifying both reads, the policy can test `candidate === tool || candidate === customerLookup` in Kotlin or `candidate == tool || candidate == customerLookup` in Java.
+A different Tool with the same name fails this test.
+Identity does not authorize the current caller.
 
-An Agent `Tool.Definition` describes the inputs and has no standard field for the result type.
-Before registration, tell the host that `RefundTotals.centsByCustomer` maps customer identifiers to integer amounts in cents.
-Supply the result type for `customerLookup` as well.
-Each host defines how to register this information. Refuse an operation if its result type is unknown.
+Tell the host the result types of `refunds` and `customerLookup` before registration.
+Each host defines how to register them.
 
-If an existing Tool already wraps the method with authorization or other checks, supply that Tool directly.
-Creating a second adapter around the underlying method can bypass those checks.
+If a Tool already wraps the method with authorization or other checks, supply that Tool.
+A second adapter around the method bypasses those checks.
 
-====== Select an annotated method
+====== Annotated method
 
-Use `@CodeModeFunction` to keep the method description and call limit with a service you control.
+Use `@CodeModeFunction` to keep the description and call limit on a method you control.
 Here an application object delegates to the same report service.
 
 [tabs]
@@ -89,7 +108,7 @@ include::../../../../../../embabel-agent-api/src/test/kotlin/com/embabel/agent/a
 ====
 
 Supply that object explicitly.
-For a managed service, pass the injected instance so calls can go through its proxy.
+For a managed service, pass the injected instance so calls go through its proxy.
 
 [tabs]
 ====
@@ -108,32 +127,54 @@ include::../../../../../../embabel-agent-api/src/test/kotlin/com/embabel/agent/a
 ----
 ====
 
-`@CodeModeFunction.Param` describes an argument.
-Supply its name when compilation does not retain parameter names.
-The `returns` attribute of `@CodeModeFunction` adds guidance about the result.
-The typed Tool alternative uses the input type and the Tool description.
-Neither form grants permission to read a customer's data.
+[cols="1,3",options="header"]
+|===
+|Attribute |Meaning
 
-===== Inspect a Tool
+|`description`
+|What the method does.
 
-`CodeModeTool` is a `NestedTool`, so it has an `innerTools` property for inspection.
-The property is empty by default.
-In the refund example, a program may be allowed to use the report and `customerLookup` while the property lists neither.
+|`name`
+|Program name. Defaults to the method name.
 
-Providers that list children must meet all three conditions.
+|`readOnly`
+|Required. `false` excludes the method from a read-only Tool.
 
-* The host explicitly permits each child to be inspected and called on its own, without an `AgentProcess`.
-* The list is fixed and immutable, and each child is guarded.
-* Tools that work only within a program or request are left out.
+|`maxCalls`
+|Calls per program. Positive, default one.
 
+|`resultDescription`
+|Guidance on the returned value. The method signature supplies the type.
+
+|`@CodeModeFunction.Param`
+|Argument description. Set `name` if compilation does not retain parameter names.
+|===
+
+A typed Tool takes its parameter names and types from the input class.
+Put guidance about its result in the Tool description.
+Neither registration form grants permission to read customer data.
+
+===== Inspection
+
+`CodeModeTool` is a `NestedTool`.
+Its `innerTools` property is empty by default.
+The program may use `refunds` and `customerLookup` while the property lists neither.
 The property does not set or describe what a program may use.
-The Tool does not by itself provide execution, dependency injection or automatic transactions.
 
-===== Offer the composite to a prompt
+A provider that lists a child must meet all of these conditions.
 
-Use the `codeMode` value from either example.
+* The host explicitly permits anyone holding the composite to inspect and call the child without an `AgentProcess`.
+* The list is fixed and immutable, and each child keeps its authorization and budget guards.
+* Tools and references that work only within a program or request are left out.
+
+Never use this list for progressive disclosure or implement `UnfoldingTool` on a `CodeModeTool`.
+That would offer the children to the model directly.
+
+===== Prompt
+
+Use the `codeMode` value from either registration.
 The customer lookup belongs inside the program.
-For a separate question about refund policy, the model can call `policySearch` directly.
+The model searches the refund policy with `policySearch` directly.
 
 [tabs]
 ====
@@ -153,69 +194,120 @@ include::../../../../../../embabel-agent-api/src/test/kotlin/com/embabel/agent/a
 ====
 
 In Kotlin, import `com.embabel.agent.api.common.createObject`.
-The prompt exposes two Tools.
-The model can invoke the composite or search the policy.
-A program submitted to the composite can call the report and lookup operations.
-It cannot search the policy through this configuration.
+The prompt exposes the composite and `policySearch`.
+A submitted program can call the report and lookup operations.
+It cannot search the policy.
+Calling the composite leaves the prompt's Tool list unchanged.
+To let the model call a selected Tool directly too, add it to the `PromptRunner` as well.
 
-===== Compose a scope
+===== Scope
 
 Each configuration method returns a new view.
 Keep the returned value.
-You can pass a group of operations to `factory.create(context)` or add one with `codeMode.withContext(context)`.
-Here `context` is a `CodeModeContext`, separate from an Action's `OperationContext`.
+`factory.create(context)` and `codeMode.withContext(context)` add a group of operations.
+`context` is a `CodeModeContext`, which is separate from an Action's `OperationContext`.
+It holds live references, so keep it on the host.
 
 [cols="1,3",options="header"]
 |===
 |Selection |Contract
 
 |`withTool`, `withTools`
-|Preserve the registered Tools and their guards. The default is one call per Tool per program. Use `withTool(tool, maxCalls)` for an individual allowance.
+|Preserve the supplied Tools and their guards. The default is one call per Tool per program. `withTool(tool, maxCalls)` sets an individual limit.
 
 |`withToolObject`, `withToolObjects`
-|Only `@CodeModeFunction` methods on the supplied objects qualify. Ordinary `@LlmTool` discovery is independent. A `ToolObject` filter applies before renaming.
+|Only `@CodeModeFunction` methods on the supplied objects qualify. `@LlmTool` alone does not make a method qualify. A method with both annotations can. A `ToolObject` filter applies before renaming.
 
 |`CodeModeContext`
-|The context copies membership while retaining the original receivers. `maxCallsPerTool` applies separately to each Tool in that contribution. Annotated methods keep their own limits. An empty addition leaves earlier choices intact.
+|Copies the lists and retains the original receivers. `maxCallsPerTool` applies separately to each Tool in that context. Annotated methods keep their own limits. An empty context changes nothing.
 |===
 
-On a mixed receiver, exclude methods declared `readOnly = false` and consider the remaining annotated methods.
-Reject the registration if no eligible method remains, names are ambiguous, or a selected operation has unknown effects or can write.
-A programmatic limit must be positive.
-The host may restrict an allowance further.
-Aliases for one operation share the lowest applicable allowance.
-For example, two names for the same lookup with limits of two and three permit two calls in total.
-If the host cannot identify the underlying operation safely, it must decline the registration.
-Use one composite for operations that belong together.
-Ordinary prompt resolution keeps the first Tool of a given name and does not merge the others into it.
+On an object with mixed methods, exclude those declared `readOnly = false` and consider the rest.
+Reject the registration if no eligible method remains, names are ambiguous, or a selected operation can write or has unknown effects.
 
-The model may submit more than one program.
-An application that needs a request-wide budget must account for each start, alias and retry.
-A Tool name or description alone cannot establish read-only behavior.
-Check current permissions before dispatch and again before releasing results.
+====== Call limits
+
+`CodeModeContext`, `CodeModeTool.of` and `withTool(tool, maxCalls)` throw `IllegalArgumentException` for a limit below one.
+An annotation value such as `maxCalls = 0` still compiles, so the host must validate it at registration.
+The host may set a lower limit.
+Aliases of one operation share the lowest limit.
+Two names for one lookup with limits of two and three permit two calls in total.
+If the host cannot identify the underlying operation, it must decline the registration.
+
+Limits cover one program.
+The model may submit several.
+For a request-wide budget, the host must count every start, alias and retry.
+
+Put operations that belong together in one composite.
+Prompt resolution keeps the first Tool of a given name and does not merge composites.
+
+====== Retries
 
 [WARNING]
 ====
-Agent can replay a successful text result during a retry without invoking the Tool again.
-The Tool has no hook to veto that replay.
-If access may change between attempts and the application cannot check permission outside the cache, leave the operation out of the program.
+Agent can replay a successful text result during a retry without invoking the Tool.
+The Tool has no pre-replay check.
+If access can change between attempts and the application cannot check permission outside the cache, leave the operation out of the program.
 ====
 
-A callback through a managed receiver still needs the correct calling context.
-The composite alone cannot propagate thread-local security state or transactions.
+A call through a managed proxy runs the proxy's advice.
+Whether security and transaction state reach that call depends on the host's dispatch context.
+The composite does not propagate thread-local security state or transactions.
+`call(input, context)` handles request metadata, and missing request state must never widen access.
 
-===== Accept an answer
+===== Answers
 
 `createObject` converts the final model response to the requested type.
-The model can skip the Tool or give a different figure from the one the Tool returned.
-If an Action must use a verified amount, require the application host to supply an outcome for that execution.
-The preview does not transfer an outcome from the conversational Tool to the Action automatically.
+The model can skip the Tool or change a figure it returned.
+If an Action must use a verified amount, require the host to supply a `CodeModeOutcome` for that execution.
+The draft does not transfer an outcome from the conversational Tool to the Action.
+The application must wire it.
 
-* For `CodeModeOutcome.Status.ACCEPTED`, require a value and check that the assessment covers the decision you intend to make.
-* For `PARTIAL`, inspect `gaps` and use the value only if the application tolerates those omissions.
-* For other statuses, withhold the value. Handle an authorization denial separately from an unavailable worker or a rejected business claim.
+[cols="1,3",options="header"]
+|===
+|Status |Action
 
-`CodeModeAssessment` allows an application to compare a proposed answer with observed calls.
-For example, a report can omit the West region even when every returned row is valid.
-An application can check coverage of the requested regions without implementing the ranking algorithm again.
-A receipt records the disposition of a reply. It cannot establish transaction commit.
+|`ACCEPTED`
+|Require a value and confirm that the assessment covers your decision.
+
+|`PARTIAL`
+|Inspect `gaps`. Use the value only if the application tolerates them.
+
+|`AUTHORIZATION_DENIED`
+|Withhold the value and handle the denial.
+
+|`REJECTED`, `REFUSED`, `FAILED`, `TIMED_OUT`, `CANCELLED`, `INDETERMINATE`
+|Withhold the value.
+|===
+
+`CodeModeAssessment` compares a proposed result with the observed calls.
+For example, it can report that the West region is missing even when every returned row is valid.
+The application checks region coverage without reimplementing the ranking.
+
+A receipt records what the host did with a reply.
+The conversational Tool stays read-only.
+For hosts that record writes, the denial phase determines `writeMayHaveRun`.
+
+[cols="1,3",options="header"]
+|===
+|Denial phase of a write |`writeMayHaveRun`
+
+|`BEFORE_INVOCATION`
+|False. The operation was denied before it was called.
+
+|`AFTER_INVOCATION`
+|True. The operation was called and the denial came afterwards.
+
+|`UNKNOWN` or unspecified
+|True. The host cannot rule out that the write ran.
+|===
+
+For a read, `writeMayHaveRun` is false.
+Neither the value nor the receipt establishes that a transaction committed.
+After a lost reply, reconcile the operation before retrying.
+
+===== Standalone execution
+
+`ProgramHost.run` runs source your application already has, with a typed input and an application-defined result.
+It needs no Agent, model call or Spring context.
+The host still selects the operations and checks the caller on every run.

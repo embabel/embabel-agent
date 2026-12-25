@@ -55,11 +55,19 @@ class CodeModeToolJavaTest {
         // end::refund-method[]
     }
 
+    interface GuidedLookup {
+        @CodeModeFunction(readOnly = true, resultDescription = "Amounts are in cents")
+        RefundTotals refunds();
+    }
+
     private final CodeModeToolFactory factory = RecordingCodeModeTool::new;
     private final Reports reports = new Reports();
 
     @Test
-    void annotatedMethodKeepsItsReceiver() {
+    void annotatedMethodKeepsItsReceiver() throws NoSuchMethodException {
+        var guidance = GuidedLookup.class.getMethod("refunds").getAnnotation(CodeModeFunction.class);
+        assertEquals("Amounts are in cents", guidance.resultDescription());
+
         var annotatedReports = new AnnotatedReports(reports);
         // tag::refund-object[]
         CodeModeTool codeMode = factory.create().withToolObject(annotatedReports);

@@ -25,7 +25,7 @@ import org.jetbrains.annotations.ApiStatus
  * @param readOnly whether the method is a query. A false value requires separate host
  * authorization for effects and excludes the method from a read-only Tool.
  * @param maxCalls positive per-program allowance, subject to any stricter request limit
- * @param returns additional guidance on the result
+ * @param resultDescription optional guidance on what the result means. It does not declare the result type.
  */
 @ApiStatus.Experimental
 @MustBeDocumented
@@ -36,7 +36,7 @@ annotation class CodeModeFunction(
     val name: String = "",
     val readOnly: Boolean,
     val maxCalls: Int = 1,
-    val returns: String = "",
+    val resultDescription: String = "",
 ) {
     /** Explain a parameter. Supply a name if the compiler does not retain one. */
     @MustBeDocumented

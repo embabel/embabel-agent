@@ -24,7 +24,7 @@ enum class Control {
     HOST_CALLS_ONLY,
     /** Guest code executes outside the host process. This alone implies no resource restrictions. */
     SEPARATE_PROCESS,
-    /** The provider enforces the attempt deadline independently of guest cooperation. */
+    /** The provider enforces the attempt timeout independently of guest cooperation. */
     WORKER_TIMEOUT,
     /** Guest code cannot open network connections. The provider may still use a private control channel. */
     NO_NETWORK,
@@ -54,13 +54,15 @@ class Profile(
 /**
  * A single admitted execution. The provider receives no application objects or credentials.
  * The host selects a compatible profile and enforces any wider request limits across attempts.
+ *
+ * @param timeout positive duration allowed for this attempt, as a relative length of time
  */
 data class Attempt(
-    val source: String, val inputJson: String, val deadline: Duration, val languageId: String,
+    val source: String, val inputJson: String, val timeout: Duration, val languageId: String,
 ) {
     init {
         require(languageId.isNotBlank())
-        require(!deadline.isNegative && !deadline.isZero) { "deadline must be positive" }
+        require(!timeout.isNegative && !timeout.isZero) { "timeout must be positive" }
     }
 }
 
