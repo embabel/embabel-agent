@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.a2a.server.support
 
+import com.embabel.agent.a2a.server.A2AHandledRequest
 import com.embabel.agent.a2a.server.AgentCardHandler
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS
@@ -46,6 +47,7 @@ import io.a2a.spec.StreamingJSONRPCRequest
 import io.a2a.spec.TaskResubscriptionRequest
 import io.a2a.util.Utils
 import jakarta.servlet.ServletRequest
+import jakarta.servlet.http.HttpServletRequest
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
@@ -106,6 +108,7 @@ class A2AEndpointRegistrar(
         val jsonRpcPostMethod = agentCardHandlerWebFacade.javaClass.getMethod(
             "handleJsonRpc",
             String::class.java,
+            HttpServletRequest::class.java,
         )
         val jsonRpcPostMapping = RequestMappingInfo.paths(agentCardHandler.path)
             .methods(RequestMethod.POST)
@@ -152,7 +155,10 @@ private class AgentCardHandlerWebFacade(
      * which knows the A2A types, and every failure is answered with a JSON-RPC error.
      */
     @ResponseBody
-    fun handleJsonRpc(@RequestBody body: String): Any {
+    fun handleJsonRpc(@RequestBody body: String, servletRequest: HttpServletRequest): Any {
+        val headerValues = { name: String -> servletRequest.getHeaders(name).toList() }
+        val requestedUris = requestedExtensionUris(headerValues)
+        val echoNames = extensionHeaderNamesUsed(headerValues)
         var requestId: JsonNode? = null
         return try {
             val request = readTree(body)
@@ -174,15 +180,15 @@ private class AgentCardHandlerWebFacade(
 
                 // message/send: runs an agent and answers with the finished task
                 SendMessageRequest.METHOD ->
-                    jsonResponse(agentCardHandler.handleJsonRpc(read(request, SendMessageRequest::class.java)), requestId)
+                    echoed(agentCardHandler.handleJsonRpc(read(request, SendMessageRequest::class.java), requestedUris), requestId, echoNames)
 
                 // tasks/get: answers with the current state of a task
                 GetTaskRequest.METHOD ->
-                    jsonResponse(agentCardHandler.handleJsonRpc(read(request, GetTaskRequest::class.java)), requestId)
+                    echoed(agentCardHandler.handleJsonRpc(read(request, GetTaskRequest::class.java), requestedUris), requestId, echoNames)
 
                 // tasks/cancel: answers whether a task could be canceled
                 CancelTaskRequest.METHOD ->
-                    jsonResponse(agentCardHandler.handleJsonRpc(read(request, CancelTaskRequest::class.java)), requestId)
+                    echoed(agentCardHandler.handleJsonRpc(read(request, CancelTaskRequest::class.java), requestedUris), requestId, echoNames)
 
                 // tasks/pushNotificationConfig/*: the agent card declares no push notifications
                 SetTaskPushNotificationConfigRequest.METHOD,
@@ -275,12 +281,30 @@ private class AgentCardHandlerWebFacade(
         return jsonResponse(JSONRPCErrorResponse(null, error), requestId)
     }
 
-    private fun jsonResponse(response: JSONRPCResponse<*>, requestId: JsonNode?): ResponseEntity<String> {
+    /**
+     * Answers with the response, echoing the activated extension URIs under the header names the
+     * client used, as the A2A specification asks. Nothing activated, no echo header.
+     */
+    private fun echoed(
+        handled: A2AHandledRequest,
+        requestId: JsonNode?,
+        echoNames: List<String>,
+    ): ResponseEntity<String> {
+        val echo = handled.activatedExtensionUris.takeIf { it.isNotEmpty() }?.joinToString(", ")
+        return jsonResponse(handled.response, requestId, echo?.let { value -> echoNames.associateWith { value } } ?: emptyMap())
+    }
+
+    private fun jsonResponse(
+        response: JSONRPCResponse<*>,
+        requestId: JsonNode?,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): ResponseEntity<String> {
         val json = Utils.OBJECT_MAPPER.valueToTree<ObjectNode>(response)
         // JSON-RPC 2.0 requires the id member: the id as sent, or null when the request id could not be read
         json.set<JsonNode>(ID, requestId ?: NullNode.instance)
         return ResponseEntity.ok()
             .contentType(MediaType.APPLICATION_JSON)
+            .headers { headers -> extraHeaders.forEach { (name, value) -> headers.set(name, value) } }
             .body(Utils.OBJECT_MAPPER.writeValueAsString(json))
     }
 }

@@ -26,6 +26,7 @@ import com.embabel.agent.a2a.A2A_TASK_ID_KEY
 import com.embabel.agent.a2a.server.A2ARequestEvent
 import com.embabel.agent.a2a.server.A2ARequestHandler
 import com.embabel.agent.a2a.server.A2AResponseEvent
+import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import com.embabel.agent.api.common.autonomy.AgentProcessExecution
 import com.embabel.agent.api.common.autonomy.Autonomy
 import com.embabel.agent.api.event.AgenticEventListener
@@ -80,6 +81,11 @@ class AutonomyA2ARequestHandler(
 
     override fun handleJsonRpc(
         request: NonStreamingJSONRPCRequest<*>,
+    ): JSONRPCResponse<*> = handleJsonRpc(request, emptyList())
+
+    override fun handleJsonRpc(
+        request: NonStreamingJSONRPCRequest<*>,
+        sessions: List<A2AServerExtension.Session>,
     ): JSONRPCResponse<*> {
         logger.info("Received JSONRPC message {}: {}", request.method, request::class.java.name)
         agenticEventListener.onPlatformEvent(
@@ -88,26 +94,31 @@ class AutonomyA2ARequestHandler(
                 request = request,
             )
         )
-        val result = when (request) {
-            is SendMessageRequest -> {
-                val messageSendParams = request.params
-                handleMessageSend(request, messageSendParams)
-            }
+        // Sessions are closed on every path, including the early returns in handleMessageSend
+        val result = try {
+            when (request) {
+                is SendMessageRequest -> {
+                    val messageSendParams = request.params
+                    handleMessageSend(request, messageSendParams, sessions)
+                }
 
-            is GetTaskRequest -> {
-                val tqp = request.params
-                handleTasksGet(request, tqp)
-            }
+                is GetTaskRequest -> {
+                    val tqp = request.params
+                    handleTasksGet(request, tqp)
+                }
 
-            is CancelTaskRequest -> {
-                val tip = request.params
-                handleCancelTask(request, tip)
-            }
+                is CancelTaskRequest -> {
+                    val tip = request.params
+                    handleCancelTask(request, tip)
+                }
 
-            else -> {
-                logger.warn("Unsupported method: {}", request.method)
-                throw UnsupportedOperationException("Method ${request.method} is not supported")
+                else -> {
+                    logger.warn("Unsupported method: {}", request.method)
+                    throw UnsupportedOperationException("Method ${request.method} is not supported")
+                }
             }
+        } finally {
+            closeAll(sessions)
         }
         agenticEventListener.onPlatformEvent(
             A2AResponseEvent(
@@ -121,6 +132,7 @@ class AutonomyA2ARequestHandler(
     private fun handleMessageSend(
         request: SendMessageRequest,
         params: MessageSendParams,
+        sessions: List<A2AServerExtension.Session>,
     ): JSONRPCResponse<*> {
         val intent = intentOf(params.message)
         logger.info("Handling message send request with intent: '{}'", intent)
@@ -170,19 +182,21 @@ class AutonomyA2ARequestHandler(
             observationScope = observation.openScope()
             val result = autonomy.chooseAndRunAgent(
                 intent = intent,
-                processOptions = ProcessOptions(),
+                processOptions = sessions.fold(ProcessOptions()) { options, session -> session.processOptions(options) },
             )
 
             // Extract content for status message if output is HasContent
             val statusMessage = extractContentForDisplay(result)
 
-            val task = Task.Builder()
-                .id(taskId)
-                .contextId(contextId)
-                .status(createCompletedTaskStatus(params, statusMessage))
-                .history(listOfNotNull(params.message))
-                .artifacts(listOf(createResultArtifact(result, params.configuration?.acceptedOutputModes)))
-                .build()
+            val task = sessions.fold(
+                Task.Builder()
+                    .id(taskId)
+                    .contextId(contextId)
+                    .status(createCompletedTaskStatus(params, statusMessage))
+                    .history(listOfNotNull(params.message))
+                    .artifacts(listOf(createResultArtifact(result, params.configuration?.acceptedOutputModes)))
+                    .build(),
+            ) { built, session -> session.decorate(built) }
             streamingHandler.publishTaskEvent(taskId, task)
 
             val jSONRPCResponse = request.successResponseWith(result = task)
@@ -198,6 +212,17 @@ class AutonomyA2ARequestHandler(
             observationScope?.close()
             A2AContextIdThreadLocalAccessor.pop()
             observation.stop()
+        }
+    }
+
+    /** Closes in reverse order of activation, like the rest of the request's cleanup. */
+    private fun closeAll(sessions: List<A2AServerExtension.Session>) {
+        sessions.asReversed().forEach { session ->
+            try {
+                session.close()
+            } catch (e: Throwable) {
+                logger.warn("Extension session failed to close", e)
+            }
         }
     }
 

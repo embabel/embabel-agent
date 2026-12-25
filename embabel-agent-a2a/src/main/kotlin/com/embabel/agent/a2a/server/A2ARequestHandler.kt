@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.a2a.server
 
+import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import io.a2a.spec.JSONRPCResponse
 import io.a2a.spec.NonStreamingJSONRPCRequest
 import io.a2a.spec.StreamingJSONRPCRequest
@@ -31,6 +32,16 @@ interface A2ARequestHandler {
      * @return the JSON-RPC response
      */
     fun handleJsonRpc(request: NonStreamingJSONRPCRequest<*>): JSONRPCResponse<*>
+
+    /**
+     * Handles a request for which extensions were activated. Each session's hooks apply to this
+     * request only, and every session is closed when the request ends.
+     * A handler that only overrides [handleJsonRpc] without sessions ignores them.
+     */
+    fun handleJsonRpc(
+        request: NonStreamingJSONRPCRequest<*>,
+        sessions: List<A2AServerExtension.Session>,
+    ): JSONRPCResponse<*> = handleJsonRpc(request)
 
     /**
      * Handles a streaming JSON-RPC request using Server-Sent Events (SSE).

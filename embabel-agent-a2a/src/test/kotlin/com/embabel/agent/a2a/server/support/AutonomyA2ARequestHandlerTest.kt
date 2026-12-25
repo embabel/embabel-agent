@@ -15,9 +15,11 @@
  */
 package com.embabel.agent.a2a.server.support
 
+import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import com.embabel.agent.api.common.autonomy.AgentProcessExecution
 import com.embabel.agent.api.common.autonomy.Autonomy
 import com.embabel.agent.api.event.AgenticEventListener
+import com.embabel.agent.core.ProcessOptions
 import com.embabel.common.util.EmbabelObjectMapperHolder
 import io.a2a.spec.CancelTaskRequest
 import io.a2a.spec.DataPart
@@ -149,7 +151,7 @@ class AutonomyA2ARequestHandlerTest {
 
         @Test
         fun `returns internal error and fails the task when the agent throws an Error`() {
-            every { autonomy.chooseAndRunAgent(any(), any()) } throws NotImplementedError("not yet")
+            every { autonomy.chooseAndRunAgent(any(), any()) } throws notYet()
 
             val response = handler.handleJsonRpc(sendMessage("task-1", "hello"))
 
@@ -239,7 +241,7 @@ class AutonomyA2ARequestHandlerTest {
 
         @Test
         fun `resubscriber receives the failure of a running message send task`() {
-            blockAgent { throw IllegalStateException("boom") }
+            blockAgent { throw boom() }
             Thread.startVirtualThread { handler.handleJsonRpc(sendMessage("task-1", "hello")) }
             assertTrue(agentStarted.await(5, TimeUnit.SECONDS))
             val resubscriber = resubscribe(handler, "task-1")
@@ -251,7 +253,7 @@ class AutonomyA2ARequestHandlerTest {
 
         @Test
         fun `resubscriber receives the failure when the agent throws an Error`() {
-            blockAgent { throw NotImplementedError("not yet") }
+            blockAgent { throw notYet() }
             Thread.startVirtualThread { runCatching { handler.handleJsonRpc(sendMessage("task-1", "hello")) } }
             assertTrue(agentStarted.await(5, TimeUnit.SECONDS))
             val resubscriber = resubscribe(handler, "task-1")
@@ -259,6 +261,100 @@ class AutonomyA2ARequestHandlerTest {
             finishAgent.countDown()
 
             assertEquals(listOf("failed"), resubscriber.awaitClosed().states())
+        }
+    }
+
+    @Nested
+    inner class ExtensionSessions {
+
+        private val log = mutableListOf<String>()
+
+        /** Marks what it touched, and logs each hook call in order. */
+        private inner class RecordingSession(private val name: String) : A2AServerExtension.Session {
+            val listener = mockk<AgenticEventListener>(relaxed = true)
+            var closed = 0
+
+            override fun processOptions(options: ProcessOptions): ProcessOptions {
+                log += "$name.processOptions"
+                return options.withListener(listener)
+            }
+
+            override fun decorate(task: Task): Task {
+                log += "$name.decorate"
+                return Task.Builder(task).metadata((task.metadata ?: emptyMap()) + (name to true)).build()
+            }
+
+            override fun close() {
+                log += "$name.close"
+                closed++
+            }
+        }
+
+        @Test
+        fun `agent runs with the process options the session returns`() {
+            val session = RecordingSession("a")
+            val options = slot<ProcessOptions>()
+            every { autonomy.chooseAndRunAgent(any(), capture(options)) } returns execution("done")
+
+            handler.handleJsonRpc(sendMessage("task-ext-1", "hello"), listOf(session))
+
+            assertTrue(session.listener in options.captured.listeners)
+        }
+
+        @Test
+        fun `response carries the task the session decorated`() {
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
+
+            val response = handler.handleJsonRpc(sendMessage("task-ext-2", "hello"), listOf(RecordingSession("a")))
+
+            assertEquals(true, (response.result as Task).metadata["a"])
+        }
+
+        @Test
+        fun `tasks get returns the decorated task`() {
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
+            handler.handleJsonRpc(sendMessage("task-ext-3", "hello"), listOf(RecordingSession("a")))
+
+            val task = handler.handleJsonRpc(GetTaskRequest("req-2", TaskQueryParams("task-ext-3"))).result as Task
+
+            assertEquals(true, task.metadata["a"])
+        }
+
+        @Test
+        fun `session is closed after the agent succeeds`() {
+            val session = RecordingSession("a")
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
+
+            handler.handleJsonRpc(sendMessage("task-ext-4", "hello"), listOf(session))
+
+            assertEquals(1, session.closed)
+        }
+
+        @Test
+        fun `session is closed after the agent fails`() {
+            val session = RecordingSession("a")
+            every { autonomy.chooseAndRunAgent(any(), any()) } throws boom()
+
+            val response = handler.handleJsonRpc(sendMessage("task-ext-5", "hello"), listOf(session))
+
+            assertInstanceOf(InternalError::class.java, response.error)
+            assertEquals(1, session.closed)
+        }
+
+        @Test
+        fun `sessions apply in registration order and close in reverse`() {
+            val a = RecordingSession("a")
+            val b = RecordingSession("b")
+            val options = slot<ProcessOptions>()
+            every { autonomy.chooseAndRunAgent(any(), capture(options)) } returns execution("done")
+
+            handler.handleJsonRpc(sendMessage("task-ext-6", "hello"), listOf(a, b))
+
+            assertEquals(listOf(a.listener, b.listener), options.captured.listeners.takeLast(2))
+            assertEquals(
+                listOf("a.processOptions", "b.processOptions", "a.decorate", "b.decorate", "b.close", "a.close"),
+                log,
+            )
         }
     }
 
@@ -347,7 +443,7 @@ class AutonomyA2ARequestHandlerTest {
 
         @Test
         fun `task fails and every stream closes when the agent throws an Error`() {
-            blockAgent { throw NotImplementedError("not yet") }
+            blockAgent { throw notYet() }
             val original = startStream(handler, "task-1")
             val resubscriber = resubscribe(handler, "task-1")
 
@@ -538,6 +634,9 @@ class AutonomyA2ARequestHandlerTest {
 
     /** A deliberate agent failure, without stack frames: the handler's ERROR log stays one line. */
     private fun boom() = IllegalStateException("boom").apply { stackTrace = emptyArray() }
+
+    /** A deliberate agent Error, without stack frames, like [boom]. */
+    private fun notYet() = NotImplementedError("not yet").apply { stackTrace = emptyArray() }
 
     private fun execution(output: Any): AgentProcessExecution =
         mockk<AgentProcessExecution> { every { this@mockk.output } returns output }

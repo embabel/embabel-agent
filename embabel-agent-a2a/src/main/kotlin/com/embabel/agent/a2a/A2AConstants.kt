@@ -23,3 +23,9 @@ internal const val A2A_METHOD_STREAM_VALUE = "message/stream"
 internal const val A2A_MESSAGE_SEND = "a2a.message.send"
 internal const val A2A_MESSAGE_STREAM = "a2a.message.stream"
 internal const val A2A_CLIENT_SEND = "a2a.client.send"
+
+/** A2A 1.0 name of the header that carries extension URIs, in the request and in the server's echo. */
+internal const val A2A_EXTENSIONS_HEADER = "A2A-Extensions"
+
+/** A2A 0.3 name of the same header. A server accepts both, so 0.3 and 1.0 clients can use the same server. */
+internal const val A2A_EXTENSIONS_HEADER_V0_3 = "X-A2A-Extensions"

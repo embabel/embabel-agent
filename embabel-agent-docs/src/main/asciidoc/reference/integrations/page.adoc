@@ -895,6 +895,70 @@ NOTE: `contextId` propagation is separate from distributed tracing. W3C `tracepa
 spans across agents in your tracing backend. `contextId` is an application-level session identifier
 carried in the A2A message body.
 
+[[reference.integrations__a2a_extensions]]
+===== Extensions
+
+An A2A extension is an optional addition to the protocol, identified by a URI.
+A typical use is extra data returned with a task, such as an agent's reasoning, which clients that know the extension read and every other client ignores.
+The A2A specification defines how a server declares extensions and how a client asks for them; Embabel implements that part, and each extension supplies its own behaviour.
+
+*Using an extension as a client*
+
+. Read the server's agent card. Its `capabilities.extensions` lists every extension the server supports, each with its URI, a description, and whether it is required.
+. Ask for the extensions you want by sending their URIs, comma-separated, in the `A2A-Extensions` header of the `message/send` request.
+The A2A 0.3 name, `X-A2A-Extensions`, is accepted too.
+. Check the response header of the same name: it lists the extensions the server activated.
+An extension missing from it was not applied to this request.
+
+For example, a client asking for the reasoning extension sends:
+
+[source,http]
+----
+A2A-Extensions: https://embabel.com/a2a/ext/reasoning/v1
+----
+
+and a server that activated it answers with the same header and value.
+Several extensions are listed comma-separated in one header.
+
+*What the server does with each request*
+
+. It matches the requested URIs against the extensions its card declares.
+A URI it does not declare is ignored, as the specification asks: the request is handled as if it had not been sent, with no error and no echo.
+. It activates each matched extension for this request only, in `@Order` order.
+. Each activated extension can adjust the options of the agent run before it starts, and the finished task before it is returned and stored, so a later `tasks/get` returns the same task.
+. When the request ends, successfully or not, every activated extension is closed, in reverse order.
+. The response echoes the activated URIs under the header name the client used.
+
+*Writing an extension*
+
+Register a Spring bean that implements `A2AServerExtension` (package `com.embabel.agent.a2a.server.spi`).
+The bean is shared by all requests, so keep per-request state in the session it returns.
+
+* `agentExtension`: the entry published on the agent card.
+Put the extension's version in its URI, and give a breaking change a new URI.
+An extension that only adds data should not be required.
+* `activate(request)`: called once for each `message/send` that asked for this extension's URI.
+`request.requestedUris` holds every URI the client asked for, so an extension can see which others are active; `request.params` holds the message and its configuration.
+It returns a `Session`.
+* `Session.processOptions(options)`: returns the options for the agent run, for example with an event listener added to observe it.
+* `Session.decorate(task)`: returns the task to send back, for example with the extension's data added to metadata under its URI, as the specification advises.
+* `Session.close()`: releases anything the session holds.
+It is always called; a failure to close is logged and does not change the response.
+
+Every session method has a default that changes nothing, so a session overrides only what it needs.
+If an extension fails to activate, the sessions already started for that request are closed and the request fails with an internal error.
+
+[NOTE]
+====
+Limitations:
+
+* An extension marked `required: true` on the card is not enforced: a request that does not ask for it is still handled.
+* `message/stream` does not activate extensions yet.
+* The server publishes an `A2ARequestEvent` before extension cleanup takes over.
+With the platform's default event listener, a listener that throws is caught and logged, so this does not matter.
+If you build `AutonomyA2ARequestHandler` yourself with a listener that is not wrapped and that throws, the request's extensions are not closed.
+====
+
 [[reference.integrations__observability]]
 ==== Observability
 

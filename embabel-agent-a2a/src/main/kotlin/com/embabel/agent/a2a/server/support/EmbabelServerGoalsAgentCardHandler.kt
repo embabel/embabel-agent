@@ -15,8 +15,10 @@
  */
 package com.embabel.agent.a2a.server.support
 
+import com.embabel.agent.a2a.server.A2AHandledRequest
 import com.embabel.agent.a2a.server.A2ARequestHandler
 import com.embabel.agent.a2a.server.AgentCardHandler
+import com.embabel.agent.a2a.server.spi.A2AExtensionRequest
 import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import com.embabel.agent.core.AgentPlatform
 import com.embabel.agent.core.Goal
@@ -27,6 +29,9 @@ import io.a2a.spec.AgentCard
 import io.a2a.spec.AgentInterface
 import io.a2a.spec.TransportProtocol
 import io.a2a.spec.AgentProvider
+import io.a2a.spec.MessageSendParams
+import io.a2a.spec.NonStreamingJSONRPCRequest
+import io.a2a.spec.SendMessageRequest
 import org.slf4j.LoggerFactory
 
 typealias GoalFilter = (Goal) -> Boolean
@@ -84,6 +89,56 @@ class EmbabelServerGoalsAgentCardHandler(
             .build()
         logger.info("Returning agent card: {}", agentCard)
         return agentCard
+    }
+
+    override fun handleJsonRpc(
+        request: NonStreamingJSONRPCRequest<*>,
+        requestedExtensionUris: Set<String>,
+    ): A2AHandledRequest {
+        // Only message/send runs an agent, so only it activates extensions
+        val params = (request as? SendMessageRequest)?.params
+        val active = if (params == null) emptyList()
+        else extensions.filter { it.agentExtension.uri() in requestedExtensionUris }
+        if (requestedExtensionUris.isNotEmpty()) {
+            logger.debug(
+                "Requested extensions {}, activated {}",
+                requestedExtensionUris,
+                active.map { it.agentExtension.uri() },
+            )
+        }
+        val sessions = params?.let { activate(active, requestedExtensionUris, it) } ?: emptyList()
+        return A2AHandledRequest(
+            response = a2ARequestHandler.handleJsonRpc(request, sessions),
+            activatedExtensionUris = active.map { it.agentExtension.uri() }.toSet(),
+        )
+    }
+
+    /**
+     * Starts one session per matched extension, for this request only, in registration order.
+     * Every extension gets the same [A2AExtensionRequest]: all the URIs the client asked for,
+     * not only its own, and the request's message and configuration.
+     *
+     * If an extension fails to activate, the sessions already started are closed, in reverse
+     * order, before the failure propagates: they never reach the request handler, which is
+     * what closes sessions otherwise.
+     *
+     * @param active the declared extensions whose URI the client asked for
+     * @return the sessions, in the order the request handler applies them
+     */
+    private fun activate(
+        active: List<A2AServerExtension>,
+        requestedExtensionUris: Set<String>,
+        params: MessageSendParams,
+    ): List<A2AServerExtension.Session> {
+        val extensionRequest = A2AExtensionRequest(requestedExtensionUris, params)
+        val sessions = mutableListOf<A2AServerExtension.Session>()
+        try {
+            active.forEach { sessions += it.activate(extensionRequest) }
+        } catch (e: Throwable) {
+            sessions.asReversed().forEach { runCatching { it.close() } }
+            throw e
+        }
+        return sessions
     }
 
     override fun infoString(
