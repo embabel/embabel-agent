@@ -15,20 +15,20 @@
  */
 package com.embabel.agent.spi.codemode
 
-import com.embabel.agent.api.codemode.CodeMode
-import com.embabel.agent.api.codemode.CodeModeSelection
-import com.embabel.agent.api.common.OperationContext
+import com.embabel.agent.api.tool.codemode.CodeModeContext
+import com.embabel.agent.api.tool.codemode.CodeModeTool
 import org.jetbrains.annotations.ApiStatus
 
-/** An application supplies a provider to open a Code Mode invocation. */
+/**
+ * Create a read-only Tool bound to the application's request policy. An empty [CodeModeContext]
+ * permits computation without host operations. Never fall back to ambient registrations.
+ * Resolve the same permitted operations for the Tool definition and execution. Refuse
+ * unsupported requirements and recheck current permissions before releasing results.
+ */
 @ApiStatus.Experimental
-fun interface CodeModeProvider {
-    fun invocation(request: CodeModeRequest): CodeMode
-}
+fun interface CodeModeToolFactory {
+    fun create(context: CodeModeContext): CodeModeTool
 
-/** Context and declared scope supplied by the framework. */
-@ApiStatus.Experimental
-class CodeModeRequest private constructor(
-    val context: OperationContext,
-    val scope: CodeModeSelection?,
-)
+    /** Start with no host operations. */
+    fun create(): CodeModeTool = create(CodeModeContext())
+}

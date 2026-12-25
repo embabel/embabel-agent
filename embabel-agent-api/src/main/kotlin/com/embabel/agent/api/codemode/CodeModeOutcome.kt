@@ -17,13 +17,6 @@ package com.embabel.agent.api.codemode
 
 import org.jetbrains.annotations.ApiStatus
 
-/** Source and digest for inspection. This description carries neither authorization nor a replay contract. */
-@ApiStatus.Experimental
-interface AuthoredProgram {
-    val source: String
-    val digest: String
-}
-
 /**
  * Host evidence about an execution. A value is eligible for release only on [Status.ACCEPTED]
  * or [Status.PARTIAL]. Consult [gaps] before using a partial answer. Acceptance covers only
@@ -32,38 +25,42 @@ interface AuthoredProgram {
 @ApiStatus.Experimental
 interface CodeModeOutcome<out O : Any> {
     val status: Status
-    val program: AuthoredProgram?
+    val program: Program?
     val value: O?
     val gaps: List<String>
     val receipts: List<Receipt>
     val writeMayHaveRun: Boolean get() = receipts.any { it.writeMayHaveRun }
-}
 
-@ApiStatus.Experimental
-enum class Disposition { RELEASED, WITHHELD, DENIED, FAILED, IN_FLIGHT }
+    enum class Status {
+        ACCEPTED, PARTIAL, REJECTED, REFUSED, FAILED, TIMED_OUT, CANCELLED, INDETERMINATE, AUTHORIZATION_DENIED
+    }
 
-/** Timing relative to the bound method, independent of transaction completion. */
-@ApiStatus.Experimental
-enum class DenialPhase { BEFORE_INVOCATION, AFTER_INVOCATION, UNKNOWN }
+    /** Source and digest for inspection. This description carries neither authorization nor a replay contract. */
+    interface Program {
+        val source: String
+        val digest: String
+    }
 
-/** A host decision about a reply. Delivery and the business transaction are separate facts. */
-@ApiStatus.Experimental
-data class Receipt @JvmOverloads constructor(
-    val operation: String,
-    val disposition: Disposition,
-    val isWrite: Boolean = false,
-    val writeMayHaveRun: Boolean = isWrite,
-    /** Null for non-authorization outcomes, including a malformed call or exhausted budget. */
-    val denialPhase: DenialPhase? = null,
-) {
-    init {
-        require(if (isWrite) writeMayHaveRun || disposition == Disposition.DENIED else !writeMayHaveRun)
-        if (denialPhase != null) {
-            require(disposition == Disposition.DENIED)
-            require(writeMayHaveRun == (isWrite && denialPhase != DenialPhase.BEFORE_INVOCATION))
+    enum class Disposition { RELEASED, WITHHELD, DENIED, FAILED, IN_FLIGHT }
+
+    /** Timing relative to the bound method, independent of transaction completion. */
+    enum class DenialPhase { BEFORE_INVOCATION, AFTER_INVOCATION, UNKNOWN }
+
+    /** A host decision about a reply. Delivery and the business transaction are separate facts. */
+    data class Receipt @JvmOverloads constructor(
+        val operation: String,
+        val disposition: Disposition,
+        val isWrite: Boolean = false,
+        val writeMayHaveRun: Boolean = isWrite,
+        /** Null for non-authorization outcomes, including a malformed call or exhausted budget. */
+        val denialPhase: DenialPhase? = null,
+    ) {
+        init {
+            require(if (isWrite) writeMayHaveRun || disposition == Disposition.DENIED else !writeMayHaveRun)
+            if (denialPhase != null) {
+                require(disposition == Disposition.DENIED)
+                require(writeMayHaveRun == (isWrite && denialPhase != DenialPhase.BEFORE_INVOCATION))
+            }
         }
     }
 }
-
-@ApiStatus.Experimental
-enum class Status { ACCEPTED, PARTIAL, REJECTED, REFUSED, FAILED, TIMED_OUT, CANCELLED, INDETERMINATE, AUTHORIZATION_DENIED }
