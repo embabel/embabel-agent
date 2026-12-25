@@ -39,6 +39,7 @@ fun interface CodeModeAssessment<O : Any> {
 
     /** A value can be supported but incomplete. Invalid claims have no usable value. */
     sealed interface Decision<out O> {
+        /** Supply a stable value and an immutable snapshot of any gaps before releasing the decision. */
         data class Supported<O> @JvmOverloads constructor(
             val value: O,
             val gaps: List<String> = emptyList(),

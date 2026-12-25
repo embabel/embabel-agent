@@ -18,9 +18,13 @@ package com.embabel.codemode;
 import com.embabel.codemode.language.ServiceFunction;
 import com.embabel.codemode.language.ServiceParameter;
 import com.embabel.codemode.language.ServiceSchema;
+import com.embabel.codemode.sandbox.Attempt;
+import com.embabel.codemode.sandbox.AttemptHandle;
 import com.embabel.codemode.sandbox.ProgramSource;
+import com.embabel.codemode.sandbox.ValueEvaluator;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -34,6 +38,26 @@ class ProgramContractTest {
         assertThrows(IllegalArgumentException.class, () -> new ProgramSource(" ", "report", "x"));
         assertThrows(IllegalArgumentException.class, () -> new ProgramSource("js", " ", "x"));
         assertThrows(IllegalArgumentException.class, () -> new ProgramSource("js", "report", " "));
+    }
+
+    @Test
+    void providersCanPropagateInterruptionToJavaCallers() throws NoSuchMethodException {
+        ValueEvaluator evaluator = (source, input) -> {
+            throw new InterruptedException("Evaluation interrupted");
+        };
+        assertThrows(InterruptedException.class, () -> evaluator.evaluate("x", "{}"));
+        assertEquals(List.of(InterruptedException.class),
+            List.of(AttemptHandle.class.getMethod("await").getExceptionTypes()));
+    }
+
+    @Test
+    void attemptsAndOperationsRequirePositiveLimits() {
+        for (int limit : List.of(-1, 0)) {
+            assertThrows(IllegalArgumentException.class,
+                () -> new Attempt("x", "{}", Duration.ofSeconds(limit), "js"));
+            assertThrows(IllegalArgumentException.class,
+                () -> new ServiceFunction("", "", "read", "", List.of(), "int", limit, false, ""));
+        }
     }
 
     @Test

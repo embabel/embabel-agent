@@ -57,7 +57,8 @@ interface CodeModeTool : Tool {
     /**
      * Select only [CodeModeFunction] methods on this receiver. Preserve the supplied
      * instance, including any proxy. Apply [ToolObject] filters before renaming.
-     * Reject ambiguous names and objects with no eligible methods.
+     * Exclude methods declared readOnly=false before selection. Reject ambiguous names,
+     * selected methods with unverified effects and objects with no eligible methods.
      * Use [withTool] for an existing Agent Tool.
      */
     fun withToolObject(toolObject: Any): CodeModeTool =

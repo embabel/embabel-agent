@@ -149,7 +149,8 @@ Here `context` is a `CodeModeContext`, separate from an Action's `OperationConte
 |The context copies membership while retaining the original receivers. `maxCallsPerTool` applies separately to each Tool in that contribution. Annotated methods keep their own limits. An empty addition leaves earlier choices intact.
 |===
 
-The host must reject writes, unknown effects, ambiguous program names and objects with no eligible methods.
+On a mixed receiver, exclude methods declared `readOnly = false` and consider the remaining annotated methods.
+Reject the registration if no eligible method remains, names are ambiguous, or a selected operation has unknown effects or can write.
 A programmatic limit must be positive.
 The host may restrict an allowance further.
 Aliases for one operation share the lowest applicable allowance.
@@ -167,7 +168,8 @@ Check current permissions before dispatch and again before releasing results.
 [WARNING]
 ====
 Agent can replay a successful text result during a retry without invoking the Tool again.
-If access may change between attempts, check permission outside the replay cache or leave the operation out of the program.
+The Tool has no hook to veto that replay.
+If access may change between attempts and the application cannot check permission outside the cache, leave the operation out of the program.
 ====
 
 A callback through a managed receiver still needs the correct calling context.

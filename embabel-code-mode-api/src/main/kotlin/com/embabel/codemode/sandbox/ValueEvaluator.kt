@@ -25,5 +25,6 @@ package com.embabel.codemode.sandbox
  * A missing Java return or an exception is an evaluation failure. Propagate interruption.
  */
 fun interface ValueEvaluator {
+    @Throws(InterruptedException::class)
     fun evaluate(source: String, inputJson: String): String
 }

@@ -28,6 +28,11 @@ interface ServiceLanguage {
 
     /** Inspect a draft without evaluating it. Runtime admission and linking are separate. */
     fun check(source: String, schema: ServiceSchema): SourceCheck = SourceCheck.Unavailable
+    /**
+     * Prepare the text for the attempt. Use [SourceCheck.Compiled.source] when compiled,
+     * otherwise the admitted draft. Never link a rejected draft. Submit the returned text
+     * unchanged as [com.embabel.codemode.sandbox.Attempt.source].
+     */
     fun link(source: String, schema: ServiceSchema): String
 }
 
@@ -48,6 +53,10 @@ data class ServiceFunction(
     val isWrite: Boolean = false,
     val resultDescription: String = "",
 ) {
+    init {
+        require(maxCalls > 0) { "maxCalls must be positive" }
+    }
+
     val operation: String get() = if (service.isEmpty()) name else "$service.$name"
 }
 

@@ -81,24 +81,38 @@ for the runtime.
 | `Compiled` | The compiler supplied executable source, which may differ from the draft. |
 | `Rejected` | Correct the draft before execution. Line and column, when present, start at one. |
 
+When a draft passes, give `link` the compiler output for `Compiled` and the
+original draft for other successful checks. If the check is unavailable, the
+host must decide whether its policy permits the unchecked draft. Never link a
+rejected draft. Pass the result of `link` unchanged as `Attempt.source`.
+An operation's `maxCalls` must be positive.
+
 A successful check cannot authorize an operation. The host must still check
 which operations the caller may use and which data it may release.
 
 ## Admit one attempt
 
-A provider's `Profile` declares its language and controls. Check each required
-control before starting. For example, if the application requires
-`SEPARATE_PROCESS` and `NO_NETWORK`, a profile declaring only `WORKER_TIMEOUT`
-does not qualify. A profile describes a provider's claims. Verifying that the
-provider enforces those controls is a separate deployment responsibility.
+Match `ServiceLanguage.id`, `Profile.languageId` and `Attempt.languageId` using
+the same language and calling convention. Use `ServiceLanguage.execution` to
+select the minimum requirements. A matching language alone is insufficient.
 
-`Execution.WORKER` is the language default. `CHECKED_INTERPRETER` describes a
-different execution model. Neither establishes a particular isolation guarantee.
-An installed `DefaultServiceRuntime` can supply a provider. The host decides
-whether it satisfies the request.
+| Execution | Required controls | Additional restriction |
+| --- | --- | --- |
+| `WORKER` (default) | `HOST_CALLS_ONLY`, `SEPARATE_PROCESS`, `WORKER_TIMEOUT` | The guest runs outside the host process. The provider must enforce the deadline even if the guest does not cooperate. |
+| `CHECKED_INTERPRETER` | `HOST_CALLS_ONLY`, `CHECKED_READS` | Allow only a read-only schema. Before evaluation, reject a program unless all its host calls can be verified against those reads. This profile can run in the host process. |
+
+In both cases the program can reach application operations only through the
+supplied `HostPort`. The host can require more. For example, require `NO_NETWORK`
+to prevent the guest from opening network connections. The provider can still
+use a private channel for host calls.
+
+Decline the attempt if any required control is missing. A profile states a
+provider's claims. Verifying deployment settings and enforcement remains the
+operator's responsibility. An application can supply a `DefaultServiceRuntime`
+through its own configuration. There is no automatic lookup in this module.
 
 Call `SandboxProvider.start(attempt, port)` only after admission. An `Attempt`
-carries source, input JSON, a deadline expressed as a duration and a language ID.
+carries source, input JSON, a strictly positive deadline expressed as a duration and a language ID.
 Keep credentials and application objects on the host. The caller owns the returned
 handle and must close it, including when waiting fails.
 
@@ -123,7 +137,9 @@ incomplete. This remains true even if its JSON is valid.
 ## Finish or cancel
 
 `AttemptHandle.await()` reports what the provider observed. Once the attempt is
-terminal, no more host calls are permitted.
+terminal, no more host calls are permitted. A caller interrupted during
+`await()` receives `InterruptedException`. Request a stop and close the handle.
+Interruption alone leaves worker completion uncertain.
 
 | `AttemptEnd` | Interpretation |
 | --- | --- |
@@ -142,4 +158,4 @@ For a closed calculation, `ValueEvaluator.evaluate` is synchronous. The host
 checks JSON syntax and byte limits. The engine owns numeric semantics, resource
 limits and interruption handling. The interface supplies no host-enforced
 deadline. A missing Java return or an exception is a failure. Propagate
-interruption and never switch engines implicitly.
+interruption as `InterruptedException` and never switch engines implicitly.

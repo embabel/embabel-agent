@@ -18,9 +18,27 @@ package com.embabel.codemode.sandbox
 import java.io.IOException
 import java.time.Duration
 
-enum class Control { HOST_CALLS_ONLY, SEPARATE_PROCESS, WORKER_TIMEOUT, NO_NETWORK, CHECKED_READS }
+/** Properties enforced by a provider for the duration of an attempt. */
+enum class Control {
+    /** Guest access to application operations goes exclusively through the supplied [HostPort]. */
+    HOST_CALLS_ONLY,
+    /** Guest code executes outside the host process. This alone implies no resource restrictions. */
+    SEPARATE_PROCESS,
+    /** The provider enforces the attempt deadline independently of guest cooperation. */
+    WORKER_TIMEOUT,
+    /** Guest code cannot open network connections. The provider may still use a private control channel. */
+    NO_NETWORK,
+    /** Before evaluation, reject any program whose host calls cannot be verified as declared reads. */
+    CHECKED_READS,
+}
 
-enum class Execution { WORKER, CHECKED_INTERPRETER }
+/** Minimum controls for the selected language. The host can require additional controls. */
+enum class Execution {
+    /** Require HOST_CALLS_ONLY, SEPARATE_PROCESS and WORKER_TIMEOUT. */
+    WORKER,
+    /** Require HOST_CALLS_ONLY and CHECKED_READS and a read-only schema. No process boundary is implied. */
+    CHECKED_INTERPRETER,
+}
 
 /** The host admits work against declared properties, independent of the provider location. */
 class Profile(
@@ -42,6 +60,7 @@ data class Attempt(
 ) {
     init {
         require(languageId.isNotBlank())
+        require(!deadline.isNegative && !deadline.isZero) { "deadline must be positive" }
     }
 }
 
@@ -89,6 +108,7 @@ interface SandboxProvider {
  */
 interface AttemptHandle : AutoCloseable {
     /** Terminal means no further host calls. Report loss when execution cannot be confirmed. */
+    @Throws(InterruptedException::class)
     fun await(): AttemptEnd
     /** Signal cancellation promptly. Must be thread-safe, including concurrent close and repeated stops. */
     fun requestStop()
