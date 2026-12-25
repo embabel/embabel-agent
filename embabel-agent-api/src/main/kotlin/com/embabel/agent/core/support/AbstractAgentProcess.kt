@@ -299,10 +299,18 @@ abstract class AbstractAgentProcess(
 
     /**
      * Atomically replace the status and return the value observed before the change.
-     * Kept for source/binary compatibility with subclasses that shipped against it;
-     * prefer [compareAndSetStatus] so a concurrent status change is not overwritten.
+     * Kept only for source/binary compatibility with subclasses that shipped
+     * against it: this unconditionally overwrites the current status, including
+     * a concurrent change, and there is no compare-and-set replacement exposed
+     * to subclasses. Subclasses should drive status changes through the
+     * lifecycle methods ([terminateAgent], [kill]) instead of setting the
+     * status directly.
      */
-    @Deprecated("Use compareAndSetStatus so concurrent status changes are not overwritten")
+    @Deprecated(
+        "Kept for compatibility; unconditionally overwrites the current status, " +
+            "including a concurrent change. Drive status changes through " +
+            "terminateAgent/kill instead of setting the status directly",
+    )
     protected fun setAndReturnPrevStatus(status: AgentProcessStatusCode): AgentProcessStatusCode =
         _status.getAndSet(status)
 
