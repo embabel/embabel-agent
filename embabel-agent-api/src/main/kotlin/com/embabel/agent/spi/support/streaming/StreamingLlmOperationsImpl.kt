@@ -26,9 +26,9 @@ import com.embabel.agent.core.LlmInvocation
 import com.embabel.agent.core.support.LlmInteraction
 import com.embabel.agent.spi.LlmService
 import com.embabel.agent.spi.ToolDecorator
+import com.embabel.agent.spi.loop.streaming.DefaultStreamingToolLoop
 import com.embabel.agent.spi.loop.streaming.LlmInferenceStreamEvent
 import com.embabel.agent.spi.loop.streaming.LlmMessageStreamer
-import com.embabel.agent.spi.loop.streaming.DefaultStreamingToolLoop
 import com.embabel.agent.spi.loop.AutoCorrectionPolicy
 import com.embabel.agent.spi.loop.ChainedToolInjectionStrategy
 import com.embabel.agent.spi.loop.ToolInjectionStrategy
@@ -43,10 +43,11 @@ import com.embabel.chat.UserMessage
 import com.embabel.common.ai.converters.SchemaGeneratorCustomizer
 import com.embabel.common.ai.converters.streaming.StreamingJacksonOutputConverter
 import com.embabel.common.core.streaming.StreamingEvent
+import com.embabel.common.core.streaming.ThinkingState
 import tools.jackson.databind.ObjectMapper
 import org.slf4j.LoggerFactory
 import reactor.core.publisher.Flux
-import reactor.core.publisher.Mono
+
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
@@ -201,7 +202,7 @@ internal class StreamingLlmOperationsImpl(
      *
      * Pipeline:
      * 1. Raw LLM chunks from [LlmMessageStreamer]
-     * 2. Line buffering via [rawChunksToLines]
+     * 2. Route native thinking directly and buffer ordinary lines via [convertEvents]
      * 3. Event generation via [StreamingJacksonOutputConverter]
      */
     private fun <O> doTransformObjectStreamInternal(
@@ -247,24 +248,13 @@ internal class StreamingLlmOperationsImpl(
         // Build messages with contributions
         val messagesWithContributions = buildMessagesWithContributions(messages, fullPromptContributions)
 
-        // Step 1: Raw chunk stream from LLM
-        val rawChunkFlux: Flux<String> = streamWithToolLoop(
+        return streamEventsWithToolLoop(
             messagesWithContributions,
             tools,
             interaction,
             agentProcess,
             action,
-        )
-            .filter { it.isNotEmpty() }
-            .doOnNext { chunk -> logger.trace("RAW CHUNK: '${chunk.replace("\n", "\\n")}'") }
-
-        // Step 2: Transform raw chunks to complete newline-delimited lines
-        val lineFlux: Flux<String> = rawChunkFlux
-            .transform { chunkFlux -> rawChunksToLines(chunkFlux) }
-            .doOnNext { line -> logger.trace("COMPLETE LINE: '$line'") }
-
-        // Step 3: Convert lines to StreamingEvent (thinking + objects)
-        return lineFlux.concatMap { line -> streamingConverter.convertStreamWithThinking(line) }
+        ).transformDeferred { events -> convertEvents(events, streamingConverter::convertStreamWithThinking) }
     }
 
     // ========================================
@@ -307,7 +297,26 @@ internal class StreamingLlmOperationsImpl(
         interaction: LlmInteraction,
         agentProcess: AgentProcess?,
         action: Action?,
-    ): Flux<String> {
+    ): Flux<String> = Flux.defer {
+        createStreamingToolLoop(interaction, agentProcess, action).execute(messages, tools)
+    }
+
+    private fun streamEventsWithToolLoop(
+        messages: List<Message>,
+        tools: List<Tool>,
+        interaction: LlmInteraction,
+        agentProcess: AgentProcess?,
+        action: Action?,
+    ): Flux<LlmInferenceStreamEvent> = Flux.defer {
+        createStreamingToolLoop(interaction, agentProcess, action).executeEvents(messages, tools)
+    }
+
+    // Each subscription needs its own recording streamer and inference counter.
+    private fun createStreamingToolLoop(
+        interaction: LlmInteraction,
+        agentProcess: AgentProcess?,
+        action: Action?,
+    ): DefaultStreamingToolLoop {
         val injectionStrategy = if (interaction.additionalInjectionStrategies.isEmpty()) {
             ToolInjectionStrategy.DEFAULT
         } else {
@@ -332,19 +341,16 @@ internal class StreamingLlmOperationsImpl(
             }
         }
 
-        // Deferred so that each subscription gets a recording streamer that counts its own iterations
-        return Flux.defer {
-            DefaultStreamingToolLoop(
-                messageStreamer = agentProcess?.let { recordingUsage(it, interaction) } ?: messageStreamer,
-                objectMapper = objectMapper,
-                injectionStrategy = injectionStrategy,
-                maxIterations = interaction.maxToolIterations ?: defaultMaxToolIterations,
-                toolDecorator = injectedToolDecorator,
-                toolCallInspectors = interaction.toolCallInspectors,
-                toolCallContext = toolCallContext,
-                toolNotFoundPolicy = interaction.toolNotFoundPolicy ?: AutoCorrectionPolicy(),
-            ).execute(messages, tools)
-        }
+        return DefaultStreamingToolLoop(
+            messageStreamer = agentProcess?.let { recordingUsage(it, interaction) } ?: messageStreamer,
+            objectMapper = objectMapper,
+            injectionStrategy = injectionStrategy,
+            maxIterations = interaction.maxToolIterations ?: defaultMaxToolIterations,
+            toolDecorator = injectedToolDecorator,
+            toolCallInspectors = interaction.toolCallInspectors,
+            toolCallContext = toolCallContext,
+            toolNotFoundPolicy = interaction.toolNotFoundPolicy ?: AutoCorrectionPolicy(),
+        )
     }
 
     /**
@@ -396,12 +402,31 @@ internal class StreamingLlmOperationsImpl(
         }
 
     /**
-     * Convert raw streaming chunks to NDJSON lines.
-     * Handles all cases: multiple \n in one chunk, no \n in chunk, line spanning many chunks.
+     * Keep one native fragment pending to distinguish START from BOTH and CONTINUATION
+     * from END. A change of event type flushes the previous output in arrival order.
      */
-    private fun rawChunksToLines(raw: Flux<String>): Flux<String> {
+    private fun <O> convertEvents(
+        events: Flux<LlmInferenceStreamEvent>,
+        convertLine: (String) -> Flux<StreamingEvent<O>>,
+    ): Flux<StreamingEvent<O>> {
         val buffer = StringBuilder()
-        return raw.concatMap { chunk ->
+        var pending: String? = null
+        var first = true
+
+        fun emitThinking(last: Boolean): Flux<StreamingEvent<O>> {
+            val text = pending ?: return Flux.empty()
+            val state = when {
+                first && last -> ThinkingState.BOTH
+                first -> ThinkingState.START
+                last -> ThinkingState.END
+                else -> ThinkingState.CONTINUATION
+            }
+            first = last
+            pending = null
+            return Flux.just<StreamingEvent<O>>(StreamingEvent.Thinking(text, state))
+        }
+
+        fun lines(chunk: String): Flux<StreamingEvent<O>> {
             buffer.append(chunk)
             val lines = mutableListOf<String>()
             while (true) {
@@ -411,17 +436,19 @@ internal class StreamingLlmOperationsImpl(
                 if (line.isNotEmpty()) lines.add(line)
                 buffer.delete(0, idx + 1)
             }
-            Flux.fromIterable(lines)
-        }.doOnComplete {
-            if (buffer.isNotEmpty()) {
-                val finalLine = buffer.toString().trim()
-                if (finalLine.isNotEmpty()) {
-                    logger.trace("FINAL LINE: '$finalLine'")
+            return Flux.fromIterable(lines).concatMap { convertLine(it) }
+        }
+
+        return events.concatMap { event ->
+            when (event) {
+                is LlmInferenceStreamEvent.NativeThinking -> {
+                    val previous = if (pending != null) emitThinking(false) else lines("\n")
+                    pending = event.text
+                    previous
                 }
+                is LlmInferenceStreamEvent.Content -> emitThinking(true).concatWith(lines(event.text))
+                is LlmInferenceStreamEvent.Complete -> error("Completion events are internal to the streaming tool loop")
             }
-        }.concatWith(
-            Mono.fromSupplier { buffer.toString().trim() }
-                .filter { it.isNotEmpty() }
-        )
+        }.concatWith(Flux.defer { emitThinking(true).concatWith(lines("\n")) })
     }
 }

@@ -18,6 +18,7 @@ package com.embabel.agent.spi.support.springai.streaming
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.core.LlmInvocation
 import com.embabel.agent.spi.loop.streaming.LlmInferenceStreamEvent
+import com.embabel.agent.spi.loop.streaming.StreamingToolLoop
 import com.embabel.chat.AssistantMessageWithToolCalls
 import com.embabel.chat.UserMessage
 import com.embabel.agent.spi.support.springai.SpringAiNativeUsageReader
@@ -29,9 +30,11 @@ import io.mockk.mockk
 import io.mockk.slot
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.ai.chat.messages.AssistantMessage
+import org.springframework.ai.chat.messages.ToolResponseMessage
 import org.springframework.ai.chat.metadata.ChatResponseMetadata
 import org.springframework.ai.chat.metadata.DefaultUsage
 import org.springframework.ai.chat.model.ChatModel
@@ -41,6 +44,7 @@ import org.springframework.ai.chat.prompt.Prompt
 import org.springframework.ai.model.tool.ToolCallingChatOptions
 import reactor.core.publisher.Flux
 import reactor.test.StepVerifier
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Duration
 import java.time.Instant
 
@@ -70,6 +74,99 @@ class SpringAiLlmMessageStreamerTest {
                 val completion = assertInstanceOf(LlmInferenceStreamEvent.Complete::class.java, event)
                 assertEquals("hello", completion.message.content)
             }
+            .verifyComplete()
+    }
+
+    @Test
+    fun `streams Ollama thinking metadata even when text is empty or contains an answer`() {
+        fun chunk(thinking: String, text: String) = ChatResponse(
+            listOf(Generation(AssistantMessage.builder()
+                .content(text)
+                .properties(mapOf("thinking" to thinking))
+                .build()))
+        )
+        every { chatModel.stream(any<Prompt>()) } returns Flux.just(
+            chunk("checking", ""),
+            chunk(" ", ""),
+            chunk("now", "answer"),
+            chunk("", "!"),
+        )
+        val streamer = SpringAiLlmMessageStreamer(chatModel, chatOptions)
+
+        StepVerifier.create(streamer.streamInference(listOf(UserMessage("Hi")), emptyList()))
+            .expectNext(
+                LlmInferenceStreamEvent.NativeThinking("checking"),
+                LlmInferenceStreamEvent.NativeThinking(" "),
+                LlmInferenceStreamEvent.NativeThinking("now"),
+                LlmInferenceStreamEvent.Content("answer"),
+                LlmInferenceStreamEvent.Content("!"),
+            )
+            .assertNext { event ->
+                val completion = assertInstanceOf(LlmInferenceStreamEvent.Complete::class.java, event)
+                assertEquals("answer!", completion.message.content)
+            }
+            .verifyComplete()
+    }
+
+    @Test
+    fun `assigns distinct missing tool IDs and reuses them in the next prompt`() {
+        val calls = listOf(
+            AssistantMessage.ToolCall(null, "function", "lookup", "{}"),
+            AssistantMessage.ToolCall(" ", "function", "lookup", "{}"),
+            AssistantMessage.ToolCall("provided", "function", "lookup", "{}"),
+        )
+        val output = AssistantMessage.builder().content("").toolCalls(calls).build()
+        every { chatModel.stream(capture(capturedPrompt)) } returnsMany listOf(
+            Flux.just(ChatResponse(listOf(Generation(output)))),
+            Flux.just(ChatResponse(listOf(Generation(AssistantMessage("done"))))),
+        )
+        val tool = Tool.of("lookup", "Lookup") { Tool.Result.text("result") }
+        val loop = StreamingToolLoop.create(SpringAiLlmMessageStreamer(chatModel, chatOptions), jacksonObjectMapper())
+
+        StepVerifier.create(loop.execute(listOf(UserMessage("question")), listOf(tool)))
+            .expectNext("done")
+            .verifyComplete()
+
+        val history = capturedPrompt.captured.getInstructions()
+        val ids = history.filterIsInstance<AssistantMessage>().single().toolCalls.map { it.id() }
+        assertTrue(ids.all { !it.isNullOrBlank() })
+        assertEquals(3, ids.distinct().size)
+        assertEquals("provided", ids.last())
+        assertEquals(ids, history.filterIsInstance<ToolResponseMessage>().flatMap { it.responses }.map { it.id() })
+    }
+
+    @Test
+    fun `preserves provider identified native thinking`() {
+        val thinking = AssistantMessage.builder()
+            .content("native reasoning")
+            .properties(mapOf("thinking" to true))
+            .build()
+        every { chatModel.stream(capture(capturedPrompt)) } returns Flux.just(
+            ChatResponse(listOf(Generation(thinking)))
+        )
+        val streamer = SpringAiLlmMessageStreamer(chatModel, chatOptions)
+
+        StepVerifier.create(streamer.streamInference(listOf(UserMessage("Hi")), emptyList()))
+            .expectNext(LlmInferenceStreamEvent.NativeThinking("native reasoning"))
+            .assertNext { event ->
+                assertInstanceOf(LlmInferenceStreamEvent.Complete::class.java, event)
+            }
+            .verifyComplete()
+    }
+
+    @Test
+    fun `preserves native thinking text through original raw signature`() {
+        val thinking = AssistantMessage.builder()
+            .content("native reasoning")
+            .properties(mapOf("thinking" to true))
+            .build()
+        every { chatModel.stream(capture(capturedPrompt)) } returns Flux.just(
+            ChatResponse(listOf(Generation(thinking)))
+        )
+        val streamer = SpringAiLlmMessageStreamer(chatModel, chatOptions)
+
+        StepVerifier.create(streamer.stream(listOf(UserMessage("Hi")), emptyList(), emptyList()))
+            .expectNext("native reasoning")
             .verifyComplete()
     }
 
