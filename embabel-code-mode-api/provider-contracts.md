@@ -46,11 +46,13 @@ with an operation that now returns decimal amounts. Stored source restores no ea
 permission and does not make a retry safe.
 
 In Java, `AttemptHandle.await()` and `ValueEvaluator.evaluate()` can throw
-`InterruptedException`, which `ProgramHost.run` does not declare. If your host
-catches it and turns it into a failure decision or unchecked exception, first stop
-execution where possible and close any attempt handle. Call
-`Thread.currentThread().interrupt()` on the interrupted thread before you return
-or throw. Never report success, retry or assume cancellation has completed.
+`InterruptedException`, which `ProgramHost.run` does not declare.
+
+A host in any language that translates an `InterruptedException` into a failure
+decision or unchecked exception must attempt to stop execution and close any
+attempt handles. It must restore the interrupt status on the interrupted thread,
+with `Thread.currentThread().interrupt()`, before it returns or throws. Never
+report success, retry or imply that cancellation succeeded.
 
 ## Contracts
 

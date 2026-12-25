@@ -311,3 +311,20 @@ After a lost reply, reconcile the operation before retrying.
 `ProgramHost.run` runs source your application already has, with a typed input and an application-defined result.
 It needs no Agent, model call or Spring context.
 The host still selects the operations and checks the caller on every run.
+
+Import `com.embabel.codemode.sandbox.ProgramHost` from the `embabel-code-mode-api` module.
+The module skips Maven deployment, so build it from source.
+Run this command from the repository root to build it locally.
+
+[source,bash]
+----
+mvn -pl embabel-code-mode-api -am package
+----
+
+`package` does not make the artifact available to another Maven project.
+To use it from one, install it in your local Maven repository.
+
+[source,bash]
+----
+mvn -pl embabel-code-mode-api -am install
+----

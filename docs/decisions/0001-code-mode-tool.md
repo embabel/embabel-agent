@@ -49,6 +49,10 @@ The names `of` and `withTools` follow [UnfoldingTool](../../embabel-agent-api/sr
 The [injection strategy](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/spi/loop/UnfoldingToolInjectionStrategy.kt)
 leaves the prompt's Tool list unchanged after a Code Mode call.
 
+`CodeModeTool.of` keeps the parameter name `innerTools` from `UnfoldingTool.of`.
+Callers get the same construction vocabulary, including in Kotlin named calls.
+The `NestedTool.innerTools` property must still not expose request-only capabilities.
+
 `CodeModeTool` is a [NestedTool](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/tool/progressive/NestedTool.kt).
 Its `innerTools` property lists only guarded Tools that the host has permitted to
 be inspected and called on their own, without an `AgentProcess`. The list is fixed
