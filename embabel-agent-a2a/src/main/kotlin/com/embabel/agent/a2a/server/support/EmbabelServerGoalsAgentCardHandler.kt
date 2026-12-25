@@ -17,6 +17,7 @@ package com.embabel.agent.a2a.server.support
 
 import com.embabel.agent.a2a.server.A2ARequestHandler
 import com.embabel.agent.a2a.server.AgentCardHandler
+import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import com.embabel.agent.core.AgentPlatform
 import com.embabel.agent.core.Goal
 import com.embabel.common.core.types.Semver
@@ -35,6 +36,7 @@ const val DEFAULT_A2A_PATH = "a2a"
 /**
  * Expose one agent card for the whole server.
  * @param path Relative path of the endpoint (under the root)
+ * @param extensions the extensions this server supports, listed on the card in this order
  */
 class EmbabelServerGoalsAgentCardHandler(
     override val path: String = DEFAULT_A2A_PATH,
@@ -42,6 +44,7 @@ class EmbabelServerGoalsAgentCardHandler(
     private val a2ARequestHandler: A2ARequestHandler,
     private val goalFilter: GoalFilter,
     private val preferredTransport: String = TransportProtocol.JSONRPC.asString(),
+    private val extensions: List<A2AServerExtension> = emptyList(),
 ) : AgentCardHandler, A2ARequestHandler by a2ARequestHandler {
 
     private val logger = LoggerFactory.getLogger(EmbabelServerGoalsAgentCardHandler::class.java)
@@ -64,7 +67,7 @@ class EmbabelServerGoalsAgentCardHandler(
                     .streaming(true)
                     .pushNotifications(false)
                     .stateTransitionHistory(false)
-                    .extensions(emptyList())
+                    .extensions(extensions.map { it.agentExtension })
                     .build()
             )
             .defaultInputModes(listOf("application/json", "text/plain"))
