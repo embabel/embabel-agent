@@ -1,6 +1,6 @@
-# Code Mode in Embabel Agent
+# One Tool gives an Action Code Mode
 
-**Design review, 24 December 2026.** See [draft PR #2398](https://github.com/embabel/embabel-agent/pull/2398). The [Java and Kotlin guide](https://github.com/embabel/embabel-agent/blob/cc08597c33ea2ff3397b6dd8269c6763b1070e2c/embabel-code-mode-api/README.md), [provider contracts](https://github.com/embabel/embabel-agent/blob/cc08597c33ea2ff3397b6dd8269c6763b1070e2c/embabel-code-mode-api/provider-contracts.md) and [decision record](https://github.com/embabel/embabel-agent/blob/cc08597c33ea2ff3397b6dd8269c6763b1070e2c/docs/decisions/0001-code-mode-tool.md) describe the proposed API at `cc08597c33ea2ff3397b6dd8269c6763b1070e2c`. That revision contains contracts and tests. The execution examples and measurements elsewhere in this branch describe the earlier prototype.
+**Design review, 24 December 2026.** See [draft PR #2398](https://github.com/embabel/embabel-agent/pull/2398). The [Java and Kotlin guide](https://github.com/embabel/embabel-agent/blob/26c8dc413126dc28376764bf102903080a2532b7/embabel-code-mode-api/README.md), [provider contracts](https://github.com/embabel/embabel-agent/blob/26c8dc413126dc28376764bf102903080a2532b7/embabel-code-mode-api/provider-contracts.md) and [decision record](https://github.com/embabel/embabel-agent/blob/26c8dc413126dc28376764bf102903080a2532b7/docs/decisions/0001-code-mode-tool.md) describe the proposed API at `26c8dc413126dc28376764bf102903080a2532b7`. That revision contains contracts and tests. It is a draft API and SPI with no language runtime or sandbox provider. The execution examples and measurements elsewhere in this branch describe the earlier prototype.
 
 ## Recommendation
 
@@ -8,42 +8,56 @@ Give the model one Code Mode Tool for the work a single program can legitimately
 
 For example, compare paid-order refunds in two regions. One application owns the report service and can annotate it. Another uses an existing client it cannot change. Both should be able to offer the same two calls to a program.
 
-Adapt the method on the supplied receiver when the service has no annotations.
+Use an existing method without annotations by adapting it to a Tool.
 
 ```kotlin
-val refunds = Tool.fromFunction<RefundQuery, RefundTotals>(
-    "refunds", "Paid-order refunds by customer, in cents"
+val tool = Tool.fromFunction<RefundQuery, RefundTotals>(
+    "refunds", "Paid-order refunds by customer, in cents",
 ) { query -> reports.refunds(query.region) }
-val codeMode = CodeModeTool.of(factory, innerTools = listOf(refunds), maxCallsPerTool = 2)
+val codeMode = CodeModeTool.of(factory, innerTools = listOf(tool), maxCallsPerTool = 2)
 ```
 
 ```java
-// Java callers import java.util.List
-Tool refunds = Tool.fromFunction(
+Tool tool = Tool.fromFunction(
     "refunds", "Paid-order refunds by customer, in cents",
     RefundQuery.class, RefundTotals.class,
     query -> reports.refunds(query.region())
 );
-CodeModeTool codeMode = CodeModeTool.of(factory, List.of(refunds), 2);
+CodeModeTool codeMode = CodeModeTool.of(factory, List.of(tool), 2);
 ```
 
-`CodeModeTool.of` asks the host's `factory` to consider the Tools in `innerTools` for this request. Each admitted Tool gets up to `maxCallsPerTool` calls per program, or one with the two-argument form.
+`CodeModeTool.of` asks the host's `factory` to consider the Tools in `innerTools` for this request. Each admitted Tool gets up to `maxCallsPerTool` calls per program, or one with the two-argument form. Java callers import `java.util.List`. Kotlin callers import `com.embabel.agent.api.tool.fromFunction`.
 
-Alternatively, keep the description and allowance with a method on an object you supply.
+Alternatively, keep the description and allowance with a method on an object you supply. Here `annotatedReports` delegates to the same report service.
 
 ```kotlin
-// On the reports service
 @CodeModeFunction(description = "Paid-order refunds by customer, in cents", readOnly = true, maxCalls = 2)
-fun refunds(@CodeModeFunction.Param("Sales region") region: String): RefundTotals =
-    ledger.refunds(region)
-
-// In the Action
-val codeMode = factory.create().withToolObject(reports)
+fun refunds(
+    @CodeModeFunction.Param(description = "Sales region", name = "region") region: String,
+): RefundTotals = reports.refunds(region)
 ```
 
-The typed form gets the parameter names and types from the input class. The annotation can document individual parameters and the result. A Tool description can give the same business guidance in prose. If a guarded Tool already exists, use the original Tool. Recreating it around the method could lose a guard. The host must establish read-only behavior independently for either registration. Bind the exact Tool instance to host policy in application configuration. Verify the caller's permissions on every dispatch and release. If a retry can replay text without checking current access, omit sensitive operations unless the application can check outside the cache.
+```java
+@CodeModeFunction(description = "Paid-order refunds by customer, in cents", readOnly = true, maxCalls = 2)
+public RefundTotals refunds(
+        @CodeModeFunction.Param(description = "Sales region", name = "region") String region) {
+    return reports.refunds(region);
+}
+```
 
-Use either registration in the same Action.
+Supply the receiver explicitly.
+
+```kotlin
+val codeMode = factory.create().withToolObject(annotatedReports)
+```
+
+```java
+CodeModeTool codeMode = factory.create().withToolObject(annotatedReports);
+```
+
+The typed form gets the parameter names and types from the input class. The annotation can document individual parameters and the result. A Tool description can give the same business guidance in prose. If a guarded Tool already exists, use that instance. Recreating it around the method could lose a guard. The host must establish read-only behavior independently for either registration. Bind the exact Tool instance to host policy in application configuration. Verify the caller's permissions on every dispatch and release. If a retry can replay text without checking current access, omit sensitive operations unless the application can check outside the cache.
+
+Offer either registration to the model in the same Action. In Kotlin, import `com.embabel.agent.api.common.createObject`.
 
 ```kotlin
 val ranking = codeMode.withTool(customerLookup, maxCalls = 3)
@@ -53,9 +67,17 @@ return context.promptRunner()
     .createObject<Report>(request.content)
 ```
 
+```java
+CodeModeTool ranking = codeMode.withTool(customerLookup, 3);
+return context.promptRunner()
+    .withTool(ranking)
+    .withTool(policySearch)
+    .createObject(request.getContent(), Report.class);
+```
+
 The model can write a program that queries refunds and calls `customerLookup` for the customers it found. It can ask `policySearch` a question separately. Moving `policySearch` inside the first chain lets the program use it. Adding it to both chains makes both routes available and requires the host to account for both.
 
-The limits apply per program. Aliases share the lowest applicable limit. A request can involve multiple programs and retries. An application that needs a request-wide ceiling has to enforce it on the host. See the [Java](https://github.com/embabel/embabel-agent/blob/cc08597c33ea2ff3397b6dd8269c6763b1070e2c/embabel-agent-api/src/test/java/com/embabel/agent/api/tool/codemode/CodeModeToolJavaTest.java) and [Kotlin](https://github.com/embabel/embabel-agent/blob/cc08597c33ea2ff3397b6dd8269c6763b1070e2c/embabel-agent-api/src/test/kotlin/com/embabel/agent/api/tool/codemode/CodeModeToolTest.kt) contract tests for the actual prompt registrations.
+The limits apply per program. Aliases share the lowest applicable limit. A request can involve multiple programs and retries. An application that needs a request-wide ceiling has to enforce it on the host. See the [Java](https://github.com/embabel/embabel-agent/blob/26c8dc413126dc28376764bf102903080a2532b7/embabel-agent-api/src/test/java/com/embabel/agent/api/tool/codemode/CodeModeToolJavaTest.java) and [Kotlin](https://github.com/embabel/embabel-agent/blob/26c8dc413126dc28376764bf102903080a2532b7/embabel-agent-api/src/test/kotlin/com/embabel/agent/api/tool/codemode/CodeModeToolTest.kt) contract tests for the actual prompt registrations.
 
 The distinction matters even when the same object backs both routes. The author of an Action chooses which capabilities a program can combine, which the model can call directly and where the final answer must come from.
 
@@ -71,7 +93,7 @@ The distinction matters even when the same object backs both routes. The author 
 
 `CodeModeTool` is a `NestedTool`. In the refund example, a program may be allowed to use `refunds` and `customerLookup` while the `innerTools` property lists neither, which is the default. A Tool listed there must be safe for the host to inspect and call on its own, without an `AgentProcess`. The host must explicitly permit that use, and the list must be fixed, immutable and guarded. Tools that work only within a program or request stay off it. The property does not set or describe what a program may use.
 
-The `withTool`, `withTools`, `withToolObject`, `withToolObjects` and `withContext` methods remain, as does the annotation option. None of them scans for operations. One scoped program can combine approved services through supplied proxies and Tools. The host decides how operations are bound and where the program runs. A host-supplied AOP proxy runs its interceptors when called, but thread-bound security and transaction state depend on the host's dispatch context. `ProgramHost` remains independent of the conversational Tool.
+Registration is explicit through `withTool`, `withTools`, `withToolObject`, `withToolObjects`, `withContext` and the annotation. None of them scans for operations. One scoped program can combine approved services through supplied proxies and Tools. The host decides how operations are bound and where the program runs. A host-supplied AOP proxy runs its interceptors when called, but thread-bound security and transaction state depend on the host's dispatch context. `ProgramHost` remains independent of the conversational Tool.
 
 ## Changes from the previous preview
 
@@ -86,12 +108,14 @@ The [previous API](https://github.com/embabel/embabel-agent/blob/6feb0093954a01e
 | `withTools` on the builder | `withTool` and `withTools` on the composite accept existing registered Tools. Passing a Tool to the prompt alone leaves it outside the program. |
 | `createObject` and assessed `run` on the builder | Use ordinary `PromptRunner.createObject` for a conversational answer. For required execution the host must return evidence. `CodeModeOutcome` and `CodeModeAssessment` describe that evidence and assessment. The preview has no automatic bridge. |
 | `transactional()` | The host owns transaction boundaries. Retain the original receiver and any existing proxy advice. |
+| `CodeModeFunction.returns` | Use `CodeModeFunction.resultDescription` for guidance about the result. `ServiceFunction.returns` remains the result type. |
+| `Attempt.deadline` | Use `Attempt.timeout`, a positive relative `Duration`. |
 
 A `CodeModeContext` groups candidates for the program. Its `tools` use Agent's `ToolSpec`. A contributor can supply registered Tools without Spring or reflection. An object contributor can supply a managed receiver. This design still requires a Tool or object adapter for other kinds of capability. An arbitrary description, a class on the classpath and a name in the prompt grant nothing.
 
 An Agent Tool can have a string result, return an error or carry an artifact. Neither its input schema nor its name tells us whether the result has a usable program type or whether it can write. Reject an unsupported mapping before showing it to the model. Use the actual registered wrapper for calls. Ordinary `@LlmTool` discovery and program-only methods remain independent.
 
-## Why keep a direct call?
+## Direct calls
 
 The [customer investigation](query-and-services.md) uses SQL to rank customers and the results to choose between Spring services. One composite Tool can do that entire job. There is no need for separate Code Mode Tools for querying, support and pricing.
 
@@ -101,7 +125,7 @@ In a second set of controls, the scripted model returned an empty report claimin
 
 Keep the host decision when execution is mandatory. The existing Action can use a request-local artifact sink or call the application host directly. A conversation alone cannot guarantee a start, an authorized release or a correct final answer. The API preview removes the extra builder. An application that depended on its inherited scope must explicitly supply an equivalent policy.
 
-## What would improve with Agent changes?
+## Agent enhancements
 
 These are follow-ups for Agent as a whole. The first preview can use the existing Tool integration with a deliberately limited set of supported operations.
 
@@ -112,11 +136,11 @@ These are follow-ups for Agent as a whole. The first preview can use the existin
 | Retain a checked value through display formatting | The inner artifact sink received 6,300. The scripted model answered 999. Without decoration the inspector saw an artifact or error. Default decoration made both text. | Preserve structured outcomes for trusted consumers separately from text released to the model. Require a decision tied to this request before publishing. |
 | Recheck release after a change in permission | A completed text result replayed on a later attempt without entering the Tool. Calling the uncached control after the change refused. An artifact result executed twice across two attempts. | Support a per-Tool veto or recheck on replay. Keep a host start limit across aliases, concurrent attempts and retries. |
 
-The Java and Kotlin examples compile against the packaged Agent API. Both forms keep the same per-program call allowance. The standalone contract now states the minimum controls for each execution mode and how to link a compiled draft. Java callers can handle interruption of both evaluation and waiting. If startup fails before a handle is returned, the provider retains responsibility for cleanup. Closing a sandbox handle stops new callbacks even if worker shutdown fails. The host retains resources for any call already in progress until it finishes, records its effects and discards a late reply. Providers must set `isWrite` explicitly on service functions, receipts and assessment calls. A receipt now derives whether a write might have run from the effect and the denial phase.
+The Java and Kotlin examples compile against the packaged Agent API. Both forms keep the same per-program call allowance. The standalone contract states the minimum controls for each execution mode and how to link a compiled draft. Java callers can handle interruption of both evaluation and waiting. If startup fails before a handle is returned, the provider retains responsibility for cleanup. Closing a sandbox handle stops new callbacks even if worker shutdown fails. The host retains resources for any call already in progress until it finishes, records its effects and discards a late reply. Providers must set `isWrite` explicitly on service functions, receipts and assessment calls. A receipt derives whether a write might have run from the effect and the denial phase.
 
 The integration checks used the packaged Agent API, a scripted sender, a forwarding test Tool, real Spring proxy advice and a separate fixture for Agent’s retry guard. They exercise the framework boundaries. They do not exercise a generated program, a remote sandbox, Spring Security or transaction propagation. See the [PR description](https://github.com/embabel/embabel-agent/pull/2398) for source links.
 
-## What happens when the prompt has two Code Mode Tools?
+## Multiple Code Mode Tools
 
 Each Tool retains its own view. In an ordinary prompt nothing automatically combines those views. For a managed job, let integrations contribute to one approved view before authoring. Reject an incompatible combination. Separate jobs are appropriate for different trust boundaries, runtime requirements or a deliberate review step.
 
@@ -129,7 +153,7 @@ In a restocking example the service reported three units. Pricing needed the qua
 
 These are scripted sender counts. Overlapping views allowed either plan. One Tool used twice also allowed a split. Independent calls fit in one response. Returning directly from both Tools stopped at seven units without a price. A promise of one program must be enforced across the request. It cannot be inferred from how many Tools were registered.
 
-## What the contract must preserve
+## Contract requirements
 
 | Finding | Consequence |
 | --- | --- |
@@ -141,7 +165,7 @@ These are scripted sender counts. Overlapping views allowed either plan. One Too
 | The checked SQL report could still return a real offer for a customer who needed support. | Verify business invariants the application actually knows. Expose unverified analysis as such. A type and a genuine reply alone establish very little about the route chosen. |
 | [Spring authorization](method-security.md) can refuse a call before invocation or withhold a reply after a write. [Worker loss](../services/transactions.md) can leave different committed rows under different transaction policies. | Retain managed receiver behavior. Make the host responsible for caller context and multi-call transactions. Separate authoring from transactional execution. Treat uncertain effects conservatively. |
 
-## What to keep out of the first release
+## First release limits
 
 Start with explicitly enabled reads. The application chooses the required isolation. A checked JVM interpreter is a candidate for limited workloads. A request requiring a separate worker must fail when that worker is unavailable. Treat language checks, execution controls and result assessment as separate responsibilities.
 
