@@ -366,6 +366,24 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
             assertTrue(opts.thinking.isEnabled(), "expected legacy enabled thinking for claude-sonnet-4-6")
             assertEquals(2000L, opts.thinking.asEnabled().budgetTokens())
         }
+
+        @Test
+        fun `claude-opus-5 gets adaptive thinking for a token budget and no sampling parameters`() {
+            val opts = optionsConverter.convertOptions(
+                LlmOptions().withThinking(Thinking.withTokenBudget(2048)).withTemperature(0.2),
+                "claude-opus-5",
+            ) as AnthropicChatOptions
+            assertTrue(opts.thinking.isAdaptive())
+            assertNull(opts.temperature)
+        }
+
+        @Test
+        fun `claude-fable-5 is never sent disabled thinking`() {
+            for (options in listOf(LlmOptions(), LlmOptions().withoutThinking())) {
+                val opts = optionsConverter.convertOptions(options, "claude-fable-5") as AnthropicChatOptions
+                assertNull(opts.thinking)
+            }
+        }
     }
 
 
@@ -555,10 +573,9 @@ class AnthropicOptionsConverterTest : OptionsConverterTestSupport(
         }
 
         @Test
-        fun `model names without a parsable version get the effort and never disabled thinking`() {
-            for (model in listOf("claude-fable-5", "claude-mythos-preview")) {
-                assertEffortWithDefaultThinking(convert(LlmOptions().withReasoningEffort(ReasoningEffort.LOW), model), ReasoningEffort.LOW, model)
-            }
+        fun `a model name without a parsable version gets the effort and never disabled thinking`() {
+            val model = "claude-mythos-preview"
+            assertEffortWithDefaultThinking(convert(LlmOptions().withReasoningEffort(ReasoningEffort.LOW), model), ReasoningEffort.LOW, model)
         }
 
         @Test

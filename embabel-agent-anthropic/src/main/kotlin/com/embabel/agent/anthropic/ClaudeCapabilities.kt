@@ -61,14 +61,15 @@ sealed class ThinkingMode {
 /**
  * Derives API capability flags from a Claude model ID string.
  *
- * Version is encoded as major * 10 + minor, parsed from the last two 1–2-digit numeric
- * segments of the model ID. Date-snapshot suffixes are ignored:
+ * Version is encoded as major * 10 + minor, parsed from the last one or two 1–2-digit numeric
+ * segments of the model ID; a missing minor is zero. Date-snapshot suffixes are ignored:
  *   "claude-sonnet-4-5"          → 45
  *   "claude-sonnet-4-5-20250929" → 45  (date suffix stripped)
  *   "claude-fable-5-1"           → 51
+ *   "claude-opus-5"              → 50
  * An unrecognised model ID yields version 0 — treated as an old model that accepts
  * the disabled flag and temperature/topP/topK sampling parameters.
- * Capabilities depend on the version only; the one family exception is resolved by model ID
+ * Capabilities depend on the version only; the family exceptions are resolved by model ID
  * in [Companion.rejectsThinkingDisabled].
  */
 data class ClaudeCapabilities(val version: Int) {
@@ -120,11 +121,18 @@ data class ClaudeCapabilities(val version: Int) {
         // (?:-\d+)? absorbs the optional date suffix (e.g. claude-sonnet-4-5-20250929 → major=4, minor=5).
         private val VERSION_REGEX = Regex("""(\d{1,2})-(\d{1,2})(?:-\d+)?$""")
 
+        // IDs with a major number only, such as claude-opus-5 or claude-sonnet-4-20250514.
+        // The "claude-<family>-" prefix keeps other trailing numbers from being read as a version.
+        private val MAJOR_ONLY_REGEX = Regex("""claude-[a-z]+-(\d{1,2})(?:-\d{8})?$""")
+
+        // Fable 5 and Mythos 5 reject thinking.type="disabled", unlike Opus 5 and Sonnet 5.
+        private val ALWAYS_THINKS_REGEX = Regex("""claude-(?:fable|mythos)-5(?:-\d{8})?$""")
+
         fun of(model: String): ClaudeCapabilities {
-            val match = VERSION_REGEX.find(model)
+            val match = VERSION_REGEX.find(model) ?: MAJOR_ONLY_REGEX.find(model)
             val version = if (match != null) {
                 val major = match.groupValues[1].toInt()
-                val minor = match.groupValues[2].toInt()
+                val minor = match.groupValues.getOrNull(2)?.toInt() ?: 0
                 major * 10 + minor
             } else {
                 0
@@ -140,11 +148,23 @@ data class ClaudeCapabilities(val version: Int) {
         }
 
         /**
-         * [ClaudeCapabilities.rejectsThinkingDisabled] with the family exception applied: Haiku accepts
-         * thinking.type="disabled" where its 5.1+ siblings reject it, though only at effort high or below.
+         * [ClaudeCapabilities.rejectsThinkingDisabled] with the family exceptions applied: Haiku accepts
+         * thinking.type="disabled" where its 5.1+ siblings reject it, though only at effort high or below;
+         * Fable 5 and Mythos 5 reject it although their version is below 5.1.
          */
         internal fun rejectsThinkingDisabled(model: String): Boolean =
-            of(model).rejectsThinkingDisabled && !model.contains("haiku")
+            (of(model).rejectsThinkingDisabled && !model.contains("haiku")) ||
+                    ALWAYS_THINKS_REGEX.containsMatchIn(model)
+
+        /**
+         * Thinking configuration for [model] when the caller did not explicitly opt out, with the family
+         * exceptions applied. Use this instead of the instance method when a model ID is at hand.
+         */
+        fun resolveThinking(model: String, budget: Int?): ThinkingMode =
+            // Without a budget, a model that rejects "disabled" must get no thinking field. The version
+            // alone does not say that about Fable 5 and Mythos 5.
+            if (budget == null && rejectsThinkingDisabled(model)) ThinkingMode.Omit
+            else of(model).resolveThinking(budget)
 
         private val logger = LoggerFactory.getLogger(ClaudeCapabilities::class.java)
 

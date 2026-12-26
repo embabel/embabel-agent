@@ -69,6 +69,22 @@ class ClaudeCapabilitiesTest {
         }
 
         @Test
+        fun `model IDs with a major number only parse as minor zero`() {
+            assertEquals(50, ClaudeCapabilities.of("claude-opus-5").version)
+            assertEquals(50, ClaudeCapabilities.of("claude-fable-5").version)
+            assertEquals(50, ClaudeCapabilities.of("claude-sonnet-5-20990101").version)
+            assertEquals(40, ClaudeCapabilities.of("claude-sonnet-4-20250514").version)
+        }
+
+        @Test
+        fun `claude-fable-5 and mythos-5 reject thinking disabled, opus-5 and sonnet-5 accept it`() {
+            assertTrue(ClaudeCapabilities.rejectsThinkingDisabled("claude-fable-5"))
+            assertTrue(ClaudeCapabilities.rejectsThinkingDisabled("claude-mythos-5"))
+            assertFalse(ClaudeCapabilities.rejectsThinkingDisabled("claude-opus-5"))
+            assertFalse(ClaudeCapabilities.rejectsThinkingDisabled("claude-sonnet-5"))
+        }
+
+        @Test
         fun `unknown model parses to version 0`() {
             assertEquals(0, ClaudeCapabilities.of("unknown-model").version)
         }
