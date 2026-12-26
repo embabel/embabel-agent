@@ -181,21 +181,24 @@ class ToolDecoratorsTest {
 
             val result = transformingTool.call("{}")
 
-            // Result is transformed to Text - "artifact content" reversed
-            assertEquals("tnetnoc tcafitra", (result as Tool.Result.Text).content)
+            // Content is transformed, artifact is preserved
+            assertEquals("tnetnoc tcafitra", (result as Tool.Result.WithArtifact).content)
+            assertEquals("data", (result as Tool.Result.WithArtifact).artifact)
         }
 
         @Test
         fun `transforms Error result message`() {
+            val cause = IllegalStateException("root cause")
             val delegateTool = createMockTool("error-tool") {
-                Tool.Result.Error("error message")
+                Tool.Result.Error("error message", cause)
             }
             val transformer = StringTransformer { "TRANSFORMED: $it" }
             val transformingTool = OutputTransformingTool(delegateTool, transformer)
 
             val result = transformingTool.call("{}")
 
-            assertEquals("TRANSFORMED: error message", (result as Tool.Result.Text).content)
+            assertEquals("TRANSFORMED: error message", (result as Tool.Result.Error).message)
+            assertSame(cause, result.cause)
         }
 
         @Test
@@ -218,6 +221,22 @@ class ToolDecoratorsTest {
             val result = transformingTool.call("{}")
 
             assertEquals("unchanged content", (result as Tool.Result.Text).content)
+        }
+
+        @Test
+        fun `identity transformation preserves the tool result`() {
+            val cause = IllegalStateException("example")
+            val results = listOf(
+                Tool.Result.Error("same", cause),
+                Tool.Result.Text("same"),
+                Tool.Result.WithArtifact("same", 17),
+            )
+            val actual = results.map { result ->
+                val delegate = createMockTool("probe") { result }
+                OutputTransformingTool(delegate, StringTransformer { it }).call("{}")
+            }
+            assertEquals(results, actual)
+            assertTrue(results.zip(actual).all { (expected, transformed) -> expected === transformed })
         }
     }
 
@@ -452,18 +471,21 @@ class ToolDecoratorsTest {
             val transforming = OutputTransformingTool(tool, transformer)
 
             val output = transforming.call("{}")
-            assertEquals("ARTIFACT CONTENT", (output as Tool.Result.Text).content)
+            assertEquals("ARTIFACT CONTENT", (output as Tool.Result.WithArtifact).content)
+            assertEquals("data", (output as Tool.Result.WithArtifact).artifact)
         }
 
         @Test
         fun `Error result returns message`() {
-            val result = Tool.Result.Error("error message")
+            val cause = IllegalStateException("root cause")
+            val result = Tool.Result.Error("error message", cause)
             val tool = createMockTool("test") { result }
             val transformer = StringTransformer { "PREFIX: $it" }
             val transforming = OutputTransformingTool(tool, transformer)
 
             val output = transforming.call("{}")
-            assertEquals("PREFIX: error message", (output as Tool.Result.Text).content)
+            assertEquals("PREFIX: error message", (output as Tool.Result.Error).message)
+            assertSame(cause, output.cause)
         }
     }
 

@@ -24,9 +24,12 @@ import com.embabel.agent.spi.loop.MockTool
 import com.embabel.agent.spi.loop.ToolInjectionContext
 import com.embabel.agent.spi.loop.ToolInjectionResult
 import com.embabel.agent.spi.loop.ToolInjectionStrategy
+import com.embabel.agent.spi.support.OutputTransformingTool
+import com.embabel.common.util.StringTransformer
 import com.embabel.chat.ToolCall
 import com.embabel.chat.UserMessage
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import tools.jackson.module.kotlin.jacksonObjectMapper
@@ -57,6 +60,45 @@ class ToolExecutionSupportTest {
         assertTrue(executed.result is Tool.Result.Text)
         assertEquals("found", executed.content)
         assertEquals(listOf("before:lookup", "after:found"), callbacks)
+    }
+
+    /**
+     * Regression for #2387: an output-transforming decorator must not flatten
+     * a returned error into plain text, so inspectors can still distinguish
+     * Error("same", cause) from Text("same") in afterToolCall.
+     */
+    @Test
+    fun `executeTool inspector distinguishes transformed error from text`() {
+        val cause = IllegalStateException("root cause")
+        val afterContexts = mutableListOf<AfterToolCallContext>()
+        val inspector = object : ToolCallInspector {
+            override fun afterToolCall(context: AfterToolCallContext) {
+                afterContexts += context
+            }
+        }
+        val results = listOf(Tool.Result.Error("same", cause), Tool.Result.Text("same"))
+
+        results.forEach { result ->
+            val tool = OutputTransformingTool(
+                MockTool("probe", "Probe") { result },
+                StringTransformer { it },
+            )
+            executeTool(
+                tool = tool,
+                toolCall = ToolCall("call-1", "probe", "{}"),
+                toolCallContext = ToolCallContext.EMPTY,
+                toolCallInspectors = listOf(inspector),
+            )
+        }
+
+        assertEquals(2, afterContexts.size)
+        val errorContext = afterContexts[0]
+        assertTrue(errorContext.result is Tool.Result.Error)
+        assertSame(cause, (errorContext.result as Tool.Result.Error).cause)
+        assertEquals("Error: same", errorContext.resultAsString)
+        val textContext = afterContexts[1]
+        assertTrue(textContext.result is Tool.Result.Text)
+        assertEquals("same", textContext.resultAsString)
     }
 
     @Test
