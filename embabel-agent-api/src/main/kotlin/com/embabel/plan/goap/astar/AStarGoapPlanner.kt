@@ -25,22 +25,22 @@ import java.util.*
  * while minimizing total cost.
  * See https://en.wikipedia.org/wiki/A*_search_algorithm
  *
- * The algorithm works as follows:
- * 1. Start with the initial world state
- * 2. Maintain an open list (priority queue) of states to explore, prioritized by f-score
- * 3. For each state, explore all achievable actions, calculating:
- *    - g-score: The cost accumulated so far to reach this state
- *    - h-score: A heuristic estimate of the remaining cost to reach the goal
- *    - f-score: g-score + h-score (total estimated cost)
- * 4. Always expand the state with the lowest f-score first
- * 5. Track visited states and their best known costs to avoid cycles and redundant exploration
- * 6. Continue until finding a state that satisfies the goal conditions
- *
- * The implementation ensures finding the optimal (lowest cost) sequence of actions
- * by properly tracking path costs and using an admissible heuristic function.
+ * Uses an admissible Landmark-Cut (LM-cut) delete-relaxation heuristic over `(condition, determination)`
+ * facts so fan-in dependencies and distractor actions do not degrade into blind subset enumeration,
+ * while guaranteeing optimal (lowest-cost) plans for arbitrary action graphs with shared prerequisites.
  */
-internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
-    OptimizingGoapPlanner(worldStateDeterminer) {
+internal class AStarGoapPlanner @JvmOverloads constructor(
+    worldStateDeterminer: WorldStateDeterminer,
+    private val maxIterations: Int = DEFAULT_MAX_ITERATIONS,
+) : OptimizingGoapPlanner(worldStateDeterminer) {
+
+    init {
+        require(maxIterations > 0) { "maxIterations must be positive, got $maxIterations" }
+    }
+
+    companion object {
+        internal const val DEFAULT_MAX_ITERATIONS = 10_000
+    }
 
     override fun planToGoalFrom(
         startState: ConditionWorldState,
@@ -52,14 +52,30 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
             return ConditionPlan(emptyList(), goal, worldState = startState)
         }
 
+        // Filter to actions that can directly or transitively contribute to goal preconditions
+        val relevantActions = retainActionsRelevantToGoal(actions, goal)
+
         // Early reachability check to avoid expensive A* search for unreachable goals
-        if (!isGoalReachable(startState, actions, goal)) {
-            logger.error("""Some of the conditions {} of goal '{}' are not satisfied. Make sure to add them as the output/post condition of any one of the action that leads to the goal.""", goal.preconditions.keys, goal.name)
+        if (!isGoalReachable(startState, relevantActions, goal)) {
+            logger.error(
+                """Some of the conditions {} of goal '{}' are not satisfied. Make sure to add them as the output/post condition of any one of the action that leads to the goal.""",
+                goal.preconditions.keys,
+                goal.name,
+            )
             return null
         }
 
+        // Sort actions by number of preconditions (descending) to prefer more specific actions
+        val sortedActions = relevantActions.sortedByDescending { it.preconditions.size }
+        val actionCosts = DoubleArray(sortedActions.size) { idx -> sortedActions[idx].cost(startState) }
+        val allActionCostsNonNegative = actionCosts.all { it >= 0.0 }
+        val lmCutHeuristic = LmCutHeuristic(sortedActions, actionCosts, goal)
+
+        val initialEstimate = lmCutHeuristic.estimate(startState) ?: return null
+
         // Open list - states to be evaluated
         val openList = PriorityQueue<SearchNode>()
+        var nextSequence = 0L
 
         // Maps each state to its best known cost
         val gScores = mutableMapOf<ConditionWorldState, Double>().withDefault { Double.MAX_VALUE }
@@ -72,7 +88,15 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
 
         // Initialize with start node
         gScores[startState] = 0.0
-        openList.add(SearchNode(startState, 0.0, heuristic(startState, goal)))
+        openList.add(
+            SearchNode(
+                state = startState,
+                gScore = 0.0,
+                hScore = initialEstimate.costLowerBound,
+                estimatedSteps = initialEstimate.stepLowerBound,
+                sequence = nextSequence++,
+            )
+        )
 
         // Track the best goal state found so far
         var bestGoalNode: SearchNode? = null
@@ -80,18 +104,19 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
 
         // Track number of iterations to prevent potential infinite loops
         var iterationCount = 0
-        val maxIterations = 10000 // Adjust as needed
 
         while (openList.isNotEmpty() && iterationCount < maxIterations) {
             iterationCount++
             val current = openList.poll()
 
-            // If we've already found a goal state with a better score, we can skip this node
-            if (bestGoalNode != null && current.gScore >= bestGoalScore) {
-                continue
+            // With an admissible non-negative heuristic and non-negative action costs, openList is
+            // ordered by fScore ascending, so once current.fScore >= bestGoalScore no remaining node
+            // in openList can ever reach a strictly cheaper goal state.
+            if (bestGoalNode != null && allActionCostsNonNegative && current.fScore >= bestGoalScore) {
+                break
             }
 
-            // Skip if we've already processed this state
+            // Skip if we've already processed this state at an equal or better cost
             if (current.state in closedSet) continue
 
             // Mark as processed
@@ -99,48 +124,55 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
 
             // Check if this is a goal state
             if (goal.isAchievable(current.state)) {
-                // Only update if this is a better goal state than we've found before
                 if (bestGoalNode == null || current.gScore < bestGoalScore) {
                     bestGoalNode = current
                     bestGoalScore = current.gScore
                 }
-                continue // No need to explore further from this goal state
+                continue
             }
 
             // Try each possible action from the current state
-            // Sort actions by number of preconditions (descending) to prefer more specific actions
-            val sortedActions = actions.sortedByDescending { it.preconditions.size }
-            for (action in sortedActions) {
+            for (actionIndex in sortedActions.indices) {
+                val action = sortedActions[actionIndex]
                 if (!action.isAchievable(current.state)) continue
 
                 // Calculate the new state after applying this action
                 val nextState = current.state + action
 
-                // Skip if this action doesn't actually change the state (prevents loops)
+                // Skip if this action doesn't actually change the state (prevents self-loops)
                 if (nextState == current.state) continue
 
                 // Calculate total cost to reach nextState via this path
-                val tentativeGScore = gScores.getValue(current.state) + action.cost(startState)
+                val tentativeGScore = gScores.getValue(current.state) + actionCosts[actionIndex]
 
                 // Skip if this path would already be more expensive than our best goal so far
-                if (bestGoalNode != null && tentativeGScore >= bestGoalScore) {
+                if (bestGoalNode != null && allActionCostsNonNegative && tentativeGScore >= bestGoalScore) {
                     continue
                 }
 
                 // If we found a better path to nextState
                 if (tentativeGScore < gScores.getValue(nextState)) {
-                    // Record this better path
+                    val estimate = lmCutHeuristic.estimate(nextState) ?: continue
+                    if (
+                        bestGoalNode != null &&
+                        allActionCostsNonNegative &&
+                        tentativeGScore + estimate.costLowerBound >= bestGoalScore
+                    ) {
+                        continue
+                    }
+
                     cameFrom[nextState] = Pair(current.state, action)
                     gScores[nextState] = tentativeGScore
-
-                    // Only add to open list if not in closed set, or if we've found a better path
-                    if (nextState !in closedSet) {
-                        openList.add(SearchNode(nextState, tentativeGScore, heuristic(nextState, goal)))
-                    } else {
-                        // If we find a better path to a "closed" state, reopen it
-                        closedSet.remove(nextState)
-                        openList.add(SearchNode(nextState, tentativeGScore, heuristic(nextState, goal)))
-                    }
+                    closedSet.remove(nextState)
+                    openList.add(
+                        SearchNode(
+                            state = nextState,
+                            gScore = tentativeGScore,
+                            hScore = estimate.costLowerBound,
+                            estimatedSteps = estimate.stepLowerBound,
+                            sequence = nextSequence++,
+                        )
+                    )
                 }
             }
         }
@@ -153,13 +185,59 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
             val optimizedPlan = backwardPlanningOptimization(plan, startState, goal)
 
             // Second pass: remove any actions that don't contribute to the goal
-            val finalPlan = forwardPlanningOptimization(optimizedPlan, startState, goal)
+            val finalPlan = canonicalizeResourceConsumptionOrder(
+                forwardPlanningOptimization(optimizedPlan, startState, goal),
+                startState,
+            )
 
             return ConditionPlan(finalPlan, goal, worldState = startState)
         }
 
-        // No path found
+        if (iterationCount >= maxIterations && openList.isNotEmpty()) {
+            logger.warn(
+                "GOAP A* planner reached maxIterations ({}) before finding a plan to goal '{}' (expanded={}, open={})",
+                maxIterations,
+                goal.name,
+                closedSet.size,
+                openList.size,
+            )
+        }
+
         return null
+    }
+
+    /**
+     * Retains only actions whose effects can directly or transitively satisfy at least one
+     * precondition of [goal], preserving input encounter order.
+     */
+    private fun retainActionsRelevantToGoal(
+        actions: Collection<ConditionAction>,
+        goal: ConditionGoal,
+    ): List<ConditionAction> {
+        val actionList = actions.toList()
+        if (actionList.isEmpty()) return emptyList()
+
+        val indicesByEffect = mutableMapOf<Pair<String, ConditionDetermination>, MutableList<Int>>()
+        actionList.forEachIndexed { index, action ->
+            for ((key, value) in action.effects) {
+                indicesByEffect.getOrPut(key to value) { mutableListOf() }.add(index)
+            }
+        }
+
+        val pending = ArrayDeque<Pair<String, ConditionDetermination>>()
+        pending.addAll(goal.preconditions.toList())
+        val retained = BooleanArray(actionList.size)
+        while (pending.isNotEmpty()) {
+            val needed = pending.removeFirst()
+            val producers = indicesByEffect.remove(needed) ?: continue
+            for (idx in producers) {
+                if (retained[idx]) continue
+                retained[idx] = true
+                pending.addAll(actionList[idx].preconditions.toList())
+            }
+        }
+
+        return actionList.filterIndexed { index, _ -> retained[index] }
     }
 
     /**
@@ -173,37 +251,25 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
     ): List<ConditionAction> {
         if (plan.isEmpty()) return plan
 
-        // Start with the goal conditions we need to satisfy
         val targetConditions = goal.preconditions.toMutableMap()
-
-        // Work backward from the end of the plan
         val keptActions = mutableListOf<ConditionAction>()
 
-        // Process actions in reverse
         for (action in plan.reversed()) {
             var isNecessary = false
-
-            // Check if this action establishes any needed condition
             for ((key, value) in action.effects) {
                 if (targetConditions[key] == value) {
                     isNecessary = true
-
-                    // Remove this condition from our targets (it's handled)
                     targetConditions.remove(key)
-
-                    // Add any preconditions this action needs
                     action.preconditions.forEach { (precKey, precValue) ->
                         targetConditions[precKey] = precValue
                     }
                 }
             }
-
             if (isNecessary) {
                 keptActions.add(action)
             }
         }
 
-        // Reverse back to the correct order
         return keptActions.reversed()
     }
 
@@ -221,21 +287,15 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
         val optimizedPlan = mutableListOf<ConditionAction>()
         var currentState = startState
 
-        // For each action in the plan
         for (action in plan) {
-            // Skip if action isn't achievable in current state
             if (!action.isAchievable(currentState)) continue
-
-            // Apply this action
             val nextState = currentState + action
-
-            // Check if this action makes progress toward the goal
             val progressMade = nextState != currentState &&
-                    action.effects.any { (key, value) ->
-                        goal.preconditions.containsKey(key) &&
-                                currentState.state[key] != goal.preconditions[key] &&
-                                (value == goal.preconditions[key] || key !in nextState.state)
-                    }
+                action.effects.any { (key, value) ->
+                    goal.preconditions.containsKey(key) &&
+                        currentState.state[key] != goal.preconditions[key] &&
+                        (value == goal.preconditions[key] || key !in nextState.state)
+                }
 
             if (progressMade) {
                 optimizedPlan.add(action)
@@ -243,10 +303,8 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
             }
         }
 
-        // Ensure our optimized plan still achieves the goal
         val finalState = simulatePlan(startState, optimizedPlan)
         if (!goal.isAchievable(finalState) && plan.isNotEmpty()) {
-            // Our optimization was too aggressive, return the original input plan
             return plan
         }
 
@@ -270,18 +328,56 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
     }
 
     /**
+     * Delete-relaxation heuristics naturally defer actions that consume a precondition
+     * (e.g. `hasMoney: TRUE -> FALSE`) behind independent lower-specificity actions because
+     * keeping the resource true lowers the relaxed estimate by one step. When two adjacent
+     * actions commute to the exact same [ConditionWorldState] and the second action consumes
+     * one of its own preconditions while having higher specificity (or lower cost at equal
+     * specificity), execute the ready resource-consuming action first.
+     */
+    private fun canonicalizeResourceConsumptionOrder(
+        plan: List<ConditionAction>,
+        startState: ConditionWorldState,
+    ): List<ConditionAction> {
+        if (plan.size < 2) return plan
+        val result = plan.toMutableList()
+        var changed = true
+        while (changed) {
+            changed = false
+            var state = startState
+            for (i in 0 until result.size - 1) {
+                val first = result[i]
+                val second = result[i + 1]
+                val secondConsumesPrecondition = second.preconditions.any { (k, v) ->
+                    k in second.effects && second.effects[k] != v
+                }
+                val shouldRunSecondFirst =
+                    (secondConsumesPrecondition && second.preconditions.size > first.preconditions.size) ||
+                        (second.preconditions.size == first.preconditions.size &&
+                            second.cost(startState) < first.cost(startState))
+                if (shouldRunSecondFirst && second.isAchievable(state)) {
+                    val afterSecond = state + second
+                    if (first.isAchievable(afterSecond) && (afterSecond + first) == (state + first) + second) {
+                        result[i] = second
+                        result[i + 1] = first
+                        changed = true
+                        break
+                    }
+                }
+                state += first
+            }
+        }
+        return result
+    }
+
+    /**
      * Performs a fast backward reachability analysis to determine if a goal is theoretically reachable.
-     * This check is conservative - it only returns false for OBVIOUSLY unreachable goals.
-     * If there's any doubt, it returns true and lets the A* search determine actual reachability.
-     *
-     * The key optimization: quickly detect when a goal requires an effect that no action can produce.
      */
     private fun isGoalReachable(
         startState: ConditionWorldState,
         actions: Collection<ConditionAction>,
         goal: ConditionGoal,
     ): Boolean {
-        // Build a set of all effects that actions can produce
         val producibleEffects = mutableSetOf<Pair<String, ConditionDetermination>>()
         for (action in actions) {
             for ((key, value) in action.effects) {
@@ -289,33 +385,16 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
             }
         }
 
-        // Check each goal precondition
         for ((key, value) in goal.preconditions) {
-            // If already satisfied in start state, skip
             if (startState.state[key] == value) {
                 continue
             }
-
-            // If no action can produce this effect, goal is unreachable
             if ((key to value) !in producibleEffects) {
                 return false
             }
         }
 
-        // Goal might be reachable - let A* determine for sure
         return true
-    }
-
-    /**
-     * Heuristic function that estimates the cost to reach the goal from the given state.
-     * This implementation counts the number of unsatisfied conditions.
-     * The heuristic is admissible (never overestimates) which ensures A* finds the optimal path.
-     */
-    private fun heuristic(
-        state: ConditionWorldState,
-        goal: ConditionGoal,
-    ): Double {
-        return goal.preconditions.count { (key, value) -> state.state[key] != value }.toDouble()
     }
 
     /**
@@ -340,24 +419,380 @@ internal class AStarGoapPlanner(worldStateDeterminer: WorldStateDeterminer) :
     }
 }
 
+private data class HeuristicEstimate(
+    val costLowerBound: Double,
+    val stepLowerBound: Int,
+)
+
+/**
+ * Admissible Landmark-Cut (LM-cut) delete-relaxation heuristic (Helmert & Domshlak, ICAPS 2009).
+ *
+ * Models each `(conditionName, ConditionDetermination)` pair as a propositional fact and iteratively
+ * extracts disjunctive action landmarks along justification-graph s-t cuts, partitioning operator
+ * costs so shared prerequisites (diamond DAGs) and multi-effect actions are never double-counted.
+ * Also computes a unit-cost step bound used strictly for tie-breaking among equal f-score states
+ * (such as zero-cost actions).
+ */
+private class LmCutHeuristic(
+    actions: List<ConditionAction>,
+    rawActionCosts: DoubleArray,
+    private val goal: ConditionGoal,
+) {
+    private val startFact = 0
+    private val factKeys: Array<String>
+    private val factValues: Array<ConditionDetermination>
+    private val goalFact: Int
+    private val totalFacts: Int
+
+    private val opPre: Array<IntArray>
+    private val opEff: Array<IntArray>
+    private val baseOpCosts: DoubleArray
+    private val unitOpCosts: DoubleArray
+    private val goalOpIndex: Int
+    private val totalOps: Int
+    private val consumersByFact: Array<IntArray>
+    private val producersOfFact: Array<IntArray>
+    private val allUnitCosts: Boolean
+    private val allZeroCosts: Boolean
+    private val maxHeapCapacity: Int
+
+    init {
+        val factIndexMap = LinkedHashMap<Pair<String, ConditionDetermination>, Int>()
+        fun internFact(key: String, value: ConditionDetermination): Int =
+            factIndexMap.getOrPut(key to value) { factIndexMap.size + 1 }
+
+        for (action in actions) {
+            for ((k, v) in action.preconditions) internFact(k, v)
+            for ((k, v) in action.effects) internFact(k, v)
+        }
+        for ((k, v) in goal.preconditions) internFact(k, v)
+
+        val domainFactCount = factIndexMap.size
+        factKeys = Array(domainFactCount + 1) { "" }
+        factValues = Array(domainFactCount + 1) { ConditionDetermination.FALSE }
+        for ((pair, idx) in factIndexMap) {
+            factKeys[idx] = pair.first
+            factValues[idx] = pair.second
+        }
+        goalFact = domainFactCount + 1
+        totalFacts = domainFactCount + 2
+
+        val preList = ArrayList<IntArray>(actions.size + 1)
+        val effList = ArrayList<IntArray>(actions.size + 1)
+        val costList = ArrayList<Double>(actions.size + 1)
+        val unitList = ArrayList<Double>(actions.size + 1)
+
+        for (i in actions.indices) {
+            val action = actions[i]
+            if (action.effects.isEmpty()) continue
+            val preIds = if (action.preconditions.isEmpty()) {
+                intArrayOf(startFact)
+            } else {
+                IntArray(action.preconditions.size).also { arr ->
+                    var pos = 0
+                    for ((k, v) in action.preconditions) {
+                        arr[pos++] = factIndexMap.getValue(k to v)
+                    }
+                }
+            }
+            val effIds = IntArray(action.effects.size).also { arr ->
+                var pos = 0
+                for ((k, v) in action.effects) {
+                    arr[pos++] = factIndexMap.getValue(k to v)
+                }
+            }
+            preList.add(preIds)
+            effList.add(effIds)
+            costList.add(maxOf(0.0, rawActionCosts[i]))
+            unitList.add(1.0)
+        }
+
+        goalOpIndex = preList.size
+        val goalPreIds = if (goal.preconditions.isEmpty()) {
+            intArrayOf(startFact)
+        } else {
+            IntArray(goal.preconditions.size).also { arr ->
+                var pos = 0
+                for ((k, v) in goal.preconditions) {
+                    arr[pos++] = factIndexMap.getValue(k to v)
+                }
+            }
+        }
+        preList.add(goalPreIds)
+        effList.add(intArrayOf(goalFact))
+        costList.add(0.0)
+        unitList.add(0.0)
+
+        totalOps = preList.size
+        opPre = preList.toTypedArray()
+        opEff = effList.toTypedArray()
+        baseOpCosts = costList.toDoubleArray()
+        unitOpCosts = unitList.toDoubleArray()
+
+        val tempConsumers = Array(totalFacts) { ArrayList<Int>() }
+        val tempProducers = Array(totalFacts) { ArrayList<Int>() }
+        for (op in 0 until totalOps) {
+            for (f in opPre[op]) {
+                tempConsumers[f].add(op)
+            }
+            for (e in opEff[op]) {
+                tempProducers[e].add(op)
+            }
+        }
+        consumersByFact = Array(totalFacts) { f -> tempConsumers[f].toIntArray() }
+        producersOfFact = Array(totalFacts) { f -> tempProducers[f].toIntArray() }
+        allUnitCosts = (0 until goalOpIndex).all { baseOpCosts[it] == 1.0 }
+        allZeroCosts = (0 until goalOpIndex).all { baseOpCosts[it] == 0.0 }
+        var edgeCount = 0
+        for (op in 0 until totalOps) {
+            edgeCount += opEff[op].size
+        }
+        maxHeapCapacity = totalFacts + edgeCount + 1
+    }
+
+    /**
+     * Returns an admissible `(costLowerBound, stepLowerBound)` pair for [state],
+     * or `null` if [goal] is unreachable from [state] even under delete relaxation.
+     */
+    fun estimate(state: ConditionWorldState): HeuristicEstimate? {
+        if (goal.isAchievable(state)) {
+            return HeuristicEstimate(0.0, 0)
+        }
+
+        val initialFacts = BooleanArray(totalFacts)
+        initialFacts[startFact] = true
+        val stateMap = state.state
+        for (idx in 1 until goalFact) {
+            if (stateMap[factKeys[idx]] == factValues[idx]) {
+                initialFacts[idx] = true
+            }
+        }
+
+        val stepBoundDouble = runLmCut(initialFacts, unitOpCosts)
+        if (stepBoundDouble.isInfinite()) {
+            return null
+        }
+        val stepBound = (stepBoundDouble + 0.5).toInt()
+        val costBound = when {
+            allUnitCosts -> stepBoundDouble
+            allZeroCosts -> 0.0
+            else -> {
+                val c = runLmCut(initialFacts, baseOpCosts)
+                if (c.isInfinite()) {
+                    return null
+                }
+                c
+            }
+        }
+        return HeuristicEstimate(costBound, stepBound)
+    }
+
+    private fun runLmCut(initialFacts: BooleanArray, initialCosts: DoubleArray): Double {
+        val opCosts = initialCosts.clone()
+        val hMax = DoubleArray(totalFacts)
+        val remPre = IntArray(totalOps)
+        val pcf = IntArray(totalOps)
+        val inGoalZone = BooleanArray(totalFacts)
+        val inBeforeZone = BooleanArray(totalFacts)
+        val queue = IntArray(totalFacts)
+        val heapFacts = IntArray(maxHeapCapacity)
+        val heapDists = DoubleArray(maxHeapCapacity)
+
+        var totalLowerBound = 0.0
+
+        while (true) {
+            // 1. Compute h_max and precondition-choice-function (pcf) via zero-allocation Dijkstra
+            hMax.fill(Double.POSITIVE_INFINITY)
+            for (op in 0 until totalOps) {
+                remPre[op] = opPre[op].size
+                pcf[op] = -1
+            }
+
+            var heapSize = 0
+            fun pushHeap(fact: Int, dist: Double) {
+                var idx = heapSize++
+                while (idx > 0) {
+                    val parent = (idx - 1) ushr 1
+                    if (heapDists[parent] <= dist) break
+                    heapFacts[idx] = heapFacts[parent]
+                    heapDists[idx] = heapDists[parent]
+                    idx = parent
+                }
+                heapFacts[idx] = fact
+                heapDists[idx] = dist
+            }
+
+            for (f in 0 until goalFact) {
+                if (initialFacts[f]) {
+                    hMax[f] = 0.0
+                    pushHeap(f, 0.0)
+                }
+            }
+
+            while (heapSize > 0) {
+                val topFact = heapFacts[0]
+                val topDist = heapDists[0]
+                heapSize--
+                if (heapSize > 0) {
+                    val lastFact = heapFacts[heapSize]
+                    val lastDist = heapDists[heapSize]
+                    var idx = 0
+                    val half = heapSize ushr 1
+                    while (idx < half) {
+                        var child = (idx shl 1) + 1
+                        val right = child + 1
+                        if (right < heapSize && heapDists[right] < heapDists[child]) {
+                            child = right
+                        }
+                        if (lastDist <= heapDists[child]) break
+                        heapFacts[idx] = heapFacts[child]
+                        heapDists[idx] = heapDists[child]
+                        idx = child
+                    }
+                    heapFacts[idx] = lastFact
+                    heapDists[idx] = lastDist
+                }
+
+                if (topDist > hMax[topFact]) continue
+
+                for (op in consumersByFact[topFact]) {
+                    val left = remPre[op] - 1
+                    remPre[op] = left
+                    if (left == 0) {
+                        var bestPre = opPre[op][0]
+                        var bestPreCost = hMax[bestPre]
+                        for (i in 1 until opPre[op].size) {
+                            val candidate = opPre[op][i]
+                            val candidateCost = hMax[candidate]
+                            if (candidateCost > bestPreCost) {
+                                bestPreCost = candidateCost
+                                bestPre = candidate
+                            }
+                        }
+                        pcf[op] = bestPre
+                        val targetCost = bestPreCost + opCosts[op]
+                        for (e in opEff[op]) {
+                            if (targetCost < hMax[e]) {
+                                hMax[e] = targetCost
+                                pushHeap(e, targetCost)
+                            }
+                        }
+                    }
+                }
+            }
+
+            val goalHMax = hMax[goalFact]
+            if (goalHMax.isInfinite()) {
+                return Double.POSITIVE_INFINITY
+            }
+            if (goalHMax <= ZERO_EPS) {
+                return totalLowerBound
+            }
+
+            // 2. Build goal zone N*: facts reaching goalFact via zero-cost pcf edges
+            inGoalZone.fill(false)
+            var head = 0
+            var tail = 0
+            inGoalZone[goalFact] = true
+            queue[tail++] = goalFact
+            while (head < tail) {
+                val fact = queue[head++]
+                for (op in producersOfFact[fact]) {
+                    if (remPre[op] == 0 && opCosts[op] == 0.0) {
+                        val preFact = pcf[op]
+                        if (preFact >= 0 && !inGoalZone[preFact]) {
+                            inGoalZone[preFact] = true
+                            queue[tail++] = preFact
+                        }
+                    }
+                }
+            }
+
+            // 3. Build before-goal zone N^0: facts reachable from initialFacts in G_pcf without entering N*
+            inBeforeZone.fill(false)
+            head = 0
+            tail = 0
+            for (f in 0 until goalFact) {
+                if (initialFacts[f] && !inGoalZone[f]) {
+                    inBeforeZone[f] = true
+                    queue[tail++] = f
+                }
+            }
+            while (head < tail) {
+                val fact = queue[head++]
+                for (op in consumersByFact[fact]) {
+                    if (remPre[op] == 0 && pcf[op] == fact) {
+                        for (e in opEff[op]) {
+                            if (!inGoalZone[e] && !inBeforeZone[e]) {
+                                inBeforeZone[e] = true
+                                queue[tail++] = e
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Extract landmark cut L: operators with pcf[op] in N^0 and at least one effect in N*
+            val cutOps = ArrayList<Int>()
+            var minCutCost = Double.POSITIVE_INFINITY
+            for (op in 0 until goalOpIndex) {
+                if (remPre[op] == 0 && inBeforeZone[pcf[op]]) {
+                    var entersGoalZone = false
+                    for (e in opEff[op]) {
+                        if (inGoalZone[e]) {
+                            entersGoalZone = true
+                            break
+                        }
+                    }
+                    if (entersGoalZone) {
+                        cutOps.add(op)
+                        if (opCosts[op] < minCutCost) {
+                            minCutCost = opCosts[op]
+                        }
+                    }
+                }
+            }
+
+            if (cutOps.isEmpty() || minCutCost <= ZERO_EPS || minCutCost.isInfinite()) {
+                return totalLowerBound
+            }
+
+            totalLowerBound += minCutCost
+            for (op in cutOps) {
+                val updated = opCosts[op] - minCutCost
+                opCosts[op] = if (updated <= ZERO_EPS) 0.0 else updated
+            }
+        }
+    }
+
+    companion object {
+        private const val ZERO_EPS = 1e-12
+    }
+}
+
 /**
  * Represents a node in the A* search algorithm.
- * Contains the state, its g-score (cost from start), and h-score (heuristic estimate to goal).
+ * Prioritized by `fScore = gScore + hScore`, breaking ties toward lower `hScore`
+ * (closer to goal), fewer remaining delete-relaxed steps, and finally FIFO insertion order
+ * (which preserves the specificity ordering of actions).
  */
 private class SearchNode(
     val state: ConditionWorldState,
     val gScore: Double,
     val hScore: Double,
+    private val estimatedSteps: Int,
+    private val sequence: Long,
 ) : Comparable<SearchNode> {
-    // Calculate f-score (total estimated cost to goal)
-    private val fScore: Double = gScore + hScore
+    val fScore: Double = gScore + hScore
 
     override fun compareTo(other: SearchNode): Int {
-        return when {
-            fScore < other.fScore -> -1
-            fScore > other.fScore -> 1
-            else -> 0
-        }
+        val fCmp = fScore.compareTo(other.fScore)
+        if (fCmp != 0) return fCmp
+        val hCmp = hScore.compareTo(other.hScore)
+        if (hCmp != 0) return hCmp
+        val stepCmp = estimatedSteps.compareTo(other.estimatedSteps)
+        if (stepCmp != 0) return stepCmp
+        return sequence.compareTo(other.sequence)
     }
 
     override fun equals(other: Any?): Boolean {
@@ -366,7 +801,5 @@ private class SearchNode(
         return state == other.state
     }
 
-    override fun hashCode(): Int {
-        return state.hashCode()
-    }
+    override fun hashCode(): Int = state.hashCode()
 }
