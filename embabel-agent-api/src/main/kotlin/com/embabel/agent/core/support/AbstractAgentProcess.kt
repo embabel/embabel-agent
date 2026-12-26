@@ -659,6 +659,15 @@ abstract class AbstractAgentProcess(
         } catch (e: TerminateAgentException) {
             logger.info("Action {} requested agent termination: {}", action.name, e.reason)
             ActionStatus(Duration.between(timestamp, Instant.now()), ActionStatusCode.AGENT_TERMINATED)
+        } catch (e: ReplanRequestedException) {
+            // Count the attempt, so an action that keeps asking for a replan
+            // is still bounded by the EarlyTerminationPolicy (maxActions by default).
+            _history += ActionInvocation(
+                actionName = action.name,
+                timestamp = timestamp,
+                runningTime = Duration.between(timestamp, Instant.now()),
+            )
+            throw e
         }
         val runningTime = Duration.between(timestamp, Instant.now())
         _history += ActionInvocation(
