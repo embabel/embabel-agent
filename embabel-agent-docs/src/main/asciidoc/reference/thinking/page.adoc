@@ -408,6 +408,25 @@ a| `LOW`, `MEDIUM` and `HIGH` are sent as the Gemini `thinkingLevel` of the same
 | Ignored.
 |===
 
+==== Native reasoning in model catalogues
+
+Set provider defaults under `native_support_defaults.reasoning` and override individual fields under a model's `native_support.reasoning`.
+An omitted field inherits its provider default. If neither declares it, the capability is unknown.
+
+[cols="1,3",options="header"]
+|===
+|Field |Meaning
+|`supported` |Whether the model supports native reasoning.
+|`returned` |What the configured API can expose when requested. Use `full` for reasoning text, `summary` for a summary, or `none` when the API exposes neither.
+|`can_be_disabled` |Whether the caller can stop the model from reasoning. Hiding reasoning text alone does not qualify.
+|`effort_levels` |The effort values accepted by the model, in lowercase. A model list replaces the provider list. Use `[]` to clear it.
+|===
+
+Explicit `false` overrides `true`.
+For example, the OpenAI catalogue lists `gpt-6.2-astra` as accepting `max` but not `none`, while `gpt-5.4-mini` accepts `none` but stops at `xhigh`.
+These declarations describe capabilities. Provider converters still decide how to map effort and token budgets to requests.
+Declaring `returned: summary` does not enable summary extraction.
+
 ==== Provider Notes
 
 Embabel exposes thinking through a provider-neutral API (`PromptRunner.thinking()` /

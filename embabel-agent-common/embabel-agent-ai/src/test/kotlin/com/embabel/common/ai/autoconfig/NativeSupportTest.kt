@@ -15,6 +15,7 @@
  */
 package com.embabel.common.ai.autoconfig
 
+import com.embabel.common.ai.model.ReasoningEffort
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Nested
@@ -24,6 +25,41 @@ import java.time.LocalDate
 class NativeSupportTest {
 
     private val objectMapper = jacksonObjectMapper()
+
+    @Nested
+    inner class ReasoningTests {
+        private val defaults = NativeSupport(
+            reasoning = NativeReasoningCapability(true, ReasoningContent.FULL, true, setOf(ReasoningEffort.HIGH)),
+        )
+
+        @Test
+        fun `omitted fields inherit while false and empty efforts override`() {
+            val override = NativeReasoningCapability(supported = false, canBeDisabled = false, effortLevels = emptySet())
+            assertEquals(override.copy(returned = ReasoningContent.FULL), NativeSupport(reasoning = override).merge(defaults)?.reasoning)
+            assertEquals(defaults, NativeSupport().merge(defaults))
+            assertNull(NativeSupport().reasoning)
+        }
+
+        @Test
+        fun `model efforts replace provider efforts`() {
+            val levels = setOf(ReasoningEffort.LOW)
+            val model = NativeSupport(reasoning = NativeReasoningCapability(effortLevels = levels))
+            assertEquals(defaults.reasoning?.copy(effortLevels = levels), model.merge(defaults)?.reasoning)
+        }
+
+        @Test
+        fun `legacy JVM constructor and copy signatures remain callable`() {
+            val type = NativeSupport::class.java
+            val output = NativeStructuredOutputCapability::class.java
+            val mask = Int::class.javaPrimitiveType
+            val marker = kotlin.jvm.internal.DefaultConstructorMarker::class.java
+            assertEquals(NativeSupport(), type.getConstructor(output).newInstance(null))
+            assertEquals(NativeSupport(), type.getConstructor(output, mask, marker).newInstance(null, 1, null))
+            assertEquals(defaults, type.getMethod("copy", output).invoke(defaults, null))
+            val copyDefault = type.getMethod("copy\$default", type, output, mask, Any::class.java)
+            assertEquals(defaults, copyDefault.invoke(null, defaults, null, 1, null))
+        }
+    }
 
     @Nested
     inner class NativeSupportDefaultsTests {

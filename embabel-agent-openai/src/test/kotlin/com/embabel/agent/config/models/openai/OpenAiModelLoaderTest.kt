@@ -16,6 +16,8 @@
 package com.embabel.agent.config.models.openai
 
 import com.embabel.agent.api.models.OpenAiModels
+import com.embabel.common.ai.autoconfig.ReasoningContent
+import com.embabel.common.ai.model.ReasoningEffort
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -573,6 +575,66 @@ class OpenAiModelLoaderTest {
     inner class NativeSupportTests {
 
         @Test
+        fun `reasoning defaults survive partial overrides alongside structured output`() {
+            val models = loaderFor(
+                """
+                native_support_defaults:
+                  reasoning:
+                    supported: true
+                    returned: full
+                    can_be_disabled: true
+                    effort_levels: [low, high]
+                models:
+                  - name: partial
+                    model_id: partial
+                    native_support:
+                      structured_output:
+                        strict: true
+                      reasoning:
+                        returned: none
+                        can_be_disabled: false
+                  - name: cleared
+                    model_id: cleared
+                    native_support:
+                      reasoning:
+                        effort_levels: []
+                """.trimIndent()
+            ).loadAutoConfigMetadata().effectiveModels().associateBy { it.name }
+            val partial = requireNotNull(models.getValue("partial").nativeSupport)
+            assertEquals(true, partial.structuredOutput?.strict)
+            assertEquals(true, partial.reasoning?.supported)
+            assertEquals(false, partial.reasoning?.canBeDisabled)
+            assertEquals(ReasoningContent.NONE, partial.reasoning?.returned)
+            assertEquals(setOf(ReasoningEffort.LOW, ReasoningEffort.HIGH), partial.reasoning?.effortLevels)
+            val cleared = models.getValue("cleared").nativeSupport?.reasoning
+            assertEquals(ReasoningContent.FULL, cleared?.returned)
+            assertEquals(emptySet<ReasoningEffort>(), cleared?.effortLevels)
+        }
+
+        @Test
+        fun `shipped catalogue distinguishes reasoning models from GPT 4 models`() {
+            val models = shippedCatalogue.effectiveModels().associateBy { it.modelId }
+            val mini = requireNotNull(models.getValue("gpt-5.4-mini").nativeSupport?.reasoning)
+            assertEquals(true, mini.supported)
+            assertEquals(true, mini.canBeDisabled)
+            assertEquals(ReasoningContent.SUMMARY, mini.returned)
+            assertEquals(
+                setOf("none", "low", "medium", "high", "xhigh"),
+                mini.effortLevels?.map { it.value }?.toSet(),
+            )
+            val astra = requireNotNull(models.getValue("gpt-6.2-astra").nativeSupport?.reasoning)
+            assertEquals(false, astra.canBeDisabled)
+            assertEquals(true, astra.effortLevels?.contains(ReasoningEffort.MAX))
+            assertEquals(false, astra.effortLevels?.contains(ReasoningEffort.NONE))
+            val chat = requireNotNull(models.getValue("gpt-5.1").nativeSupport?.reasoning)
+            assertEquals(ReasoningContent.NONE, chat.returned)
+            assertEquals(false, chat.effortLevels?.contains(ReasoningEffort.XHIGH))
+            for (id in listOf("gpt-4.1", "gpt-4.1-mini", "gpt-4o", "gpt-4o-mini")) {
+                assertEquals(false, models.getValue(id).nativeSupport?.reasoning?.supported, id)
+            }
+        }
+
+        @Test
         fun `default YAML loads native structured-output metadata for chat models`() {
             val structuredOutput = assertPresent(
                 shippedCatalogue.nativeSupportDefaults?.structuredOutput,
@@ -589,7 +651,7 @@ class OpenAiModelLoaderTest {
             assertEquals(
                 "response_format",
                 effectiveModel.nativeSupport?.structuredOutput?.strategy,
-                "A model declaring no native_support of its own inherits the defaults",
+                "A model declaring only reasoning inherits structured output",
             )
         }
 
@@ -694,6 +756,22 @@ class OpenAiModelLoaderTest {
             assertNull(model.nativeSupport)
         }
 
+        @Test
+        fun `structured output alone implies nothing about reasoning`() {
+            val model = loaderFor(
+                """
+                native_support_defaults:
+                  structured_output:
+                    supported: true
+                models:
+                  - name: legacy
+                    model_id: legacy
+                """.trimIndent()
+            ).loadAutoConfigMetadata().effectiveModels().single()
+            assertEquals(true, model.nativeSupport?.structuredOutput?.supported)
+            assertNull(model.nativeSupport?.reasoning)
+        }
+
         /**
          * The kebab-case spellings are wired through [com.fasterxml.jackson.annotation.JsonAlias]
          * rather than the snake_case naming strategy, so they need their own coverage.
@@ -706,6 +784,9 @@ class OpenAiModelLoaderTest {
                   - name: alias-model
                     model_id: gpt-alias
                     native-support:
+                      reasoning:
+                        can-be-disabled: false
+                        effort-levels: [medium, xhigh]
                       structured-output:
                         strategy: response_format
                         prompt-instructions: suppress
@@ -718,6 +799,8 @@ class OpenAiModelLoaderTest {
             )
             assertEquals("response_format", structuredOutput.strategy)
             assertEquals("suppress", structuredOutput.promptInstructions)
+            assertEquals(false, model.nativeSupport?.reasoning?.canBeDisabled)
+            assertEquals(setOf(ReasoningEffort.MEDIUM, ReasoningEffort.XHIGH), model.nativeSupport?.reasoning?.effortLevels)
         }
     }
 

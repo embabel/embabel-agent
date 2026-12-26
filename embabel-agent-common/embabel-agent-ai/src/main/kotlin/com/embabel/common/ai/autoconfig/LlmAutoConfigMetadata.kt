@@ -16,8 +16,11 @@
 package com.embabel.common.ai.autoconfig
 
 import com.embabel.common.ai.model.PerTokenPricingModel
+import com.embabel.common.ai.model.ReasoningEffort
 import com.fasterxml.jackson.annotation.JsonAlias
+import com.fasterxml.jackson.annotation.JsonProperty
 import java.time.LocalDate
+import kotlin.jvm.internal.DefaultConstructorMarker
 
 /**
  * Provider-native feature support for a model.
@@ -27,20 +30,71 @@ import java.time.LocalDate
  * Provider-specific configurers read this metadata and translate Embabel
  * requests into provider options or payload JSON.
  */
-data class NativeSupport(
+data class NativeSupport @JvmOverloads constructor(
     /**
      * Native structured-output support, if this model/provider can receive a
      * schema through provider payload/options instead of prompt text alone.
      */
     @param:JsonAlias("structured-output")
     val structuredOutput: NativeStructuredOutputCapability? = null,
+    val reasoning: NativeReasoningCapability? = null,
 ) {
+    // Preserve the original Kotlin default constructor and data class copy descriptors.
+    @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+    constructor(structuredOutput: NativeStructuredOutputCapability?, mask: Int, marker: DefaultConstructorMarker?) :
+            this(if (mask and 1 != 0) null else structuredOutput, null)
+
+    fun copy(structuredOutput: NativeStructuredOutputCapability?): NativeSupport = copy(structuredOutput, reasoning)
+
+    companion object {
+        @JvmStatic
+        @JvmName("copy\$default")
+        @Deprecated("Binary compatibility", level = DeprecationLevel.HIDDEN)
+        fun copyDefault(
+            self: NativeSupport,
+            structuredOutput: NativeStructuredOutputCapability?,
+            mask: Int,
+            marker: Any?,
+        ): NativeSupport = self.copy(if (mask and 1 != 0) self.structuredOutput else structuredOutput)
+    }
+
     fun merge(defaults: NativeSupport?): NativeSupport? {
         if (defaults == null) {
             return this
         }
         return NativeSupport(
             structuredOutput = structuredOutput?.merge(defaults.structuredOutput) ?: defaults.structuredOutput,
+            reasoning = reasoning?.merge(defaults.reasoning) ?: defaults.reasoning,
+        )
+    }
+}
+
+/** Reasoning content the provider can expose to the caller. */
+enum class ReasoningContent {
+    @JsonProperty("full") FULL,
+    @JsonProperty("summary") SUMMARY,
+    @JsonProperty("none") NONE,
+}
+
+/**
+ * Null fields inherit provider defaults. An empty [effortLevels] clears inherited levels.
+ * [canBeDisabled] means reasoning can be stopped, independently of what is [returned].
+ */
+data class NativeReasoningCapability(
+    val supported: Boolean? = null,
+    val returned: ReasoningContent? = null,
+    @param:JsonAlias("can-be-disabled")
+    val canBeDisabled: Boolean? = null,
+    @param:JsonAlias("effort-levels")
+    val effortLevels: Set<ReasoningEffort>? = null,
+) {
+    fun merge(defaults: NativeReasoningCapability?): NativeReasoningCapability {
+        if (defaults == null) return this
+        return NativeReasoningCapability(
+            supported = supported ?: defaults.supported,
+            returned = returned ?: defaults.returned,
+            canBeDisabled = canBeDisabled ?: defaults.canBeDisabled,
+            effortLevels = effortLevels ?: defaults.effortLevels,
         )
     }
 }

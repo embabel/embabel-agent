@@ -21,6 +21,7 @@ import com.embabel.common.ai.model.ModelSelectionCriteria.Companion.byRole
 import com.embabel.common.ai.model.spi.InternalExtensionApi
 import com.embabel.common.core.types.HasInfoString
 import com.embabel.common.util.indent
+import com.fasterxml.jackson.annotation.JsonAlias
 import com.fasterxml.jackson.annotation.JsonIgnore
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.annotation.JsonProperty
@@ -174,7 +175,12 @@ class Thinking private constructor(
  * - Other providers ignore it.
  */
 enum class ReasoningEffort {
-    NONE, LOW, MEDIUM, HIGH, XHIGH, MAX;
+    @JsonAlias("none") NONE,
+    @JsonAlias("low") LOW,
+    @JsonAlias("medium") MEDIUM,
+    @JsonAlias("high") HIGH,
+    @JsonAlias("xhigh") XHIGH,
+    @JsonAlias("max") MAX;
 
     /** The level as providers name it on the wire, e.g. `low`. */
     val value: String get() = name.lowercase()
