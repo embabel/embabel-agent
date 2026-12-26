@@ -907,6 +907,7 @@ The A2A specification defines how a server declares extensions and how a client 
 . Read the server's agent card. Its `capabilities.extensions` lists every extension the server supports, each with its URI, a description, and whether it is required.
 . Ask for the extensions you want by sending their URIs, comma-separated, in the `A2A-Extensions` header of the `message/send` or `message/stream` request.
 The A2A 0.3 name, `X-A2A-Extensions`, is accepted too.
+`EmbabelA2AClient` does this for you for the client extensions registered with it; see *Writing an extension*.
 . Check the response header of the same name: it lists the extensions the server activated.
 An extension missing from it was not applied to this request.
 
@@ -925,7 +926,8 @@ Several extensions are listed comma-separated in one header.
 . It matches the requested URIs against the extensions its card declares.
 A URI it does not declare is ignored, as the specification asks: the request is handled as if it had not been sent, with no error and no echo.
 . It activates each matched extension for this request only, in `@Order` order.
-. Each activated extension can adjust the options of the agent run before it starts, and the finished task before it is returned and stored, so a later `tasks/get` returns the same task.
+. Each activated extension can adjust the options of the agent run before it starts, and the finished task before it is returned and stored.
+After `message/send`, a later `tasks/get` returns that task.
 . On `message/stream`, a stream ends with a status update rather than a task, so when an extension is active the stream also sends the result artifact, as an artifact-update event just before the final status.
 Without an active extension, the stream is unchanged.
 . When the request ends, successfully or not, every activated extension is closed, in reverse order.
@@ -948,13 +950,24 @@ It returns a `Session`.
 It is always called; a failure to close is logged and does not change the response.
 
 Every session method has a default that changes nothing, so a session overrides only what it needs.
+
+_Client side._ To act on responses from remote agents, implement `A2AClientExtension` (package `com.embabel.agent.a2a.client.spi`) and register it as a bean, or pass it to `EmbabelA2AClient`.
+
+* `uri`: the extension's URI.
+* `activateFor(remoteCard)`: called before each call to a remote agent whose card declares `uri`; return `true` to ask for the extension on this call.
+* `onResponse(task)`: receives the task the remote agent returned, for a call that asked for the extension.
+A failure is logged and does not fail the call.
+
+The client sends the header under the name the remote agent understands: `X-A2A-Extensions` for an A2A 0.x card, `A2A-Extensions` otherwise.
+Both methods run on the calling thread.
+
 Extensions can also be passed directly to `EmbabelServerGoalsAgentCardHandler` and, for the client side (`A2AClientExtension`), to `EmbabelA2AClient` when you construct them yourself.
 If an extension fails to activate, the sessions already started for that request are closed and the request fails with an internal error.
 
 *Reasoning extension*
 
 The reasoning extension (`https://embabel.com/a2a/ext/reasoning/v1`) returns the reasoning an agent produced while handling a request.
-It is off by default; with Spring, turn it on with:
+It is off by default; with Spring, this setting turns on both the server side and the client side:
 
 [source,yaml]
 ----
@@ -975,9 +988,9 @@ Whether the thinking is native or prompt-based is the agent's choice, and each t
 Calls made without thinking add nothing.
 * *Where it appears.* In the result artifact's `metadata`, under the extension's URI, and the artifact's `extensions` lists the URI.
 The artifact's parts, the output itself, are unchanged.
+In a stream, it is in the artifact of the artifact-update event sent before the final status.
 * *What it contains.* One node for the whole run: `agent` (the agent that handled the request), `contextId` and `taskId` (the A2A task it answers), `steps` (one per LLM call: `seq`, `action`, `model`, `blocks`) and `children` (the nodes returned by the remote A2A agents it called).
 `seq` numbers steps and children from one counter, in the order they were recorded.
-
 * *Remote agents.* When an agent calls another A2A agent through `EmbabelA2AClient` while handling a request that records reasoning, the client asks for the extension if the remote card declares it, and adds the node the remote agent returns as a child.
 A node that is not well formed, is larger than 1 MiB as JSON, or is more than 16 levels deep is dropped with a warning; the call itself is unaffected.
 
