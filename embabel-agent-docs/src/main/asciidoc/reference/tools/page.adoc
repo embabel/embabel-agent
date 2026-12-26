@@ -1617,6 +1617,54 @@ This approach has key advantages:
 * **Extensible**: New behaviors can be added without framework changes
 * **Type-safe**: Generic decorators like `ArtifactSinkingTool<T>` preserve type information
 
+[[reference.tools__async-tool]]
+==== AsyncTool: Slow Tools in the Background (experimental)
+
+Some tools take minutes, for example rendering an image.
+If the LLM waits for them, the tool loop can hit the LLM timeout and retry, and the tool runs twice.
+`AsyncTool` wraps such a tool so it runs in the background:
+
+. The LLM calls the tool.
+. `AsyncTool` starts the real tool on the platform's `Asyncer` and answers at once with a pending reply and a call id.
+. The tool loop goes on without waiting.
+. When the tool finishes, times out or is cancelled, your listener gets an `AsyncToolCompletion` with the same call id.
+. You pass `completion.toUserMessage()` to the LLM in a new call, so it can tell the user the result.
+
+[source,kotlin]
+----
+val renderImage = AsyncTool(
+    delegate = slowRenderImageTool,
+    asyncer = asyncer, // the platform's Asyncer bean
+    listener = { completion -> continueChat(completion.toUserMessage()) }, // your follow-up LLM call
+)
+----
+
+[source,java]
+----
+AsyncTool renderImage = new AsyncTool(
+        slowRenderImageTool,
+        asyncer, // the platform's Asyncer bean
+        completion -> continueChat(completion.toUserMessage())); // your follow-up LLM call
+----
+
+===== Repeated calls
+
+If the LLM calls the tool again while an earlier call is still running, the tool does not start a second run.
+It returns the same call id as the first call.
+By default, all calls from one agent process share one slot.
+You can choose to give each different input its own slot instead (`onePendingPerTool = false`).
+If the earlier call was cancelled but has not stopped yet, the new call gets an error.
+If the tool failed a moment ago in the same agent process, a new call gets an error for a short time (`failureCooldown`, 30 seconds by default), so the LLM does not loop on a failing tool.
+
+Example: the LLM asks `render_image("cat")` and gets "pending, id r1".
+It asks again before the image is ready and gets "pending, id r1" again, with no second render.
+
+===== Timeout and cancel
+
+A run is stopped after `timeout` (5 minutes by default; `null` for none), or when you call `cancel(callId)`.
+Stopping interrupts the tool, so the tool must react to interrupts to really stop.
+The listener then gets `AsyncToolResult.Timeout` or `AsyncToolResult.Cancelled`.
+
 [[subagent-tool]]
 ==== Subagent: Agent Handoffs as Tools
 
