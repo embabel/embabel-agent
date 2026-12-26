@@ -349,7 +349,7 @@ internal class StreamingLlmOperationsImpl(
             toolDecorator = injectedToolDecorator,
             toolCallInspectors = interaction.toolCallInspectors,
             toolCallContext = toolCallContext,
-            toolNotFoundPolicy = interaction.toolNotFoundPolicy ?: AutoCorrectionPolicy(),
+            toolNotFoundPolicy = interaction.toolNotFoundPolicy?.forNewLoop() ?: AutoCorrectionPolicy(),
         )
     }
 

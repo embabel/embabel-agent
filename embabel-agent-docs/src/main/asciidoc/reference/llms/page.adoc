@@ -134,7 +134,7 @@ When the LLM calls a tool by a name that doesn't exist in the available set, the
 
 Two built-in policies are provided:
 
-- **`AutoCorrectionPolicy`** (default) — feeds the error back to the LLM so it can self-correct. Uses case-insensitive fuzzy matching to suggest corrections for hallucinated tool names (e.g., `ragbot_vectorSearch` → suggests `vectorSearch`). When multiple candidates match, all are listed. Throws `ToolNotFoundException` after 3 consecutive failures.
+- **`AutoCorrectionPolicy`** (default) — feeds the error back to the LLM so it can self-correct. Uses case-insensitive fuzzy matching to suggest corrections for hallucinated tool names (e.g., `ragbot_vectorSearch` → suggests `vectorSearch`). When multiple candidates match, all are listed. By default, each tool loop allows 3 retries and throws `ToolNotFoundException` on the fourth consecutive miss.
 - **`ImmediateThrowPolicy`** — throws `ToolNotFoundException` immediately.
 
 The system-wide default is `AutoCorrectionPolicy`, provided as a Spring bean with `@ConditionalOnMissingBean`.
