@@ -30,7 +30,6 @@ import com.embabel.agent.spi.support.DefaultToolDecorator
 import com.embabel.agent.spi.support.EndlessToolCallSender
 import com.embabel.agent.spi.support.ExecutorAsyncer
 import com.embabel.agent.spi.support.FakeChatModel
-import com.embabel.agent.spi.support.LlmDataBindingProperties
 import com.embabel.agent.spi.support.TestableToolLoopLlmOperations
 import com.embabel.agent.spi.support.springai.SpringAiLlmService
 import com.embabel.agent.support.SimpleTestAgent
@@ -78,8 +77,6 @@ class AgenticToolMaxIterationsTest {
                 ExecutorAsyncer(Executors.newCachedThreadPool()),
                 AutoCorrectionPolicy(),
             ),
-            // One attempt: the data-binding retry would rerun a loop that hit its cap.
-            dataBindingProperties = LlmDataBindingProperties(maxAttempts = 1),
         )
         val platform = IntegrationTestUtils.dummyAgentPlatform(llmOperations = llmOperations)
         AgentProcess.set(platform.createAgentProcess(SimpleTestAgent, ProcessOptions(), emptyMap()))
