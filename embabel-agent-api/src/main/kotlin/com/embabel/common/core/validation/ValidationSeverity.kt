@@ -15,9 +15,15 @@
  */
 package com.embabel.common.core.validation
 
-enum class ValidationSeverity {
-    ERROR,
-    CRITICAL,
-    WARNING,
-    INFO
+/**
+ * How serious a validation error is.
+ *
+ * @param rank higher is more serious: CRITICAL > ERROR > WARNING > INFO.
+ * Compare severities by rank, not by declaration order.
+ */
+enum class ValidationSeverity(val rank: Int) {
+    ERROR(3),
+    CRITICAL(4),
+    WARNING(2),
+    INFO(1),
 }

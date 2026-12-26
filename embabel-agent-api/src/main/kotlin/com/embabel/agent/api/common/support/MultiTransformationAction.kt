@@ -21,6 +21,10 @@ import com.embabel.agent.api.common.Transformation
 import com.embabel.agent.api.common.TransformationActionContext
 import com.embabel.agent.api.event.StateTransitionEvent
 import com.embabel.agent.core.*
+import com.embabel.agent.api.action.ActionInterceptionContext
+import com.embabel.agent.api.action.ActionInterceptor
+import com.embabel.agent.api.action.ActionInterceptorException
+import com.embabel.agent.api.tool.ToolControlFlowSignal
 import com.embabel.agent.core.support.AbstractAction
 import com.embabel.plan.CostComputation
 
@@ -76,6 +80,13 @@ class MultiTransformationAction<O : Any>(
                 ?: throw IllegalArgumentException("Input ${it.name} of type ${it.type} not found in process context")
         }
         logger.debug("Resolved action {} inputs {}", name, inputValues)
+        val interceptors = processContext.platformServices.actionInterceptors().filter { intercept { it.appliesTo(this) } }
+        val interceptionContext = ActionInterceptionContext(
+            action = this,
+            inputs = inputValues,
+            processContext = processContext,
+        )
+        interceptors.forEach { intercept { it.beforeAction(interceptionContext) } }
         val output = block.transform(
             TransformationActionContext(
                 input = inputValues,
@@ -85,6 +96,7 @@ class MultiTransformationAction<O : Any>(
                 action = this,
             )
         )
+        interceptors.forEach { intercept { it.afterAction(interceptionContext, output) } }
 
         if (output != null) {
             if (clearBlackboard) {
@@ -156,6 +168,20 @@ class MultiTransformationAction<O : Any>(
         } else {
             logger.debug("Adding output of action {}: {}", name, output)
             processContext.agentProcess += output
+        }
+    }
+
+    /**
+     * Calls an [ActionInterceptor] so that its failure is never retried: a control flow signal
+     * (such as a replan request) or an already non-retryable exception is rethrown as is, anything
+     * else is wrapped in [ActionInterceptorException].
+     */
+    private fun <T> intercept(call: () -> T): T {
+        try {
+            return call()
+        } catch (e: Exception) {
+            if (e is ToolControlFlowSignal || e is NonRetryable) throw e
+            throw ActionInterceptorException(name, e)
         }
     }
 
