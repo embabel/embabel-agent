@@ -21,7 +21,15 @@ import com.embabel.agent.api.common.autonomy.Autonomy;
 import com.embabel.agent.api.streaming.StreamingPromptRunnerBuilder;
 import com.embabel.agent.autoconfigure.models.ollama.AgentOllamaAutoConfiguration;
 import com.embabel.agent.spi.LlmService;
+import com.embabel.agent.spi.loop.streaming.LlmInferenceStreamEvent;
+import com.embabel.agent.spi.loop.streaming.LlmMessageStreamer;
+import com.embabel.agent.spi.loop.streaming.StreamingToolLoop;
 import com.embabel.agent.spi.support.springai.SpringAiLlmService;
+import com.embabel.chat.Message;
+import com.embabel.chat.ToolResultMessage;
+import com.embabel.chat.UserMessage;
+import com.embabel.common.ai.model.LlmOptions;
+import com.embabel.common.ai.model.Thinking;
 import com.embabel.common.core.streaming.StreamingEvent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
@@ -29,12 +37,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import reactor.core.publisher.Flux;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
 import java.util.List;
@@ -162,6 +172,57 @@ class LLMOllamaStreamingBuilderIT {
         Short convertFromCelsiusToFahrenheit(Short inputTemp) {
             return (short) ((inputTemp * 2) +32);
         }
+    }
+
+    @Test
+    void streamsNativeThinkingBeforeAndAfterToolExecution(
+            @Value("${ollama.model:qwen3:latest}") String model,
+            @Value("${ollama.streaming.timeout-seconds:150}") long timeoutSeconds) {
+        LlmOptions options = LlmOptions.withModel(model)
+                .withTemperature(0.0)
+                .withThinking(Thinking.withTokenBudget(2048));
+        LlmMessageStreamer delegate = llms.stream()
+                .filter(llm -> model.equals(llm.getName()))
+                .findFirst().orElseThrow().createMessageStreamer(options);
+        List<String> order = new CopyOnWriteArrayList<>();
+        StringBuilder answer = new StringBuilder();
+        // Observe the typed events before the raw tool loop flattens them to strings.
+        LlmMessageStreamer observer = new LlmMessageStreamer() {
+            @Override
+            public Flux<String> stream(List<? extends Message> messages,
+                    List<? extends com.embabel.agent.api.tool.Tool> tools,
+                    List<? extends com.embabel.agent.api.tool.callback.ToolCallInspector> inspectors) {
+                return delegate.stream(messages, tools, inspectors);
+            }
+
+            @Override
+            public Flux<LlmInferenceStreamEvent> streamInference(List<? extends Message> messages,
+                    List<? extends com.embabel.agent.api.tool.Tool> tools) {
+                boolean afterTool = messages.stream().filter(ToolResultMessage.class::isInstance)
+                        .map(ToolResultMessage.class::cast)
+                        .anyMatch(result -> !result.getToolCallId().isBlank());
+                return delegate.streamInference(messages, tools).doOnNext(event -> {
+                    if (event instanceof LlmInferenceStreamEvent.NativeThinking thinking && !thinking.getText().isBlank()) {
+                        order.add(afterTool ? "after" : "before");
+                    } else if (afterTool && event instanceof LlmInferenceStreamEvent.Content content) {
+                        answer.append(content.getText());
+                    }
+                });
+            }
+        };
+        var lookup = com.embabel.agent.api.tool.Tool.create("current_status", "Return the current system status", input -> {
+            order.add("tool");
+            return com.embabel.agent.api.tool.Tool.Result.text("GREEN");
+        });
+        var chunks = StreamingToolLoop.create(observer, new ObjectMapper())
+                .execute(List.of(new UserMessage("Call current_status once and reply with its exact result only.")),
+                        List.of(lookup))
+                .collectList().block(Duration.ofSeconds(timeoutSeconds));
+
+        assertNotNull(chunks);
+        assertTrue(order.indexOf("before") >= 0 && order.indexOf("before") < order.indexOf("tool"), order.toString());
+        assertTrue(order.indexOf("after") > order.indexOf("tool"), order.toString());
+        assertTrue(answer.toString().contains("GREEN"), answer.toString());
     }
 
     @Test
