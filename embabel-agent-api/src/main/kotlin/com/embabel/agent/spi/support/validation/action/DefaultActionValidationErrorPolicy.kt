@@ -30,9 +30,10 @@ import com.embabel.common.core.validation.ValidationSeverity
  * | ERROR                   | [ActionValidationOutcome.Replan], output not published |
  * | CRITICAL                | [ActionValidationOutcome.TerminateAgent]      |
  *
- * The policy keeps no state. An action that keeps failing validation is replanned
- * until the process's [com.embabel.agent.core.EarlyTerminationPolicy] stops it. To fail
- * sooner, provide a policy that returns [ActionValidationOutcome.Fail] for ERROR.
+ * The policy keeps no state. An action that keeps failing validation is replanned, and each
+ * attempt counts as an action, so the process's [com.embabel.agent.core.EarlyTerminationPolicy]
+ * stops it (by default after [com.embabel.agent.core.Budget.DEFAULT_ACTION_LIMIT] actions).
+ * To fail sooner, provide a policy that returns [ActionValidationOutcome.Fail] for ERROR.
  */
 class DefaultActionValidationErrorPolicy : ActionValidationErrorPolicy {
 
