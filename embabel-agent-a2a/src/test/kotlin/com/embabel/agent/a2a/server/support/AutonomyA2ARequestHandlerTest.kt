@@ -25,6 +25,7 @@ import io.a2a.spec.CancelTaskRequest
 import io.a2a.spec.DataPart
 import io.a2a.spec.GetTaskRequest
 import io.a2a.spec.InternalError
+import io.a2a.spec.Artifact
 import io.a2a.spec.Message
 import io.a2a.spec.MessageSendParams
 import io.a2a.spec.SendMessageRequest
@@ -389,6 +390,123 @@ class AutonomyA2ARequestHandlerTest {
             val response = handler.handleJsonRpc(CancelTaskRequest("req-1", TaskIdParams("unknown")))
 
             assertInstanceOf(TaskNotFoundError::class.java, response.error)
+        }
+    }
+
+    @Nested
+    inner class StreamExtensionSessions {
+
+        /** Marks the result artifact, and counts how often it was closed. */
+        private inner class MarkingSession : A2AServerExtension.Session {
+            val listener = mockk<AgenticEventListener>(relaxed = true)
+
+            @Volatile
+            var closed = 0
+
+            override fun processOptions(options: ProcessOptions): ProcessOptions = options.withListener(listener)
+
+            override fun decorate(task: Task): Task = Task.Builder(task)
+                .artifacts(task.artifacts.map { Artifact.Builder(it).metadata((it.metadata ?: emptyMap()) + ("marked" to true)).build() })
+                .build()
+
+            override fun close() {
+                closed++
+            }
+        }
+
+        private fun stream(taskId: String, sessions: List<A2AServerExtension.Session>, handler: AutonomyA2ARequestHandler = this@AutonomyA2ARequestHandlerTest.handler) =
+            SseCapture(handler.handleJsonRpcStream(SendStreamingMessageRequest("req-1", params(taskId, "hello")), "req-1", sessions))
+
+        /** Sessions close on the agent's thread, after the final event has closed the stream. */
+        private fun awaitClosed(session: MarkingSession) {
+            val deadline = Instant.now().plus(Duration.ofSeconds(5))
+            while (session.closed == 0) {
+                check(Instant.now().isBefore(deadline)) { "Session was not closed" }
+                Thread.sleep(10)
+            }
+        }
+
+        private fun kinds(capture: SseCapture) = capture.events().map { it.path("result").path("kind").asString() }
+
+        @Test
+        fun `streamed agent runs with the process options the session returns`() {
+            val session = MarkingSession()
+            val options = slot<ProcessOptions>()
+            every { autonomy.chooseAndRunAgent(any(), capture(options)) } returns execution("done")
+
+            stream("task-sx-1", listOf(session)).awaitClosed()
+
+            assertTrue(session.listener in options.captured.listeners)
+        }
+
+        @Test
+        fun `stream sends the artifact the session decorated before the final status`() {
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
+
+            val capture = stream("task-sx-2", listOf(MarkingSession())).awaitClosed()
+
+            val events = capture.events()
+            val artifactAt = events.indexOfFirst { it.path("result").path("kind").asString() == "artifact-update" }
+            assertTrue(artifactAt >= 0, "No artifact-update event: ${kinds(capture)}")
+            assertTrue(events[artifactAt].path("result").path("artifact").path("metadata").path("marked").asBoolean())
+            assertEquals(events.lastIndex, artifactAt + 1, "The final status must follow the artifact: ${kinds(capture)}")
+            assertEquals("completed", events.last().path("result").path("status").path("state").asString())
+        }
+
+        @Test
+        fun `stream without sessions sends no artifact`() {
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
+
+            val capture = stream("task-sx-3", emptyList()).awaitClosed()
+
+            assertEquals(listOf("status-update", "status-update", "status-update"), kinds(capture))
+        }
+
+        @Test
+        fun `session is closed after the streamed agent succeeds`() {
+            val session = MarkingSession()
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
+
+            stream("task-sx-4", listOf(session)).awaitClosed()
+
+            awaitClosed(session)
+            assertEquals(1, session.closed)
+        }
+
+        @Test
+        fun `session is closed after the streamed agent fails`() {
+            val session = MarkingSession()
+            every { autonomy.chooseAndRunAgent(any(), any()) } throws boom()
+
+            assertEquals("failed", stream("task-sx-5", listOf(session)).awaitClosed().states().last())
+
+            awaitClosed(session)
+            assertEquals(1, session.closed)
+        }
+
+        @Test
+        fun `session is closed when the task is already running`() {
+            blockAgent()
+            val first = stream("task-sx-6", emptyList())
+            assertTrue(agentStarted.await(5, TimeUnit.SECONDS))
+            val session = MarkingSession()
+
+            stream("task-sx-6", listOf(session)).awaitClosed()
+
+            assertEquals(1, session.closed)
+            finishAgent.countDown()
+            first.awaitClosed()
+        }
+
+        @Test
+        fun `session is closed when the launch fails before the agent runs`() {
+            val session = MarkingSession()
+            val failingHandler = handlerWith(taskStateManager, observationRegistry = observationThatFailsToStart())
+
+            assertEquals(listOf("failed"), stream("task-sx-7", listOf(session), failingHandler).awaitClosed().states())
+
+            assertEquals(1, session.closed)
+            verify(exactly = 0) { autonomy.chooseAndRunAgent(any(), any()) }
         }
     }
 

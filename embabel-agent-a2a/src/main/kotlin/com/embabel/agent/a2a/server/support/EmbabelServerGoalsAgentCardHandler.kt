@@ -16,6 +16,7 @@
 package com.embabel.agent.a2a.server.support
 
 import com.embabel.agent.a2a.server.A2AHandledRequest
+import com.embabel.agent.a2a.server.A2AHandledStream
 import com.embabel.agent.a2a.server.A2ARequestHandler
 import com.embabel.agent.a2a.server.AgentCardHandler
 import com.embabel.agent.a2a.server.spi.A2AExtensionRequest
@@ -32,6 +33,8 @@ import io.a2a.spec.AgentProvider
 import io.a2a.spec.MessageSendParams
 import io.a2a.spec.NonStreamingJSONRPCRequest
 import io.a2a.spec.SendMessageRequest
+import io.a2a.spec.SendStreamingMessageRequest
+import io.a2a.spec.StreamingJSONRPCRequest
 import org.slf4j.LoggerFactory
 
 typealias GoalFilter = (Goal) -> Boolean
@@ -95,8 +98,28 @@ class EmbabelServerGoalsAgentCardHandler(
         request: NonStreamingJSONRPCRequest<*>,
         requestedExtensionUris: Set<String>,
     ): A2AHandledRequest {
-        // Only message/send runs an agent, so only it activates extensions
-        val params = (request as? SendMessageRequest)?.params
+        // Only message/send and message/stream run an agent, so only they activate extensions
+        val (activated, sessions) = sessionsFor((request as? SendMessageRequest)?.params, requestedExtensionUris)
+        return A2AHandledRequest(a2ARequestHandler.handleJsonRpc(request, sessions), activated)
+    }
+
+    override fun handleJsonRpcStream(
+        request: StreamingJSONRPCRequest<*>,
+        requestId: Any?,
+        requestedExtensionUris: Set<String>,
+    ): A2AHandledStream {
+        val (activated, sessions) = sessionsFor((request as? SendStreamingMessageRequest)?.params, requestedExtensionUris)
+        return A2AHandledStream(a2ARequestHandler.handleJsonRpcStream(request, requestId, sessions), activated)
+    }
+
+    /**
+     * The URIs activated for a request, and their sessions. A request that runs no agent, which
+     * has no [params], activates nothing.
+     */
+    private fun sessionsFor(
+        params: MessageSendParams?,
+        requestedExtensionUris: Set<String>,
+    ): Pair<Set<String>, List<A2AServerExtension.Session>> {
         val active = if (params == null) emptyList()
         else extensions.filter { it.agentExtension.uri() in requestedExtensionUris }
         if (requestedExtensionUris.isNotEmpty()) {
@@ -107,10 +130,7 @@ class EmbabelServerGoalsAgentCardHandler(
             )
         }
         val sessions = params?.let { activate(active, requestedExtensionUris, it) } ?: emptyList()
-        return A2AHandledRequest(
-            response = a2ARequestHandler.handleJsonRpc(request, sessions),
-            activatedExtensionUris = active.map { it.agentExtension.uri() }.toSet(),
-        )
+        return active.map { it.agentExtension.uri() }.toSet() to sessions
     }
 
     /**

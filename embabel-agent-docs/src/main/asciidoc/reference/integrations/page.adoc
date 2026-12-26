@@ -905,7 +905,7 @@ The A2A specification defines how a server declares extensions and how a client 
 *Using an extension as a client*
 
 . Read the server's agent card. Its `capabilities.extensions` lists every extension the server supports, each with its URI, a description, and whether it is required.
-. Ask for the extensions you want by sending their URIs, comma-separated, in the `A2A-Extensions` header of the `message/send` request.
+. Ask for the extensions you want by sending their URIs, comma-separated, in the `A2A-Extensions` header of the `message/send` or `message/stream` request.
 The A2A 0.3 name, `X-A2A-Extensions`, is accepted too.
 . Check the response header of the same name: it lists the extensions the server activated.
 An extension missing from it was not applied to this request.
@@ -926,6 +926,8 @@ Several extensions are listed comma-separated in one header.
 A URI it does not declare is ignored, as the specification asks: the request is handled as if it had not been sent, with no error and no echo.
 . It activates each matched extension for this request only, in `@Order` order.
 . Each activated extension can adjust the options of the agent run before it starts, and the finished task before it is returned and stored, so a later `tasks/get` returns the same task.
+. On `message/stream`, a stream ends with a status update rather than a task, so when an extension is active the stream also sends the result artifact, as an artifact-update event just before the final status.
+Without an active extension, the stream is unchanged.
 . When the request ends, successfully or not, every activated extension is closed, in reverse order.
 . The response echoes the activated URIs under the header name the client used.
 
@@ -937,7 +939,7 @@ The bean is shared by all requests, so keep per-request state in the session it 
 * `agentExtension`: the entry published on the agent card.
 Put the extension's version in its URI, and give a breaking change a new URI.
 An extension that only adds data should not be required.
-* `activate(request)`: called once for each `message/send` that asked for this extension's URI.
+* `activate(request)`: called once for each `message/send` or `message/stream` that asked for this extension's URI.
 `request.requestedUris` holds every URI the client asked for, so an extension can see which others are active; `request.params` holds the message and its configuration.
 It returns a `Session`.
 * `Session.processOptions(options)`: returns the options for the agent run, for example with an event listener added to observe it.
@@ -987,7 +989,8 @@ Turn the extension on only for clients that may see your agents' reasoning.
 Limitations:
 
 * An extension marked `required: true` on the card is not enforced: a request that does not ask for it is still handled.
-* `message/stream` does not activate extensions yet.
+* In a stream, changes a session makes to the task itself, rather than to its artifacts, are not sent.
+* After a stream, `tasks/get` returns the task without its artifacts, so a streamed request's reasoning is only in the stream.
 * The server publishes an `A2ARequestEvent` before extension cleanup takes over.
 With the platform's default event listener, a listener that throws is caught and logged, so this does not matter.
 If you build `AutonomyA2ARequestHandler` yourself with a listener that is not wrapped and that throws, the request's extensions are not closed.

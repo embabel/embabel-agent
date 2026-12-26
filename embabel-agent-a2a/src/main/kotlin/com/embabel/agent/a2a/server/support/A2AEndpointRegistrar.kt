@@ -48,6 +48,7 @@ import io.a2a.spec.TaskResubscriptionRequest
 import io.a2a.util.Utils
 import jakarta.servlet.ServletRequest
 import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
@@ -109,6 +110,7 @@ class A2AEndpointRegistrar(
             "handleJsonRpc",
             String::class.java,
             HttpServletRequest::class.java,
+            HttpServletResponse::class.java,
         )
         val jsonRpcPostMapping = RequestMappingInfo.paths(agentCardHandler.path)
             .methods(RequestMethod.POST)
@@ -155,7 +157,11 @@ private class AgentCardHandlerWebFacade(
      * which knows the A2A types, and every failure is answered with a JSON-RPC error.
      */
     @ResponseBody
-    fun handleJsonRpc(@RequestBody body: String, servletRequest: HttpServletRequest): Any {
+    fun handleJsonRpc(
+        @RequestBody body: String,
+        servletRequest: HttpServletRequest,
+        servletResponse: HttpServletResponse,
+    ): Any {
         val headerValues = { name: String -> servletRequest.getHeaders(name).toList() }
         val requestedUris = requestedExtensionUris(headerValues)
         val echoNames = extensionHeaderNamesUsed(headerValues)
@@ -172,11 +178,11 @@ private class AgentCardHandlerWebFacade(
             when (method) {
                 // message/stream: runs an agent and answers with a stream of the task's events
                 SendStreamingMessageRequest.METHOD ->
-                    stream(request, requestId, SendStreamingMessageRequest::class.java)
+                    stream(request, requestId, SendStreamingMessageRequest::class.java, requestedUris, echoNames, servletResponse)
 
                 // tasks/resubscribe: answers with a stream of an existing task's events, past and future
                 TaskResubscriptionRequest.METHOD ->
-                    stream(request, requestId, TaskResubscriptionRequest::class.java)
+                    stream(request, requestId, TaskResubscriptionRequest::class.java, requestedUris, echoNames, servletResponse)
 
                 // message/send: runs an agent and answers with the finished task
                 SendMessageRequest.METHOD ->
@@ -265,9 +271,16 @@ private class AgentCardHandlerWebFacade(
         request: ObjectNode,
         originalId: JsonNode?,
         type: Class<out StreamingJSONRPCRequest<*>>,
+        requestedUris: Set<String>,
+        echoNames: List<String>,
+        servletResponse: HttpServletResponse,
     ): SseEmitter {
         val sdkRequest = read(request, type)
-        return agentCardHandler.handleJsonRpcStream(sdkRequest, idToEcho(originalId, sdkRequest.id))
+        val handled = agentCardHandler.handleJsonRpcStream(sdkRequest, idToEcho(originalId, sdkRequest.id), requestedUris)
+        // Set before the emitter is returned: Spring holds back events sent until then, so the
+        // headers go out before the first event
+        echoHeaders(handled.activatedExtensionUris, echoNames).forEach(servletResponse::setHeader)
+        return handled.emitter
     }
 
     private fun idToEcho(original: JsonNode?, sdkId: Any?): Any? {
@@ -281,17 +294,22 @@ private class AgentCardHandlerWebFacade(
         return jsonResponse(JSONRPCErrorResponse(null, error), requestId)
     }
 
-    /**
-     * Answers with the response, echoing the activated extension URIs under the header names the
-     * client used, as the A2A specification asks. Nothing activated, no echo header.
-     */
+    /** Answers with the response and the echo headers for the extensions it activated. */
     private fun echoed(
         handled: A2AHandledRequest,
         requestId: JsonNode?,
         echoNames: List<String>,
-    ): ResponseEntity<String> {
-        val echo = handled.activatedExtensionUris.takeIf { it.isNotEmpty() }?.joinToString(", ")
-        return jsonResponse(handled.response, requestId, echo?.let { value -> echoNames.associateWith { value } } ?: emptyMap())
+    ): ResponseEntity<String> =
+        jsonResponse(handled.response, requestId, echoHeaders(handled.activatedExtensionUris, echoNames))
+
+    /**
+     * The activated extension URIs under the header names the client used, as the A2A
+     * specification asks. Nothing activated, no echo header.
+     */
+    private fun echoHeaders(activated: Set<String>, echoNames: List<String>): Map<String, String> {
+        if (activated.isEmpty()) return emptyMap()
+        val value = activated.joinToString(", ")
+        return echoNames.associateWith { value }
     }
 
     private fun jsonResponse(

@@ -25,7 +25,10 @@ import io.a2a.spec.JSONRPCResponse
 import io.a2a.spec.Message
 import io.a2a.spec.MessageSendParams
 import io.a2a.spec.SendMessageRequest
+import io.a2a.spec.SendStreamingMessageRequest
+import io.a2a.spec.TaskIdParams
 import io.a2a.spec.TaskQueryParams
+import io.a2a.spec.TaskResubscriptionRequest
 import io.a2a.spec.TextPart
 import io.mockk.every
 import io.mockk.mockk
@@ -35,6 +38,7 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 
 /**
  * The card handler activates the extensions it declares, and only those, for a request that asks
@@ -51,10 +55,15 @@ class AgentCardExtensionActivationTest {
 
     private val response = mockk<JSONRPCResponse<*>>()
     private var sessionsSeen: List<A2AServerExtension.Session>? = null
+    private val emitter = SseEmitter()
     private val requestHandler = mockk<A2ARequestHandler> {
         every { handleJsonRpc(any(), any<List<A2AServerExtension.Session>>()) } answers {
             sessionsSeen = secondArg()
             response
+        }
+        every { handleJsonRpcStream(any(), any(), any<List<A2AServerExtension.Session>>()) } answers {
+            sessionsSeen = thirdArg()
+            emitter
         }
     }
 
@@ -135,6 +144,23 @@ class AgentCardExtensionActivationTest {
     @Test
     fun `tasks get activates no extension`() {
         val handled = handler.handleJsonRpc(GetTaskRequest("req-2", TaskQueryParams("task-1")), setOf("urn:test:a"))
+        assertTrue(a.activations.isEmpty())
+        assertEquals(emptyList<A2AServerExtension.Session>(), sessionsSeen)
+        assertEquals(emptySet<String>(), handled.activatedExtensionUris)
+    }
+
+    @Test
+    fun `message stream activates a requested extension the card declares`() {
+        val handled = handler.handleJsonRpcStream(SendStreamingMessageRequest("req-1", params), "req-1", setOf("urn:test:b", "urn:test:x"))
+        assertSame(params, b.activations.single().params)
+        assertEquals(listOf(b.session), sessionsSeen)
+        assertSame(emitter, handled.emitter)
+        assertEquals(setOf("urn:test:b"), handled.activatedExtensionUris)
+    }
+
+    @Test
+    fun `resubscribe activates nothing`() {
+        val handled = handler.handleJsonRpcStream(TaskResubscriptionRequest("req-2", TaskIdParams("task-1")), "req-2", setOf("urn:test:a"))
         assertTrue(a.activations.isEmpty())
         assertEquals(emptyList<A2AServerExtension.Session>(), sessionsSeen)
         assertEquals(emptySet<String>(), handled.activatedExtensionUris)

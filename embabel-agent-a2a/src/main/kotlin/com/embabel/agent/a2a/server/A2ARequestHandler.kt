@@ -68,4 +68,14 @@ interface A2ARequestHandler {
      */
     fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>, requestId: Any?): SseEmitter =
         handleJsonRpcStream(request)
+
+    /**
+     * Handles a streaming request for which extensions were activated, like [handleJsonRpc] with
+     * sessions. A handler that does not override this ignores them.
+     */
+    fun handleJsonRpcStream(
+        request: StreamingJSONRPCRequest<*>,
+        requestId: Any?,
+        sessions: List<A2AServerExtension.Session>,
+    ): SseEmitter = handleJsonRpcStream(request, requestId)
 }
