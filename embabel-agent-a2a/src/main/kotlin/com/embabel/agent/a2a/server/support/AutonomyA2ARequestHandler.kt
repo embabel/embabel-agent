@@ -196,10 +196,12 @@ class AutonomyA2ARequestHandler(
             // Extract content for status message if output is HasContent
             val statusMessage = extractContentForDisplay(result)
 
-            val task = resultTask(taskId, contextId, params, result, statusMessage, sessions)
+            val task = resultTask(taskId, contextId, params, result, statusMessage)
+            // Extension data reaches only the response to the request that asked for it. The task is
+            // stored without it, so tasks/get and tasks/resubscribe, which did not ask, never see it.
             streamingHandler.publishTaskEvent(taskId, task)
 
-            val jSONRPCResponse = request.successResponseWith(result = task)
+            val jSONRPCResponse = request.successResponseWith(result = decorated(task, sessions))
             logger.info("Handled message send request, response={}", jSONRPCResponse)
             return jSONRPCResponse
         } catch (e: Throwable) {
@@ -215,23 +217,24 @@ class AutonomyA2ARequestHandler(
         }
     }
 
-    /** The finished task, as each session decorated it, in registration order. */
+    /** The finished task, without extension data. */
     private fun resultTask(
         taskId: String,
         contextId: String,
         params: MessageSendParams,
         result: AgentProcessExecution,
         statusMessage: String,
-        sessions: List<A2AServerExtension.Session>,
-    ): Task = sessions.fold(
-        Task.Builder()
-            .id(taskId)
-            .contextId(contextId)
-            .status(createCompletedTaskStatus(params, statusMessage))
-            .history(listOfNotNull(params.message))
-            .artifacts(listOf(createResultArtifact(result, params.configuration?.acceptedOutputModes)))
-            .build(),
-    ) { built, session -> session.decorate(built) }
+    ): Task = Task.Builder()
+        .id(taskId)
+        .contextId(contextId)
+        .status(createCompletedTaskStatus(params, statusMessage))
+        .history(listOfNotNull(params.message))
+        .artifacts(listOf(createResultArtifact(result, params.configuration?.acceptedOutputModes)))
+        .build()
+
+    /** The task as each session decorated it, in registration order. */
+    private fun decorated(task: Task, sessions: List<A2AServerExtension.Session>): Task =
+        sessions.fold(task) { built, session -> session.decorate(built) }
 
     /** Closes in reverse order of activation, like the rest of the request's cleanup. */
     private fun closeAll(sessions: List<A2AServerExtension.Session>) {
@@ -267,10 +270,13 @@ class AutonomyA2ARequestHandler(
         return JSONRPCErrorResponse(request.id, InternalError("Internal error: ${e.message}"))
     }
 
-    fun handleMessageStream(
+    fun handleMessageStream(request: SendStreamingMessageRequest, requestId: Any? = request.id): SseEmitter =
+        handleMessageStream(request, requestId, emptyList())
+
+    private fun handleMessageStream(
         request: SendStreamingMessageRequest,
-        requestId: Any? = request.id,
-        sessions: List<A2AServerExtension.Session> = emptyList(),
+        requestId: Any?,
+        sessions: List<A2AServerExtension.Session>,
     ): SseEmitter {
         val params = request.params
         // Streams are keyed by a server id: clients may reuse a request id across concurrent streams
@@ -348,11 +354,12 @@ class AutonomyA2ARequestHandler(
 
                 // A stream ends with a status update, not a task, so it carries no artifact. Only when an
                 // extension is active, which may add to the result artifact, is the artifact sent, just
-                // before the final status. Without one, the stream is unchanged.
+                // before the final status. Without one, the stream is unchanged. Sent to this stream only,
+                // not recorded: a resubscriber did not ask for the extension, so it is not replayed.
                 if (sessions.isNotEmpty()) {
-                    resultTask(taskId, contextId, params, result, statusMessage, sessions).artifacts.forEach { artifact ->
-                        streamingHandler.publishTaskEvent(
-                            taskId,
+                    decorated(resultTask(taskId, contextId, params, result, statusMessage), sessions).artifacts.forEach { artifact ->
+                        streamingHandler.sendStreamEvent(
+                            streamId,
                             TaskArtifactUpdateEvent.Builder()
                                 .taskId(taskId)
                                 .contextId(contextId)

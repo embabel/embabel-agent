@@ -28,7 +28,9 @@ import com.embabel.common.util.EmbabelObjectMapperHolder
 import io.a2a.spec.AgentExtension
 import io.a2a.spec.Artifact
 import io.a2a.spec.Task
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import org.slf4j.LoggerFactory
 import javax.annotation.concurrent.ThreadSafe
 
 /** URI of version 1 of the reasoning extension. A breaking change gets a new URI. */
@@ -47,6 +49,8 @@ internal class ReasoningServerExtension(
     private val recordings: ReasoningRecordings,
     private val objectMapperHolder: EmbabelObjectMapperHolder,
 ) : A2AServerExtension {
+
+    private val logger = LoggerFactory.getLogger(ReasoningServerExtension::class.java)
 
     override val agentExtension: AgentExtension = AgentExtension.Builder()
         .uri(REASONING_EXTENSION_URI)
@@ -68,6 +72,9 @@ internal class ReasoningServerExtension(
         // Created by the first root process, named after its agent; child processes share it
         private val recording = AtomicReference<ReasoningRecording?>()
 
+        // Set by close(): from then on, no process is registered
+        private val closed = AtomicBoolean(false)
+
         override fun processOptions(options: ProcessOptions): ProcessOptions = options.withListener(this)
 
         override fun onProcessEvent(event: AgentProcessEvent) {
@@ -79,10 +86,16 @@ internal class ReasoningServerExtension(
         }
 
         private fun register(process: AgentProcess) {
+            if (closed.get()) return
             if (process.parentId == null) {
                 recording.compareAndSet(null, ReasoningRecording(process.agent.name))
             }
-            recording.get()?.let { recordings.register(process.id, it) }
+            recording.get()?.let {
+                recordings.register(process.id, it)
+                // close() may have run between the check above and this registration: undo it,
+                // so nothing registered outlives the request
+                if (closed.get()) recordings.remove(it)
+            }
         }
 
         /**
@@ -110,6 +123,16 @@ internal class ReasoningServerExtension(
             val result = task.artifacts?.firstOrNull() ?: return task
             @Suppress("UNCHECKED_CAST")
             val reasoning = objectMapperHolder.get().convertValue(node, Map::class.java) as Map<String, Any>
+            // Our own client drops a node over this limit, so the server does not send one:
+            // the output still goes out, without the reasoning
+            val size = objectMapperHolder.get().writeValueAsBytes(reasoning).size
+            if (size > MAX_REMOTE_REASONING_BYTES) {
+                logger.warn(
+                    "Left out the reasoning of task {}: {} bytes, over the {} byte limit",
+                    task.id, size, MAX_REMOTE_REASONING_BYTES,
+                )
+                return task
+            }
             val decorated = Artifact.Builder(result)
                 // Builder(result) copies everything: id, name, description and parts, the output itself.
                 // Only metadata and extensions change below, so a client that does not know the
@@ -127,7 +150,10 @@ internal class ReasoningServerExtension(
             return Task.Builder(task).artifacts(listOf(decorated) + task.artifacts.drop(1)).build()
         }
 
+        // Sets the flag before removing, and register() checks it after registering, so whichever
+        // runs second cleans up
         override fun close() {
+            closed.set(true)
             recording.get()?.let(recordings::remove)
         }
     }

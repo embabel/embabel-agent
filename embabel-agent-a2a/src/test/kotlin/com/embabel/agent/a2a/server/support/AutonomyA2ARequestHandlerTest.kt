@@ -15,11 +15,23 @@
  */
 package com.embabel.agent.a2a.server.support
 
+import com.embabel.agent.a2a.extension.reasoning.REASONING_EXTENSION_URI
+import com.embabel.agent.a2a.extension.reasoning.ReasoningExtension
+import com.embabel.agent.a2a.server.spi.A2AExtensionRequest
 import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import com.embabel.agent.api.common.autonomy.AgentProcessExecution
 import com.embabel.agent.api.common.autonomy.Autonomy
+import com.embabel.agent.api.event.AgentProcessCreationEvent
 import com.embabel.agent.api.event.AgenticEventListener
+import com.embabel.agent.api.event.LlmRequestEvent
+import com.embabel.agent.core.Action
+import com.embabel.agent.core.Agent
+import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.ProcessOptions
+import com.embabel.common.ai.model.LlmMetadata
+import com.embabel.common.core.thinking.ThinkingBlock
+import com.embabel.common.core.thinking.ThinkingResponse
+import com.embabel.common.core.thinking.ThinkingTagType
 import com.embabel.common.util.EmbabelObjectMapperHolder
 import io.a2a.spec.CancelTaskRequest
 import io.a2a.spec.DataPart
@@ -312,13 +324,15 @@ class AutonomyA2ARequestHandlerTest {
         }
 
         @Test
-        fun `tasks get returns the decorated task`() {
+        fun `tasks get returns the task without extension data`() {
             every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
             handler.handleJsonRpc(sendMessage("task-ext-3", "hello"), listOf(RecordingSession("a")))
 
+            // A later request did not ask for the extension, so it must not see the extension's data
             val task = handler.handleJsonRpc(GetTaskRequest("req-2", TaskQueryParams("task-ext-3"))).result as Task
 
-            assertEquals(true, task.metadata["a"])
+            assertNull(task.metadata?.get("a"))
+            assertEquals(TaskState.COMPLETED, task.status.state)
         }
 
         @Test
@@ -451,6 +465,57 @@ class AutonomyA2ARequestHandlerTest {
             assertTrue(events[artifactAt].path("result").path("artifact").path("metadata").path("marked").asBoolean())
             assertEquals(events.lastIndex, artifactAt + 1, "The final status must follow the artifact: ${kinds(capture)}")
             assertEquals("completed", events.last().path("result").path("status").path("state").asString())
+        }
+
+        @Test
+        fun `resubscribe does not replay extension data`() {
+            every { autonomy.chooseAndRunAgent(any(), any()) } returns execution("done")
+            stream("task-sx-8", listOf(MarkingSession())).awaitClosed()
+
+            // The resubscriber did not ask for the extension, so it must not see the extension's data
+            val replay = resubscribe(handler, "task-sx-8").awaitClosed()
+
+            assertFalse("artifact-update" in kinds(replay), "Replayed: ${kinds(replay)}")
+            assertEquals("completed", replay.states().last())
+        }
+
+        @Test
+        fun `stream carries the reasoning the agent produced`() {
+            val reasoning = ReasoningExtension()
+            val session = reasoning.server.activate(A2AExtensionRequest(setOf(REASONING_EXTENSION_URI), params("task-sx-9", "hello")))
+            val root = mockk<AgentProcess>(relaxed = true) {
+                every { id } returns "p-sx-9"
+                every { parentId } returns null
+                every { agent } returns mockk<Agent> { every { name } returns "EndocrinologyAgent" }
+            }
+            // The agent run publishes its process creation and one call made with thinking to the
+            // listeners in its process options, as the platform does
+            every { autonomy.chooseAndRunAgent(any(), any()) } answers {
+                val listeners = secondArg<ProcessOptions>().listeners
+                val thinking = LlmRequestEvent(
+                    agentProcess = root,
+                    action = mockk<Action> { every { name } returns "assess" },
+                    outputClass = String::class.java,
+                    interaction = mockk(relaxed = true),
+                    llmMetadata = mockk<LlmMetadata> { every { name } returns "m" },
+                    messages = emptyList(),
+                ).thinkingResponseEvent(
+                    ThinkingResponse("done", listOf(ThinkingBlock("TSH is high", ThinkingTagType.TAG, "think"))),
+                    Duration.ZERO,
+                )
+                listeners.forEach { it.onProcessEvent(AgentProcessCreationEvent(root)) }
+                listeners.forEach { it.onProcessEvent(thinking) }
+                execution("done")
+            }
+
+            val capture = stream("task-sx-9", listOf(session)).awaitClosed()
+
+            val artifact = capture.events().single { it.path("result").path("kind").asString() == "artifact-update" }
+                .path("result").path("artifact")
+            val node = artifact.path("metadata").path(REASONING_EXTENSION_URI)
+            assertEquals("EndocrinologyAgent", node.path("agent").asString())
+            assertEquals("task-sx-9", node.path("taskId").asString())
+            assertEquals("TSH is high", node.path("steps").path(0).path("blocks").path(0).path("content").asString())
         }
 
         @Test

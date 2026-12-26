@@ -15,6 +15,10 @@
  */
 package com.embabel.agent.a2a.extension.reasoning
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.embabel.agent.a2a.server.spi.A2AExtensionRequest
 import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import com.embabel.agent.api.event.AgentProcessCreationEvent
@@ -46,6 +50,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
 import java.time.Duration
 
 /**
@@ -134,6 +139,66 @@ class ReasoningServerExtensionTest {
         listener.onProcessEvent(AgentProcessCreationEvent(root))
         listener.onProcessEvent(AgentProcessCreationEvent(child))
         assertSame(recordings.find(root), recordings.find(child))
+    }
+
+    @Test
+    fun `a node larger than the limit is left out`() {
+        val logger = LoggerFactory.getLogger(ReasoningServerExtension::class.java) as Logger
+        val warnings = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(warnings)
+        try {
+            val root = process("p1")
+            val session = extension.activate(request)
+            val listener = listenerOf(session)
+            listener.onProcessEvent(AgentProcessCreationEvent(root))
+            // Our own client drops a node over the limit, so the server must not send one
+            val big = "x".repeat(MAX_REMOTE_REASONING_BYTES)
+            listener.onProcessEvent(
+                llmRequest(root, "assess", "m").thinkingResponseEvent(ThinkingResponse("a", listOf(block(big))), Duration.ZERO),
+            )
+            val task = completedTask()
+
+            val decorated = session.decorate(task)
+
+            // Checked without printing the artifact: on failure it would dump the whole oversized node
+            assertFalse(
+                decorated.artifacts.single().metadata?.containsKey(REASONING_EXTENSION_URI) == true,
+                "the oversized node must be left out",
+            )
+            assertTrue(task.artifacts.single().parts == decorated.artifacts.single().parts, "the output must be unchanged")
+            assertTrue(decorated.artifacts.single().extensions.isNullOrEmpty())
+            assertTrue(warnings.list.any { it.level == Level.WARN })
+        } finally {
+            logger.detachAppender(warnings)
+        }
+    }
+
+    @Test
+    fun `a process created after close is not registered`() {
+        val root = process("p1")
+        val late = process("p1 >> late", parentId = "p1", agentName = "LabAgent")
+        val session = extension.activate(request)
+        val listener = listenerOf(session)
+        listener.onProcessEvent(AgentProcessCreationEvent(root))
+
+        session.close()
+        // A thread the agent left running creates a process after the request has ended
+        listener.onProcessEvent(AgentProcessCreationEvent(late))
+
+        assertNull(recordings.find(late))
+        assertNull(recordings.find(root))
+    }
+
+    @Test
+    fun `a root process created after close is not registered`() {
+        val session = extension.activate(request)
+        val listener = listenerOf(session)
+        session.close()
+
+        val root = process("p1")
+        listener.onProcessEvent(AgentProcessCreationEvent(root))
+
+        assertNull(recordings.find(root))
     }
 
     @Test

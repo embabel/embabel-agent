@@ -52,8 +52,17 @@ class EmbabelServerGoalsAgentCardHandler(
     private val a2ARequestHandler: A2ARequestHandler,
     private val goalFilter: GoalFilter,
     private val preferredTransport: String = TransportProtocol.JSONRPC.asString(),
-    private val extensions: List<A2AServerExtension> = emptyList(),
+    private val extensions: List<A2AServerExtension>,
 ) : AgentCardHandler, A2ARequestHandler by a2ARequestHandler {
+
+    /** Without extensions: the signature before extensions, kept for code compiled against it. */
+    constructor(
+        path: String = DEFAULT_A2A_PATH,
+        agentPlatform: AgentPlatform,
+        a2ARequestHandler: A2ARequestHandler,
+        goalFilter: GoalFilter,
+        preferredTransport: String = TransportProtocol.JSONRPC.asString(),
+    ) : this(path, agentPlatform, a2ARequestHandler, goalFilter, preferredTransport, emptyList())
 
     private val logger = LoggerFactory.getLogger(EmbabelServerGoalsAgentCardHandler::class.java)
 

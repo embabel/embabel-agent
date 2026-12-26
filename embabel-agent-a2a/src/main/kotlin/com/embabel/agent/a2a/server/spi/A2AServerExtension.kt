@@ -41,8 +41,14 @@ interface A2AServerExtension {
 
         fun processOptions(options: ProcessOptions): ProcessOptions = options
 
+        /**
+         * The task sent back to this request. Only the response carries the change; the stored
+         * task, which `tasks/get` and `tasks/resubscribe` return, does not.
+         */
         fun decorate(task: Task): Task = task
 
-        override fun close() {}
+        override fun close() {
+            // Nothing to release by default: a session that holds nothing need not override this
+        }
     }
 }

@@ -35,5 +35,7 @@ interface A2AClientExtension {
      * The task the remote agent returned, for a call that asked for this extension. A failure here
      * is logged and does not fail the call.
      */
-    fun onResponse(task: Task) {}
+    fun onResponse(task: Task) {
+        // Nothing to do by default: an extension that only changes the request need not read the response
+    }
 }

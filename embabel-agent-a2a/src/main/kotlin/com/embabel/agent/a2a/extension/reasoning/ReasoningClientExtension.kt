@@ -22,7 +22,7 @@ import io.a2a.spec.Task
 import org.slf4j.LoggerFactory
 import javax.annotation.concurrent.ThreadSafe
 
-/** Largest remote reasoning accepted, as JSON. */
+/** Largest reasoning node, as JSON, that the server sends and the client accepts. */
 internal const val MAX_REMOTE_REASONING_BYTES = 1024 * 1024
 
 /** Deepest remote reasoning tree accepted; a node without children is one level. */
