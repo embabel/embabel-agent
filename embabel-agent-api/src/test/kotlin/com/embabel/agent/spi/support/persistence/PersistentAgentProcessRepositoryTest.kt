@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.spi.support.persistence
 
+import com.embabel.agent.core.support.BillingLedger
 import com.embabel.agent.api.common.PlatformServices
 import com.embabel.agent.api.dsl.Frog
 import com.embabel.agent.api.dsl.agent

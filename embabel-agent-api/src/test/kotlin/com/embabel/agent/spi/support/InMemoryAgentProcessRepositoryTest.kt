@@ -42,6 +42,7 @@ class InMemoryAgentProcessRepositoryTest {
         finished: Boolean = true,
     ): AgentProcess = mockk {
         every { this@mockk.id } returns id
+        every { this@mockk.processContext } returns mockk(relaxed = true)
         every { parentId } returns null
         every { isRootProcess } returns true
         every { this@mockk.finished } returns finished
@@ -57,6 +58,7 @@ class InMemoryAgentProcessRepositoryTest {
         finished: Boolean = true,
     ): AgentProcess = mockk {
         every { this@mockk.id } returns id
+        every { this@mockk.processContext } returns mockk(relaxed = true)
         every { this@mockk.parentId } returns parentId
         every { isRootProcess } returns false
         every { this@mockk.finished } returns finished
@@ -400,6 +402,7 @@ class InMemoryAgentProcessRepositoryTest {
             finished: Boolean = true,
         ): AgentProcess = mockk {
             every { this@mockk.id } returns id
+            every { this@mockk.processContext } returns mockk(relaxed = true)
             every { parentId } returns null
             every { isRootProcess } returns true
             every { this@mockk.finished } returns finished

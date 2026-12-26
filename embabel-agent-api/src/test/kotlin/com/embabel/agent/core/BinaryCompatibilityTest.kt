@@ -102,4 +102,27 @@ class BinaryCompatibilityTest {
         assertEquals(2.0, model.usdPer1mInputTokens)
         assertNull(model.usdPer1mCacheWriteInputTokens)
     }
+
+    @Test
+    fun `AgentProcess keeps its released cost and invocation methods`() {
+        val process = AgentProcess::class.java
+        assertEquals(Double::class.javaPrimitiveType, process.getMethod("ownCost").returnType)
+        assertEquals(Usage::class.java, process.getMethod("ownUsage").returnType)
+        assertEquals(List::class.java, process.getMethod("ownModelsUsed").returnType)
+        assertEquals(Double::class.javaPrimitiveType, process.getMethod("cost").returnType)
+        assertEquals(Usage::class.java, process.getMethod("usage").returnType)
+        assertEquals(List::class.java, process.getMethod("modelsUsed").returnType)
+        assertEquals(Double::class.javaPrimitiveType, process.getMethod("embeddingCost").returnType)
+        assertEquals(Usage::class.java, process.getMethod("embeddingUsage").returnType)
+        assertEquals(List::class.java, process.getMethod("embeddingModelsUsed").returnType)
+        assertEquals(Double::class.javaPrimitiveType, process.getMethod("totalCost").returnType)
+        assertEquals(Usage::class.java, process.getMethod("totalUsage").returnType)
+        assertEquals(List::class.java, process.getMethod("totalModelsUsed").returnType)
+        assertEquals(Set::class.java, process.getMethod("unpricedModels").returnType)
+        assertEquals(Set::class.java, process.getMethod("unpricedLlmModels").returnType)
+        assertEquals(Set::class.java, process.getMethod("unpricedEmbeddingModels").returnType)
+        assertEquals(Boolean::class.javaPrimitiveType, process.getMethod("anyCostEstimated").returnType)
+        assertEquals(Int::class.javaPrimitiveType, process.getMethod("llmInvocationCount").returnType)
+        assertEquals(Int::class.javaPrimitiveType, process.getMethod("embeddingInvocationCount").returnType)
+    }
 }

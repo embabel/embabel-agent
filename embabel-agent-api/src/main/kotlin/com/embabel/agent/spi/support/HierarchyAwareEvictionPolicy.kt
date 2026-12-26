@@ -16,6 +16,7 @@
 package com.embabel.agent.spi.support
 
 import com.embabel.agent.core.AgentProcess
+import com.embabel.agent.core.support.AbstractAgentProcess
 import java.util.*
 
 /**
@@ -34,7 +35,10 @@ import java.util.*
  *
  * @param windowSize Maximum number of root processes to retain
  */
-internal class HierarchyAwareEvictionPolicy(private val windowSize: Int) {
+internal class HierarchyAwareEvictionPolicy(
+    private val windowSize: Int,
+    private val onEvicted: (AgentProcess) -> Unit = {},
+) {
 
     /**
      * Evict oldest finished hierarchies if accessOrder exceeds windowSize.
@@ -78,7 +82,7 @@ internal class HierarchyAwareEvictionPolicy(private val windowSize: Int) {
         findChildrenOf(processId, map).forEach { child ->
             evictHierarchy(child.id, map, accessOrder)
         }
-        map.remove(processId)
+        map.remove(processId)?.let(onEvicted)
         accessOrder.remove(processId)
     }
 

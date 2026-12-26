@@ -160,103 +160,83 @@ abstract class AbstractAgentProcess(
      */
     protected abstract val worldStateDeterminer: WorldStateDeterminer
 
-    private val _llmInvocations: MutableList<LlmInvocation> = CopyOnWriteArrayList()
+    // The ledger of the repository this process is saved to, not of whatever services wrap it.
+    private val ledger: BillingLedger get() = BillingLedger.of(platformServices.agentProcessRepository)
+
+    private val ownCollector: InvocationCostCollector by lazy { ledger.newCollector(id) }
+
+    @Volatile
+    private var adoptedCollector: InvocationCostCollector? = null
+
+    // Writes adopt the ledger's entry for this id, so a write through the ledger and one through the
+    // process reach the same collector. An ephemeral process is never kept by a repository, so it owns a
+    // private collector and leaves nothing in the ledger; one retained after eviction still reports its
+    // own spend.
+    private val writeCollector: InvocationCostCollector
+        get() = adoptedCollector ?: (if (processOptions.ephemeral) ownCollector else ledger.adopt(id, ownCollector))
+            .also { adoptedCollector = it }
+
+    // Reads never put anything in the ledger, so a process nothing ever saved or wrote to is not retained.
+    private val costCollector: InvocationCostCollector
+        get() = adoptedCollector ?: (if (processOptions.ephemeral) null else ledger.peek(id)) ?: ownCollector
 
     override val llmInvocations: List<LlmInvocation>
-        get() = _llmInvocations.toList()
+        get() = costCollector.llmInvocations
 
     override fun recordLlmInvocation(llmInvocation: LlmInvocation) {
-        _llmInvocations.add(llmInvocation)
+        writeCollector.recordLlmInvocation(llmInvocation)
     }
-
-    private val _embeddingInvocations: MutableList<EmbeddingInvocation> = CopyOnWriteArrayList()
 
     override val embeddingInvocations: List<EmbeddingInvocation>
-        get() = _embeddingInvocations.toList()
+        get() = costCollector.embeddingInvocations
 
     override fun recordEmbeddingInvocation(invocation: EmbeddingInvocation) {
-        _embeddingInvocations.add(invocation)
+        writeCollector.recordEmbeddingInvocation(invocation)
     }
 
-    // --- Subtree aggregation (fix #368) ----------------------------------------
+    // --- Billing ----------------------------------------------------------------
     //
-    // When an AgentProcess spawns child processes, cost/usage/models reporting
-    // must reflect the *entire* subtree, not just this process's own LLM calls.
-    // Each override below follows the same pattern:
-    //     result = <own contribution> + Σ child.<same method>()
-    // The recursion walks the tree via `childProcesses()`, which resolves
-    // direct children at call time through the AgentProcess repository.
+    // Billing state lives in the platform's BillingLedger, keyed by process id. The cost and usage
+    // methods below stay for existing callers and only read it; new code should use
+    // platformServices.billingLedger. Roll-ups read each child's ledger collector, found through the
+    // repository; a child that is not a standard concrete class is read through its own cost, usage,
+    // count and flag methods, so a subclass overriding them still reaches its parent's budget.
 
-    /**
-     * Direct children of this process (non-recursive).
-     * Resolved on every call — not cached — so children spawned later are picked up.
-     */
-    private fun childProcesses(): List<AgentProcess> =
-        platformServices.agentProcessRepository.findByParentId(id)
+    /** Makes this process's collector the ledger entry for its id; the repository calls it when it saves the process. */
+    internal fun registerBilling() { writeCollector }
 
-    internal val unpricedModelTracker = UnpricedModelTracker(this)
+    internal val unpricedModelTracker = UnpricedModelTracker(read = { costCollector }, write = { writeCollector })
+
+    override fun ownCost(): Double = costCollector.ownCost()
+
+    override fun ownUsage(): Usage = costCollector.ownUsage()
+
+    override fun ownModelsUsed(): List<LlmMetadata> = costCollector.ownModelsUsed()
 
     // Not the interface default, which would read the children twice on every budget check.
-    override fun unpricedModels(): Set<String> =
-        unpricedModelTracker.ownModels() + childProcesses().flatMap { it.unpricedModels() }
+    override fun unpricedModels(): Set<String> = costCollector.unpricedModels()
 
-    override fun anyCostEstimated(): Boolean =
-        super.anyCostEstimated() || childProcesses().any { it.anyCostEstimated() }
+    override fun anyCostEstimated(): Boolean = costCollector.anyCostEstimated()
 
-    override fun unpricedLlmModels(): Set<String> =
-        unpricedModelTracker.ownLlmModels() + childProcesses().flatMap { it.unpricedLlmModels() }
+    override fun unpricedLlmModels(): Set<String> = costCollector.unpricedLlmModels()
 
-    override fun unpricedEmbeddingModels(): Set<String> =
-        unpricedModelTracker.ownEmbeddingModels() + childProcesses().flatMap { it.unpricedEmbeddingModels() }
+    override fun unpricedEmbeddingModels(): Set<String> = costCollector.unpricedEmbeddingModels()
 
-    /** LLM cost = own LLM cost + sum of each child's LLM cost (recursive). */
-    override fun cost(): Double =
-        ownCost() + childProcesses().sumOf { it.cost() }
+    override fun cost(): Double = costCollector.cost()
 
-    /**
-     * LLM token usage aggregated across the whole subtree.
-     * Nulls from children with no invocations are coerced to 0.
-     */
-    override fun usage(): Usage =
-        childProcesses().fold(ownUsage()) { total, child -> total + child.usage() }
+    override fun usage(): Usage = costCollector.usage()
 
-    /**
-     * Distinct LLMs used anywhere in the subtree, sorted by name.
-     * `distinctBy { it.name }` removes duplicates when the same model is used
-     * at multiple levels.
-     */
-    override fun modelsUsed(): List<LlmMetadata> =
-        (ownModelsUsed() + childProcesses().flatMap { it.modelsUsed() })
-            .distinctBy { it.name }.sortedBy { it.name }
+    override fun modelsUsed(): List<LlmMetadata> = costCollector.modelsUsed()
 
-    /** Embedding cost = own + sum of each child's embedding cost (recursive). */
-    override fun embeddingCost(): Double =
-        embeddingInvocations.sumOf { it.cost() } + childProcesses().sumOf { it.embeddingCost() }
+    override fun embeddingCost(): Double = costCollector.embeddingCost()
 
-    /** Embedding usage aggregated across the whole subtree. */
-    override fun embeddingUsage(): Usage {
-        val ownPrompt = embeddingInvocations.sumOf { it.usage.promptTokens ?: 0 }
-        val children = childProcesses()
-        return Usage(
-            ownPrompt + children.sumOf { it.embeddingUsage().promptTokens ?: 0 },
-            null,
-            null,
-        )
-    }
+    override fun embeddingUsage(): Usage = costCollector.embeddingUsage()
 
-    /** Distinct embedding services used anywhere in the subtree, sorted by name. */
-    override fun embeddingModelsUsed(): List<EmbeddingServiceMetadata> =
-        (embeddingInvocations.map { it.embeddingMetadata } +
-                childProcesses().flatMap { it.embeddingModelsUsed() })
-            .distinctBy { it.name }.sortedBy { it.name }
+    override fun embeddingModelsUsed(): List<EmbeddingServiceMetadata> = costCollector.embeddingModelsUsed()
 
-    /** Total LLM call count across the whole subtree. */
-    override fun llmInvocationCount(): Int =
-        llmInvocations.size + childProcesses().sumOf { it.llmInvocationCount() }
+    override fun llmInvocationCount(): Int = costCollector.llmInvocationCount()
 
-    /** Total embedding call count across the whole subtree. */
-    override fun embeddingInvocationCount(): Int =
-        embeddingInvocations.size + childProcesses().sumOf { it.embeddingInvocationCount() }
+    override fun embeddingInvocationCount(): Int = costCollector.embeddingInvocationCount()
 
     override val status: AgentProcessStatusCode
         get() = _status.get()
