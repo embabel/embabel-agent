@@ -314,7 +314,6 @@ A caller that chooses its own thinking, such as `withoutThinking()` or a token b
 A caller's explicit effort takes precedence over the role's effort, subject to the provider limits below.
 Extraction-only thinking, such as `Thinking.withExtraction()` or `PromptRunner.thinking()`, chooses neither, so it inherits the role's effort.
 So does thinking configured or stored as `enabled: false` with `extract-thinking: true` and no token budget.
-Every `LlmOptions` JSON now includes `"reasoningEffort":null`, so readers that reject unknown JSON properties need this version before reading it.
 To turn thinking off and still extract, add `opt-out: true`.
 
 [cols="1,3"]
@@ -322,7 +321,7 @@ To turn thinking off and still extract, add `opt-out: true`.
 | Provider | What is sent
 
 | OpenAI
-| `reasoning.effort` on the Responses API. On Chat Completions, `reasoning_effort` is sent only to OpenAI's own endpoint and to compatible providers that opt in. A model rejects a level it does not offer. `withOpenAiReasoningEffort` takes precedence when both are set.
+| `NONE` to `XHIGH` as `reasoning.effort` on the Responses API, and as `reasoning_effort` on Chat Completions to OpenAI's own endpoint and compatible providers that opt in. Embabel omits the neutral effort for non-reasoning GPT-4 and GPT-3.5 models, and rejects `MAX` with `UnsupportedOperationException` (OpenAI supports levels up to `xhigh`). A model rejects a level it does not offer. `withOpenAiReasoningEffort` takes precedence when both are set, including when inherited from role defaults.
 
 | Anthropic
 | `LOW` to `MAX` as `output_config.effort`, with thinking left at the model's default unless the caller set thinking. The effort takes precedence over the effort a `Thinking.withTokenBudget` budget maps to. Embabel omits effort for models that do not support the parameter; Anthropic rejects a level the model does not offer. See https://platform.claude.com/docs/en/build-with-claude/effort[Anthropic's effort levels]. `NONE` disables thinking on models whose catalog entry declares `thinking.can_be_disabled: true` in `anthropic-models.yml`, and fails with `UnsupportedOperationException` on any other model.
