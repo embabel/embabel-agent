@@ -19,6 +19,7 @@ import com.embabel.agent.a2a.config.A2AConfigurationProperties;
 import com.embabel.agent.a2a.client.A2AHttpClientFactory;
 import com.embabel.agent.a2a.client.EmbabelA2AClient;
 import com.embabel.agent.a2a.client.api.A2AClient;
+import com.embabel.agent.a2a.client.spi.A2AClientExtension;
 import com.embabel.agent.a2a.client.spi.SpringRestClientA2AHttpClient;
 import com.embabel.agent.api.common.Asyncer;
 import com.embabel.common.util.EmbabelObjectMapperHolder;
@@ -151,6 +152,7 @@ public class A2AClientAutoConfiguration {
      * the same timeout, trace propagation and TLS/proxy settings as the transport. Without the
      * qualifier, an application's own {@code RestClient} would be picked up here instead.
      * Falls back to a plain {@code RestClient} when no {@value #A2A_REST_CLIENT} bean exists.
+     * Client extensions registered as beans are asked for on each call, in {@code @Order} order.
      */
     @Bean
     @ConditionalOnMissingBean(A2AClient.class)
@@ -158,12 +160,14 @@ public class A2AClientAutoConfiguration {
             A2AHttpClientFactory httpClientFactory,
             EmbabelObjectMapperHolder objectMapperHolder,
             ObjectProvider<ObservationRegistry> observationRegistryProvider,
-            @Qualifier(A2A_REST_CLIENT) ObjectProvider<RestClient> a2aRestClientProvider) {
+            @Qualifier(A2A_REST_CLIENT) ObjectProvider<RestClient> a2aRestClientProvider,
+            ObjectProvider<A2AClientExtension> extensionsProvider) {
         // ObservationRegistry is the Micrometer hub that routes observations to metrics backends
         // (Prometheus, etc.) and tracing backends (Zipkin, OTLP, etc.) via registered handlers.
         // Falls back to NOOP when no backend is configured — observations compile away to nothing.
         ObservationRegistry registry = observationRegistryProvider.getIfAvailable(() -> ObservationRegistry.NOOP);
         RestClient cardRestClient = a2aRestClientProvider.getIfAvailable(RestClient::create);
-        return new EmbabelA2AClient(httpClientFactory, objectMapperHolder, registry, cardRestClient);
+        return new EmbabelA2AClient(httpClientFactory, objectMapperHolder, registry, cardRestClient,
+                extensionsProvider.orderedStream().toList());
     }
 }

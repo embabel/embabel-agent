@@ -15,9 +15,10 @@
  */
 package com.embabel.agent.a2a.extension.reasoning
 
+import com.embabel.agent.a2a.client.spi.A2AClientExtension
 import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import com.embabel.common.util.EmbabelObjectMapperHolder
-import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
@@ -30,13 +31,13 @@ class ReasoningExtensionConfigurationTest {
         .withBean(EmbabelObjectMapperHolder::class.java, { EmbabelObjectMapperHolder.createDefault() })
 
     @Test
-    fun `extension is registered when enabled`() {
+    fun `both sides are registered from one instance when enabled`() {
         contextRunner
             .withPropertyValues("embabel.agent.platform.a2a.extensions.reasoning.enabled=true")
             .run { context ->
-                val extension = context.getBean(A2AServerExtension::class.java)
-                assertEquals(REASONING_EXTENSION_URI, extension.agentExtension.uri())
-                assertTrue(context.getBeansOfType(ReasoningRecordings::class.java).size == 1)
+                val reasoning = context.getBean(ReasoningExtension::class.java)
+                assertSame(reasoning.server, context.getBean(A2AServerExtension::class.java))
+                assertSame(reasoning.client, context.getBean(A2AClientExtension::class.java))
             }
     }
 
@@ -44,7 +45,8 @@ class ReasoningExtensionConfigurationTest {
     fun `extension is absent by default`() {
         contextRunner.run { context ->
             assertTrue(context.getBeansOfType(A2AServerExtension::class.java).isEmpty())
-            assertTrue(context.getBeansOfType(ReasoningRecordings::class.java).isEmpty())
+            assertTrue(context.getBeansOfType(A2AClientExtension::class.java).isEmpty())
+            assertTrue(context.getBeansOfType(ReasoningExtension::class.java).isEmpty())
         }
     }
 }

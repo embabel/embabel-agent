@@ -15,6 +15,8 @@
  */
 package com.embabel.agent.a2a.extension.reasoning
 
+import com.embabel.agent.a2a.client.spi.A2AClientExtension
+import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import com.embabel.common.util.EmbabelObjectMapperHolder
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
@@ -23,6 +25,7 @@ import org.springframework.context.annotation.Configuration
 /**
  * Registers the reasoning extension when `embabel.agent.platform.a2a.extensions.reasoning.enabled`
  * is `true`. Off by default: an agent's reasoning is returned only when the application chooses to.
+ * One [ReasoningExtension] provides both sides, so they share its registry.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(
@@ -32,14 +35,12 @@ import org.springframework.context.annotation.Configuration
 )
 class ReasoningExtensionConfiguration {
 
-    // Internal, like the classes they create; Kotlin changes the JVM name of internal functions,
-    // so each bean is named explicitly
-    @Bean("reasoningRecordings")
-    internal fun reasoningRecordings() = ReasoningRecordings()
+    @Bean
+    fun reasoningExtension(objectMapperHolder: EmbabelObjectMapperHolder) = ReasoningExtension(objectMapperHolder)
 
-    @Bean("reasoningServerExtension")
-    internal fun reasoningServerExtension(
-        recordings: ReasoningRecordings,
-        objectMapperHolder: EmbabelObjectMapperHolder,
-    ) = ReasoningServerExtension(recordings, objectMapperHolder)
+    @Bean
+    fun reasoningServerExtension(reasoning: ReasoningExtension): A2AServerExtension = reasoning.server
+
+    @Bean
+    fun reasoningClientExtension(reasoning: ReasoningExtension): A2AClientExtension = reasoning.client
 }

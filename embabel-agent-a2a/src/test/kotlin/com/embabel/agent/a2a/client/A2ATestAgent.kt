@@ -20,6 +20,7 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.a2a.spec.AgentCapabilities
 import io.a2a.spec.AgentCard
+import io.a2a.spec.AgentExtension
 import io.a2a.spec.AgentInterface
 import java.net.InetSocketAddress
 import java.util.concurrent.ExecutorService
@@ -31,10 +32,14 @@ import java.util.concurrent.atomic.AtomicInteger
  * at `/.well-known/agent.json` and answers JSON-RPC calls at its base URL with [jsonRpcResponder].
  *
  * @param cardDelayMillis delay before the card is returned, so concurrent callers overlap
+ * @param extensions extensions the card declares
+ * @param protocolVersion A2A protocol version the card declares
  * @param jsonRpcResponder builds the JSON-RPC response body from the request's `id`
  */
 class A2ATestAgent(
     private val cardDelayMillis: Long = 0,
+    extensions: List<AgentExtension> = emptyList(),
+    protocolVersion: String = "0.3.0",
     private val jsonRpcResponder: (requestId: Any?) -> String = { id -> jsonRpcResult(id, "null") },
 ) : AutoCloseable {
 
@@ -45,10 +50,15 @@ class A2ATestAgent(
     /** Number of agent-card requests served. */
     val cardRequests = AtomicInteger()
 
+    /** Headers of the last JSON-RPC request, by lower-case name; empty before any request. */
+    @Volatile
+    var lastRequestHeaders: Map<String, String> = emptyMap()
+        private set
+
     val baseUrl: String = "http://localhost:${server.address.port}"
 
     init {
-        val cardJson = objectMapperHolder.get().writeValueAsString(card(baseUrl)).toByteArray()
+        val cardJson = objectMapperHolder.get().writeValueAsString(card(baseUrl, extensions, protocolVersion)).toByteArray()
         server.executor = executor
         server.createContext("/.well-known/agent.json") { exchange ->
             cardRequests.incrementAndGet()
@@ -56,6 +66,7 @@ class A2ATestAgent(
             respond(exchange, cardJson)
         }
         server.createContext("/") { exchange ->
+            lastRequestHeaders = exchange.requestHeaders.entries.associate { (name, values) -> name.lowercase() to values.joinToString(",") }
             val request = objectMapperHolder.get().readTree(exchange.requestBody.readAllBytes())
             val id = request.get("id")?.let { if (it.isNumber) it.numberValue() else it.asString() }
             respond(exchange, jsonRpcResponder(id).toByteArray())
@@ -90,18 +101,22 @@ class A2ATestAgent(
             return """{"jsonrpc":"2.0","id":$idJson,"result":$resultJson}"""
         }
 
-        /** A valid A2A 0.3 agent card for an agent at [url], speaking JSON-RPC, without streaming. */
-        fun card(url: String): AgentCard =
+        /** A valid A2A agent card for an agent at [url], speaking JSON-RPC, without streaming. */
+        fun card(
+            url: String,
+            extensions: List<AgentExtension> = emptyList(),
+            protocolVersion: String = "0.3.0",
+        ): AgentCard =
             AgentCard.Builder()
                 .name(CARD_NAME)
                 .description("Fake remote agent for EmbabelA2AClient tests")
                 .url(url)
                 .version("1.0.0")
-                .capabilities(AgentCapabilities.Builder().streaming(false).build())
+                .capabilities(AgentCapabilities.Builder().streaming(false).extensions(extensions).build())
                 .defaultInputModes(listOf("text/plain"))
                 .defaultOutputModes(listOf("text/plain"))
                 .skills(emptyList())
-                .protocolVersion("0.3.0")
+                .protocolVersion(protocolVersion)
                 .preferredTransport("JSONRPC")
                 .additionalInterfaces(listOf(AgentInterface("JSONRPC", url)))
                 .build()

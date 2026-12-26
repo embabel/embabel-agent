@@ -19,8 +19,11 @@ import com.embabel.agent.a2a.A2AContextIdThreadLocalAccessor
 import com.embabel.agent.a2a.A2A_CLIENT_SEND
 import com.embabel.agent.a2a.A2A_CONTEXT_ID_KEY
 import com.embabel.agent.a2a.A2A_CONTEXT_ID_SPAN_KEY
+import com.embabel.agent.a2a.A2A_EXTENSIONS_HEADER
+import com.embabel.agent.a2a.A2A_EXTENSIONS_HEADER_V0_3
 import com.embabel.agent.a2a.A2A_TASK_ID_KEY
 import com.embabel.agent.a2a.client.api.A2AClient
+import com.embabel.agent.a2a.client.spi.A2AClientExtension
 import io.micrometer.observation.Observation
 import io.micrometer.observation.ObservationRegistry
 import com.embabel.common.util.EmbabelObjectMapperHolder
@@ -32,6 +35,7 @@ import io.a2a.client.TaskUpdateEvent
 import io.a2a.client.config.ClientConfig
 import io.a2a.client.transport.jsonrpc.JSONRPCTransport
 import io.a2a.client.transport.jsonrpc.JSONRPCTransportConfigBuilder
+import io.a2a.client.transport.spi.interceptors.ClientCallContext
 import io.a2a.spec.AgentCard
 import io.a2a.spec.Message
 import io.a2a.spec.Task
@@ -47,10 +51,11 @@ class EmbabelA2AClient @JvmOverloads constructor(
     private val objectMapperHolder: EmbabelObjectMapperHolder,
     private val observationRegistry: ObservationRegistry = ObservationRegistry.NOOP,
     private val cardRestClient: RestClient = RestClient.create(),
+    private val extensions: List<A2AClientExtension> = emptyList(),
 ) : A2AClient {
 
     private val logger = LoggerFactory.getLogger(EmbabelA2AClient::class.java)
-    private val clientCache = ConcurrentHashMap<String, Client>()
+    private val clientCache = ConcurrentHashMap<String, RemoteAgent>()
 
     override fun sendMessage(baseUrl: String, message: Message): Task {
         val contextId = resolveContextId(message.contextId)
@@ -66,7 +71,14 @@ class EmbabelA2AClient @JvmOverloads constructor(
         // HTTP call registers as a child span of a2a.client.send in the trace hierarchy.
         val observationScope = observation.openScope()
         try {
-            val client = cachedClient(baseUrl)
+            val remote = remoteAgent(baseUrl)
+            val client = remote.client
+            // Asks only for extensions the remote agent declares, and only those that want this call
+            val asked = extensions.filter { declares(remote.card, it.uri) && it.activateFor(remote.card) }
+            val callContext = if (asked.isEmpty()) null else ClientCallContext(
+                emptyMap(),
+                mapOf(extensionsHeaderFor(remote.card) to asked.joinToString(", ") { it.uri }),
+            )
             // client.sendMessage with setStreaming(false) is synchronous: the SDK fires consumers
             // and returns before this call unwinds, so no latch is needed.
             val result = AtomicReference<Task>()
@@ -113,13 +125,14 @@ class EmbabelA2AClient @JvmOverloads constructor(
                         }
                     }),
                     { t -> error.set(t) },
-                    null,
+                    callContext,
                 )
             // Our own A2AException (e.g. the Message reply) already says what went wrong: rethrow it as is.
             error.get()?.let { throw it as? A2AException ?: A2AException("A2A sendMessage failed to $baseUrl", it) }
             val task = result.get()
                 ?: throw A2AException("A2A remote agent at $baseUrl returned no Task")
             logger.debug("Received A2A response from {} taskId={} contextId={}", baseUrl, task.id, task.contextId)
+            asked.forEach { extension -> handOver(extension, task) }
             return task
         } catch (e: Exception) {
             observation.error(e)
@@ -165,28 +178,51 @@ class EmbabelA2AClient @JvmOverloads constructor(
     }
 
     override fun agentCard(baseUrl: String): AgentCard =
-        cachedClient(baseUrl).getAgentCard(null)
+        remoteAgent(baseUrl).client.getAgentCard(null)
+
+    private fun declares(card: AgentCard, uri: String): Boolean =
+        card.capabilities?.extensions?.any { it.uri() == uri } == true
 
     /**
-     * The SDK client for [baseUrl], built on first use and then reused.
+     * The header name the remote agent understands: A2A 1.0 renamed X-A2A-Extensions to A2A-Extensions.
+     * A card without a protocol version is read as 0.3, the version this SDK speaks.
+     */
+    private fun extensionsHeaderFor(card: AgentCard): String =
+        if (card.protocolVersion?.startsWith("0.") != false) A2A_EXTENSIONS_HEADER_V0_3 else A2A_EXTENSIONS_HEADER
+
+    /** A broken extension must not fail a call that succeeded. */
+    private fun handOver(extension: A2AClientExtension, task: Task) {
+        try {
+            extension.onResponse(task)
+        } catch (e: Exception) {
+            logger.warn("A2A client extension {} failed on the response from task {}", extension.uri, task.id, e)
+        }
+    }
+
+    /** The SDK client for an agent, and the card it was built from. */
+    private class RemoteAgent(val client: Client, val card: AgentCard)
+
+    /**
+     * The SDK client and card for [baseUrl], built on first use and then reused.
      *
      * [ConcurrentHashMap.computeIfAbsent] builds it at most once per agent: concurrent first calls
      * wait for the one card fetch instead of each fetching the card. (Kotlin's `getOrPut` would let
      * every concurrent caller run [buildClient].) A failed build caches nothing, so the next call retries.
      */
-    private fun cachedClient(baseUrl: String): Client =
+    private fun remoteAgent(baseUrl: String): RemoteAgent =
         clientCache.computeIfAbsent(baseUrl) { buildClient(it) }
 
-    private fun buildClient(baseUrl: String): Client {
+    private fun buildClient(baseUrl: String): RemoteAgent {
         logger.debug("Building A2A client for {} (not cached)", baseUrl)
         val card = fetchCard(baseUrl)
-        return Client.builder(card)
+        val client = Client.builder(card)
             .clientConfig(ClientConfig.Builder().setStreaming(false).build())
             .withTransport(
                 JSONRPCTransport::class.java,
                 JSONRPCTransportConfigBuilder().httpClient(httpClientFactory.create()).build(),
             )
             .build()
+        return RemoteAgent(client, card)
     }
 
     /**

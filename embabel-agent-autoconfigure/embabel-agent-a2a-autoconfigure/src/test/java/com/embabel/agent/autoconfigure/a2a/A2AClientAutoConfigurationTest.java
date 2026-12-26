@@ -17,6 +17,7 @@ package com.embabel.agent.autoconfigure.a2a;
 
 import com.embabel.agent.a2a.client.A2AHttpClientFactory;
 import com.embabel.agent.a2a.client.api.A2AClient;
+import com.embabel.agent.a2a.client.spi.A2AClientExtension;
 import com.embabel.agent.a2a.config.A2AConfigurationProperties;
 import com.embabel.agent.api.common.Asyncer;
 import com.embabel.agent.spi.support.ExecutorAsyncer;
@@ -89,6 +90,15 @@ class A2AClientAutoConfigurationTest {
         contextRunner
                 .withBean(A2AClient.class, () -> mock(A2AClient.class))
                 .run(context -> assertThat(context).hasSingleBean(A2AClient.class));
+    }
+
+    @Test
+    void passesRegisteredClientExtensionsToTheClient() {
+        A2AClientExtension extension = mock(A2AClientExtension.class);
+        contextRunner
+                .withBean(A2AClientExtension.class, () -> extension)
+                .run(context -> assertThat(ReflectionTestUtils.getField(context.getBean(A2AClient.class), "extensions"))
+                        .isEqualTo(List.of(extension)));
     }
 
     @Test
