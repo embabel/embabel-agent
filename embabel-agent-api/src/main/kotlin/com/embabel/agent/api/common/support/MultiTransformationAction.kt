@@ -80,7 +80,7 @@ class MultiTransformationAction<O : Any>(
                 ?: throw IllegalArgumentException("Input ${it.name} of type ${it.type} not found in process context")
         }
         logger.debug("Resolved action {} inputs {}", name, inputValues)
-        val interceptors = processContext.platformServices.actionInterceptors().filter { it.appliesTo(this) }
+        val interceptors = processContext.platformServices.actionInterceptors().filter { intercept { it.appliesTo(this) } }
         val interceptionContext = ActionInterceptionContext(
             action = this,
             inputs = inputValues,
@@ -176,9 +176,9 @@ class MultiTransformationAction<O : Any>(
      * (such as a replan request) or an already non-retryable exception is rethrown as is, anything
      * else is wrapped in [ActionInterceptorException].
      */
-    private fun intercept(call: () -> Unit) {
+    private fun <T> intercept(call: () -> T): T {
         try {
-            call()
+            return call()
         } catch (e: Exception) {
             if (e is ToolControlFlowSignal || e is NonRetryable) throw e
             throw ActionInterceptorException(name, e)

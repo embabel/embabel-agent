@@ -29,9 +29,9 @@ import com.embabel.agent.core.Action
  *   later interceptor is called.
  * - If the action method throws, [afterAction] is not called.
  * - If [afterAction] throws, the output is not bound to the blackboard.
- * - A failing interceptor is never retried, so the action method never runs twice because
- *   of it. Its exception reaches the agent process as [ActionInterceptorException], with the
- *   original exception as the cause.
+ * - A failing interceptor ([appliesTo], [beforeAction] or [afterAction]) is never retried,
+ *   so the action method never runs twice because of it. Its exception reaches the agent
+ *   process as [ActionInterceptorException], with the original exception as the cause.
  * - Two kinds of exception pass through unchanged: control flow signals, such as
  *   [com.embabel.agent.core.ReplanRequestedException] to ask for a replan, and exceptions that
  *   are already not retryable, such as [com.embabel.agent.core.ActionException.Permanent].

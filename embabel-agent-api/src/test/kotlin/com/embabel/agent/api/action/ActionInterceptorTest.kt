@@ -187,6 +187,24 @@ class ActionInterceptorTest {
         }
 
         @Test
+        fun `a failing appliesTo is not retried and the method does not run`() {
+            var checks = 0
+            val failing = object : ActionInterceptor {
+                override fun appliesTo(action: Action): Boolean {
+                    checks++
+                    throw RuntimeException("interceptor down")
+                }
+            }
+            val pc = processContext(countingAgent, failing)
+
+            val e = assertThrows<ActionInterceptorException> { executeWithRetry(countingAction, pc) }
+
+            assertEquals("interceptor down", e.cause?.message)
+            assertEquals(1, checks, "called once, not once per attempt")
+            assertEquals(0, counting.runs)
+        }
+
+        @Test
         fun `a failing afterAction does not run the method again and the output is not bound`() {
             val failing = object : ActionInterceptor {
                 override fun afterAction(context: ActionInterceptionContext, output: Any?) {
