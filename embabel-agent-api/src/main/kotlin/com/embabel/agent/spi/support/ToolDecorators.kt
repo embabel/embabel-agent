@@ -160,6 +160,8 @@ class OutputTransformingTool(
         )
         val saving = rawResult.content.length - transformed.length
         logger.debug("Saved {} bytes from {}", saving, rawResult.content.length)
+        // No-op transformation: return the original result untouched.
+        if (transformed == rawResult.content) return rawResult
         // Preserve the result type so inspectors downstream can still tell
         // a returned error (and its cause) or an artifact from plain text.
         return when (rawResult) {

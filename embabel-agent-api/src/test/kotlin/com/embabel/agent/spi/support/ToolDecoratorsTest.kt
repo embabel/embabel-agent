@@ -188,8 +188,9 @@ class ToolDecoratorsTest {
 
         @Test
         fun `transforms Error result message`() {
+            val cause = IllegalStateException("root cause")
             val delegateTool = createMockTool("error-tool") {
-                Tool.Result.Error("error message")
+                Tool.Result.Error("error message", cause)
             }
             val transformer = StringTransformer { "TRANSFORMED: $it" }
             val transformingTool = OutputTransformingTool(delegateTool, transformer)
@@ -197,6 +198,7 @@ class ToolDecoratorsTest {
             val result = transformingTool.call("{}")
 
             assertEquals("TRANSFORMED: error message", (result as Tool.Result.Error).message)
+            assertSame(cause, result.cause)
         }
 
         @Test
@@ -234,6 +236,7 @@ class ToolDecoratorsTest {
                 OutputTransformingTool(delegate, StringTransformer { it }).call("{}")
             }
             assertEquals(results, actual)
+            assertTrue(results.zip(actual).all { (expected, transformed) -> expected === transformed })
         }
     }
 
@@ -474,13 +477,15 @@ class ToolDecoratorsTest {
 
         @Test
         fun `Error result returns message`() {
-            val result = Tool.Result.Error("error message")
+            val cause = IllegalStateException("root cause")
+            val result = Tool.Result.Error("error message", cause)
             val tool = createMockTool("test") { result }
             val transformer = StringTransformer { "PREFIX: $it" }
             val transforming = OutputTransformingTool(tool, transformer)
 
             val output = transforming.call("{}")
             assertEquals("PREFIX: error message", (output as Tool.Result.Error).message)
+            assertSame(cause, output.cause)
         }
     }
 
