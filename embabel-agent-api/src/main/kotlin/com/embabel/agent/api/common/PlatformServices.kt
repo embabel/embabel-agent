@@ -28,7 +28,7 @@ import com.embabel.agent.core.AgentProcessRepository
 import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.internal.LlmOperations
 import com.embabel.agent.spi.OperationScheduler
-import com.embabel.agent.spi.action.ActionInterceptor
+import com.embabel.agent.api.action.ActionInterceptor
 import com.embabel.agent.spi.config.spring.AgentPlatformProperties
 import com.embabel.chat.ConversationFactoryProvider
 import com.embabel.common.ai.model.DecisionServiceRegistry

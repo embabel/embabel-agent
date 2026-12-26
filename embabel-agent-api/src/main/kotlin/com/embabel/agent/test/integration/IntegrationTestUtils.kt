@@ -27,7 +27,7 @@ import com.embabel.agent.core.support.InMemoryBlackboard
 import com.embabel.agent.core.support.SimpleAgentProcess
 import com.embabel.agent.spi.OperationScheduler
 import com.embabel.agent.spi.ToolGroupResolver
-import com.embabel.agent.spi.action.ActionInterceptor
+import com.embabel.agent.api.action.ActionInterceptor
 import com.embabel.agent.spi.config.spring.AgentPlatformProperties.ProcessType
 import com.embabel.agent.spi.support.*
 import com.embabel.agent.test.common.EventSavingAgenticEventListener

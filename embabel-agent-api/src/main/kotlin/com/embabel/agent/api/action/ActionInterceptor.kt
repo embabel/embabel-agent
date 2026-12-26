@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.spi.action
+package com.embabel.agent.api.action
 
 import com.embabel.agent.core.Action
 
@@ -21,13 +21,23 @@ import com.embabel.agent.core.Action
  * Called before and after an action runs.
  *
  * Interceptors only observe in this version: they can't change the inputs or the output.
- * To stop the action, throw. The exception is handled like any other the action
- * throws, so ReplanRequestedException asks for a replan and any other exception
- * fails the action.
+ * They come from [com.embabel.agent.api.common.PlatformServices.actionInterceptors], run in
+ * list order, and are called for actions created from `@Action` methods.
  *
- * Interceptors come from [com.embabel.agent.api.common.PlatformServices.actionInterceptors]
- * and run in list order.
- * Called for actions created from `@Action` methods.
+ * Failures:
+ * - To stop the action, throw from [beforeAction]. The action method does not run, and no
+ *   later interceptor is called.
+ * - If the action method throws, [afterAction] is not called.
+ * - If [afterAction] throws, the output is not bound to the blackboard.
+ * - A failing interceptor is never retried, so the action method never runs twice because
+ *   of it. Its exception reaches the agent process as [ActionInterceptorException], with the
+ *   original exception as the cause.
+ * - Two kinds of exception pass through unchanged: control flow signals, such as
+ *   [com.embabel.agent.core.ReplanRequestedException] to ask for a replan, and exceptions that
+ *   are already not retryable, such as [com.embabel.agent.core.ActionException.Permanent].
+ *
+ * Retries: when the action method itself fails and the action's QoS retries it, each attempt
+ * calls [beforeAction] again, and [afterAction] runs once for the attempt that succeeds.
  */
 interface ActionInterceptor {
 

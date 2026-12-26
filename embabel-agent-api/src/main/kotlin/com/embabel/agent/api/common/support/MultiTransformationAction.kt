@@ -21,8 +21,11 @@ import com.embabel.agent.api.common.Transformation
 import com.embabel.agent.api.common.TransformationActionContext
 import com.embabel.agent.api.event.StateTransitionEvent
 import com.embabel.agent.core.*
+import com.embabel.agent.api.action.ActionInterceptionContext
+import com.embabel.agent.api.action.ActionInterceptor
+import com.embabel.agent.api.action.ActionInterceptorException
+import com.embabel.agent.api.tool.ToolControlFlowSignal
 import com.embabel.agent.core.support.AbstractAction
-import com.embabel.agent.spi.action.ActionInterceptionContext
 import com.embabel.plan.CostComputation
 
 /**
@@ -83,7 +86,7 @@ class MultiTransformationAction<O : Any>(
             inputs = inputValues,
             processContext = processContext,
         )
-        interceptors.forEach { it.beforeAction(interceptionContext) }
+        interceptors.forEach { intercept { it.beforeAction(interceptionContext) } }
         val output = block.transform(
             TransformationActionContext(
                 input = inputValues,
@@ -93,7 +96,7 @@ class MultiTransformationAction<O : Any>(
                 action = this,
             )
         )
-        interceptors.forEach { it.afterAction(interceptionContext, output) }
+        interceptors.forEach { intercept { it.afterAction(interceptionContext, output) } }
 
         if (output != null) {
             if (clearBlackboard) {
@@ -165,6 +168,20 @@ class MultiTransformationAction<O : Any>(
         } else {
             logger.debug("Adding output of action {}: {}", name, output)
             processContext.agentProcess += output
+        }
+    }
+
+    /**
+     * Calls an [ActionInterceptor] so that its failure is never retried: a control flow signal
+     * (such as a replan request) or an already non-retryable exception is rethrown as is, anything
+     * else is wrapped in [ActionInterceptorException].
+     */
+    private fun intercept(call: () -> Unit) {
+        try {
+            call()
+        } catch (e: Exception) {
+            if (e is ToolControlFlowSignal || e is NonRetryable) throw e
+            throw ActionInterceptorException(name, e)
         }
     }
 

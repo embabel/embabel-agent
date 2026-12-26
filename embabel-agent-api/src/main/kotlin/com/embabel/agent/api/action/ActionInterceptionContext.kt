@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.spi.action
+package com.embabel.agent.api.action
 
 import com.embabel.agent.core.Action
 import com.embabel.agent.core.AgentProcess
@@ -23,7 +23,10 @@ import com.embabel.agent.core.ProcessContext
 /**
  * What an [ActionInterceptor] sees about the action being run.
  * @param action the action
- * @param inputs the resolved input values, in the order of the action's inputs
+ * @param inputs the action's domain inputs, read from the blackboard by binding name, in the
+ * order of [Action.inputs]. They are the same objects as on the blackboard, not copies.
+ * Framework parameters of the `@Action` method, such as `OperationContext` or `Ai`, are not
+ * included.
  * @param processContext the process the action runs in
  */
 class ActionInterceptionContext(
