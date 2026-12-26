@@ -717,7 +717,7 @@ class OpenAiResponsesChatModelTest {
         }
 
         /**
-         * `SpringAiLlmMessageSender.findGenerationWithToolCalls` looks for tool calls on the
+         * `SpringAiAnswerSelector.findGenerationWithToolCalls` looks for tool calls on the
          * generations to decide whether the loop continues.
          */
         @Test
