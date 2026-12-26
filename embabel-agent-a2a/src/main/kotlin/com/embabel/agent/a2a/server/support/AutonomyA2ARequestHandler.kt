@@ -26,6 +26,7 @@ import com.embabel.agent.a2a.A2A_TASK_ID_KEY
 import com.embabel.agent.a2a.server.A2ARequestEvent
 import com.embabel.agent.a2a.server.A2ARequestHandler
 import com.embabel.agent.a2a.server.A2AResponseEvent
+import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import com.embabel.agent.api.common.autonomy.AgentProcessExecution
 import com.embabel.agent.api.common.autonomy.Autonomy
 import com.embabel.agent.api.event.AgenticEventListener
@@ -68,18 +69,31 @@ class AutonomyA2ARequestHandler(
     override fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>): SseEmitter =
         handleJsonRpcStream(request, request.id)
 
-    override fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>, requestId: Any?): SseEmitter {
+    override fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>, requestId: Any?): SseEmitter =
+        handleJsonRpcStream(request, requestId, emptyList())
+
+    override fun handleJsonRpcStream(
+        request: StreamingJSONRPCRequest<*>,
+        requestId: Any?,
+        sessions: List<A2AServerExtension.Session>,
+    ): SseEmitter {
         // StreamingJSONRPCRequest is sealed: these are the only streaming requests
         return when (request) {
             // message/stream: runs an agent and streams the task's events as they happen
-            is SendStreamingMessageRequest -> handleMessageStream(request, requestId)
-            // tasks/resubscribe: replays an existing task's events, then streams the ones still to come
+            is SendStreamingMessageRequest -> handleMessageStream(request, requestId, sessions)
+            // tasks/resubscribe: replays an existing task's events, then streams the ones still to come.
+            // It runs no agent, so the card handler activates no extension for it
             is TaskResubscriptionRequest -> handleTaskResubscribe(request, requestId)
         }
     }
 
     override fun handleJsonRpc(
         request: NonStreamingJSONRPCRequest<*>,
+    ): JSONRPCResponse<*> = handleJsonRpc(request, emptyList())
+
+    override fun handleJsonRpc(
+        request: NonStreamingJSONRPCRequest<*>,
+        sessions: List<A2AServerExtension.Session>,
     ): JSONRPCResponse<*> {
         logger.info("Received JSONRPC message {}: {}", request.method, request::class.java.name)
         agenticEventListener.onPlatformEvent(
@@ -88,26 +102,31 @@ class AutonomyA2ARequestHandler(
                 request = request,
             )
         )
-        val result = when (request) {
-            is SendMessageRequest -> {
-                val messageSendParams = request.params
-                handleMessageSend(request, messageSendParams)
-            }
+        // Sessions are closed on every path, including the early returns in handleMessageSend
+        val result = try {
+            when (request) {
+                is SendMessageRequest -> {
+                    val messageSendParams = request.params
+                    handleMessageSend(request, messageSendParams, sessions)
+                }
 
-            is GetTaskRequest -> {
-                val tqp = request.params
-                handleTasksGet(request, tqp)
-            }
+                is GetTaskRequest -> {
+                    val tqp = request.params
+                    handleTasksGet(request, tqp)
+                }
 
-            is CancelTaskRequest -> {
-                val tip = request.params
-                handleCancelTask(request, tip)
-            }
+                is CancelTaskRequest -> {
+                    val tip = request.params
+                    handleCancelTask(request, tip)
+                }
 
-            else -> {
-                logger.warn("Unsupported method: {}", request.method)
-                throw UnsupportedOperationException("Method ${request.method} is not supported")
+                else -> {
+                    logger.warn("Unsupported method: {}", request.method)
+                    throw UnsupportedOperationException("Method ${request.method} is not supported")
+                }
             }
+        } finally {
+            closeAll(sessions)
         }
         agenticEventListener.onPlatformEvent(
             A2AResponseEvent(
@@ -121,6 +140,7 @@ class AutonomyA2ARequestHandler(
     private fun handleMessageSend(
         request: SendMessageRequest,
         params: MessageSendParams,
+        sessions: List<A2AServerExtension.Session>,
     ): JSONRPCResponse<*> {
         val intent = intentOf(params.message)
         logger.info("Handling message send request with intent: '{}'", intent)
@@ -170,22 +190,18 @@ class AutonomyA2ARequestHandler(
             observationScope = observation.openScope()
             val result = autonomy.chooseAndRunAgent(
                 intent = intent,
-                processOptions = ProcessOptions(),
+                processOptions = sessions.fold(ProcessOptions()) { options, session -> session.processOptions(options) },
             )
 
             // Extract content for status message if output is HasContent
             val statusMessage = extractContentForDisplay(result)
 
-            val task = Task.Builder()
-                .id(taskId)
-                .contextId(contextId)
-                .status(createCompletedTaskStatus(params, statusMessage))
-                .history(listOfNotNull(params.message))
-                .artifacts(listOf(createResultArtifact(result, params.configuration?.acceptedOutputModes)))
-                .build()
+            val task = resultTask(taskId, contextId, params, result, statusMessage)
+            // Extension data reaches only the response to the request that asked for it. The task is
+            // stored without it, so tasks/get and tasks/resubscribe, which did not ask, never see it.
             streamingHandler.publishTaskEvent(taskId, task)
 
-            val jSONRPCResponse = request.successResponseWith(result = task)
+            val jSONRPCResponse = request.successResponseWith(result = decorated(task, sessions))
             logger.info("Handled message send request, response={}", jSONRPCResponse)
             return jSONRPCResponse
         } catch (e: Throwable) {
@@ -198,6 +214,36 @@ class AutonomyA2ARequestHandler(
             observationScope?.close()
             A2AContextIdThreadLocalAccessor.pop()
             observation.stop()
+        }
+    }
+
+    /** The finished task, without extension data. */
+    private fun resultTask(
+        taskId: String,
+        contextId: String,
+        params: MessageSendParams,
+        result: AgentProcessExecution,
+        statusMessage: String,
+    ): Task = Task.Builder()
+        .id(taskId)
+        .contextId(contextId)
+        .status(createCompletedTaskStatus(params, statusMessage))
+        .history(listOfNotNull(params.message))
+        .artifacts(listOf(createResultArtifact(result, params.configuration?.acceptedOutputModes)))
+        .build()
+
+    /** The task as each session decorated it, in registration order. */
+    private fun decorated(task: Task, sessions: List<A2AServerExtension.Session>): Task =
+        sessions.fold(task) { built, session -> session.decorate(built) }
+
+    /** Closes in reverse order of activation, like the rest of the request's cleanup. */
+    private fun closeAll(sessions: List<A2AServerExtension.Session>) {
+        sessions.asReversed().forEach { session ->
+            try {
+                session.close()
+            } catch (e: Throwable) {
+                logger.warn("Extension session failed to close", e)
+            }
         }
     }
 
@@ -224,7 +270,14 @@ class AutonomyA2ARequestHandler(
         return JSONRPCErrorResponse(request.id, InternalError("Internal error: ${e.message}"))
     }
 
-    fun handleMessageStream(request: SendStreamingMessageRequest, requestId: Any? = request.id): SseEmitter {
+    fun handleMessageStream(request: SendStreamingMessageRequest, requestId: Any? = request.id): SseEmitter =
+        handleMessageStream(request, requestId, emptyList())
+
+    private fun handleMessageStream(
+        request: SendStreamingMessageRequest,
+        requestId: Any?,
+        sessions: List<A2AServerExtension.Session>,
+    ): SseEmitter {
         val params = request.params
         // Streams are keyed by a server id: clients may reuse a request id across concurrent streams
         val streamId = UUID.randomUUID().toString()
@@ -236,7 +289,7 @@ class AutonomyA2ARequestHandler(
         // Running a second agent instead would publish into the same task, and the first completion would
         // close both responses. A client that only wants to follow the running task uses tasks/resubscribe.
         val emitter = streamingHandler.openTaskStream(streamId, taskId, contextId, requestId)
-            ?: return errorStream(requestId, alreadyRunning(taskId))
+            ?: return errorStream(requestId, alreadyRunning(taskId)).also { closeAll(sessions) }
 
         // From here on the task is registered as running (openTaskStream). If the launch fails before the
         // agent's thread takes over, the task must still be failed: otherwise it stays working, its stream
@@ -254,6 +307,7 @@ class AutonomyA2ARequestHandler(
             // The observation is not stopped: its start failed, and its handlers may not expect a stop.
             publishStreamFailure(taskId, contextId, params, e)
             streamingHandler.closeStream(streamId)
+            closeAll(sessions)
             return emitter
         }
 
@@ -291,12 +345,30 @@ class AutonomyA2ARequestHandler(
                 // Execute the task using autonomy service
                 val result = autonomy.chooseAndRunAgent(
                     intent = intent,
-                    processOptions = ProcessOptions()
+                    processOptions = sessions.fold(ProcessOptions()) { options, session -> session.processOptions(options) },
                 )
                 logger.debug("Task execution result: {}", result)
 
                 // Extract content for status message if output is HasContent
                 val statusMessage = extractContentForDisplay(result)
+
+                // A stream ends with a status update, not a task, so it carries no artifact. Only when an
+                // extension is active, which may add to the result artifact, is the artifact sent, just
+                // before the final status. Without one, the stream is unchanged. Sent to this stream only,
+                // not recorded: a resubscriber did not ask for the extension, so it is not replayed.
+                if (sessions.isNotEmpty()) {
+                    decorated(resultTask(taskId, contextId, params, result, statusMessage), sessions).artifacts.forEach { artifact ->
+                        streamingHandler.sendStreamEvent(
+                            streamId,
+                            TaskArtifactUpdateEvent.Builder()
+                                .taskId(taskId)
+                                .contextId(contextId)
+                                .artifact(artifact)
+                                .lastChunk(true)
+                                .build(),
+                        )
+                    }
+                }
 
                 // Send FINAL status update with content
                 // Per A2A spec: final status-update with final=true is sufficient for completion
@@ -320,6 +392,7 @@ class AutonomyA2ARequestHandler(
                 A2AContextIdThreadLocalAccessor.pop()
                 observation.stop()
                 streamingHandler.closeStream(streamId)
+                closeAll(sessions)
             }
         }
 

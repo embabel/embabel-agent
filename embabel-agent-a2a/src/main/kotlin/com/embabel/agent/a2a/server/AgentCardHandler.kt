@@ -17,6 +17,8 @@ package com.embabel.agent.a2a.server
 
 import com.embabel.common.core.types.HasInfoString
 import io.a2a.spec.AgentCard
+import io.a2a.spec.NonStreamingJSONRPCRequest
+import io.a2a.spec.StreamingJSONRPCRequest
 
 /**
  * Exposes an A2A AgentCard and handles JSON-RPC requests routed to its path
@@ -34,5 +36,21 @@ interface AgentCardHandler : A2ARequestHandler, HasInfoString {
      * can compute the correct URL for its POST endpoint.
      */
     fun agentCard(scheme: String, host: String, port: Int): AgentCard
+
+    /**
+     * Handles a request whose client asked for [requestedExtensionUris]. Activates the declared
+     * extensions among them and reports which, so the response can echo them.
+     */
+    fun handleJsonRpc(
+        request: NonStreamingJSONRPCRequest<*>,
+        requestedExtensionUris: Set<String>,
+    ): A2AHandledRequest = A2AHandledRequest(handleJsonRpc(request))
+
+    /** The streaming counterpart of [handleJsonRpc] with requested extension URIs. */
+    fun handleJsonRpcStream(
+        request: StreamingJSONRPCRequest<*>,
+        requestId: Any?,
+        requestedExtensionUris: Set<String>,
+    ): A2AHandledStream = A2AHandledStream(handleJsonRpcStream(request, requestId))
 
 }

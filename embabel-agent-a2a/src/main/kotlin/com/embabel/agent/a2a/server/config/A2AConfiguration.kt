@@ -17,9 +17,11 @@ package com.embabel.agent.a2a.server.config
 
 import com.embabel.agent.a2a.config.A2AConfigurationProperties
 import com.embabel.agent.a2a.server.AgentCardHandler
+import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import com.embabel.agent.a2a.server.support.AutonomyA2ARequestHandler
 import com.embabel.agent.a2a.server.support.EmbabelServerGoalsAgentCardHandler
 import com.embabel.agent.core.AgentPlatform
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -37,11 +39,13 @@ class A2AConfiguration {
         agentPlatform: AgentPlatform,
         a2aMessageHandler: AutonomyA2ARequestHandler,
         properties: A2AConfigurationProperties,
+        extensions: ObjectProvider<A2AServerExtension>,
     ): AgentCardHandler = EmbabelServerGoalsAgentCardHandler(
         path = "a2a",
         agentPlatform = agentPlatform,
         a2ARequestHandler = a2aMessageHandler,
         goalFilter = { true },
         preferredTransport = properties.server.preferredTransport,
+        extensions = extensions.orderedStream().toList(),
     )
 }

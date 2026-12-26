@@ -651,7 +651,7 @@ class A2AWebIntegrationTest(
 
         @Test
         fun `should return internal error and fail the task when the agent throws an Error`() {
-            deployStarNewsFinder { throw NotImplementedError("not yet") }
+            deployStarNewsFinder { throw NotImplementedError("not yet").apply { stackTrace = emptyArray() } }
 
             val result = postJsonRpc(sendMessage("task-error"))
 

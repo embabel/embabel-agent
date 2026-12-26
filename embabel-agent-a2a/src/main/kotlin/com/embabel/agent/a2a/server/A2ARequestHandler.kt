@@ -15,9 +15,11 @@
  */
 package com.embabel.agent.a2a.server
 
+import com.embabel.agent.a2a.server.spi.A2AServerExtension
 import io.a2a.spec.JSONRPCResponse
 import io.a2a.spec.NonStreamingJSONRPCRequest
 import io.a2a.spec.StreamingJSONRPCRequest
+import org.slf4j.LoggerFactory
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 
 /**
@@ -31,6 +33,22 @@ interface A2ARequestHandler {
      * @return the JSON-RPC response
      */
     fun handleJsonRpc(request: NonStreamingJSONRPCRequest<*>): JSONRPCResponse<*>
+
+    /**
+     * Handles a request for which extensions were activated. Each session's hooks apply to this
+     * request only, and every session is closed when the request ends.
+     * A handler that only overrides [handleJsonRpc] without sessions does not apply them; they are
+     * closed when it returns.
+     */
+    fun handleJsonRpc(
+        request: NonStreamingJSONRPCRequest<*>,
+        sessions: List<A2AServerExtension.Session>,
+    ): JSONRPCResponse<*> =
+        try {
+            handleJsonRpc(request)
+        } finally {
+            closeUnapplied(sessions)
+        }
 
     /**
      * Handles a streaming JSON-RPC request using Server-Sent Events (SSE).
@@ -57,4 +75,35 @@ interface A2ARequestHandler {
      */
     fun handleJsonRpcStream(request: StreamingJSONRPCRequest<*>, requestId: Any?): SseEmitter =
         handleJsonRpcStream(request)
+
+    /**
+     * Handles a streaming request for which extensions were activated, like [handleJsonRpc] with
+     * sessions. A handler that does not override this does not apply them; they are closed once
+     * the stream is created.
+     */
+    fun handleJsonRpcStream(
+        request: StreamingJSONRPCRequest<*>,
+        requestId: Any?,
+        sessions: List<A2AServerExtension.Session>,
+    ): SseEmitter =
+        try {
+            handleJsonRpcStream(request, requestId)
+        } finally {
+            // A handler that does not take sessions never applies them, so there is nothing to wait for
+            closeUnapplied(sessions)
+        }
+}
+
+/**
+ * Closes sessions that a handler without session support never applied, in reverse order, as the
+ * extension SPI promises. A failure to close is logged.
+ */
+private fun closeUnapplied(sessions: List<A2AServerExtension.Session>) {
+    sessions.asReversed().forEach { session ->
+        try {
+            session.close()
+        } catch (e: Throwable) {
+            LoggerFactory.getLogger(A2ARequestHandler::class.java).warn("Extension session failed to close", e)
+        }
+    }
 }

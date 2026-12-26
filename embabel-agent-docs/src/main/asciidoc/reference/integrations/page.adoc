@@ -895,6 +895,122 @@ NOTE: `contextId` propagation is separate from distributed tracing. W3C `tracepa
 spans across agents in your tracing backend. `contextId` is an application-level session identifier
 carried in the A2A message body.
 
+[[reference.integrations__a2a_extensions]]
+===== Extensions
+
+An A2A extension is an optional addition to the protocol, identified by a URI.
+A typical use is extra data returned with a task, such as an agent's reasoning, which clients that know the extension read and every other client ignores.
+The A2A specification defines how a server declares extensions and how a client asks for them; Embabel implements that part, and each extension supplies its own behaviour.
+
+*Using an extension as a client*
+
+. Read the server's agent card. Its `capabilities.extensions` lists every extension the server supports, each with its URI, a description, and whether it is required.
+. Ask for the extensions you want by sending their URIs, comma-separated, in the `A2A-Extensions` header of the `message/send` or `message/stream` request.
+The A2A 0.3 name, `X-A2A-Extensions`, is accepted too.
+`EmbabelA2AClient` does this for you for the client extensions registered with it; see *Writing an extension*.
+. Check the response header of the same name: it lists the extensions the server activated.
+An extension missing from it was not applied to this request.
+
+For example, a client asking for the reasoning extension sends:
+
+[source,http]
+----
+A2A-Extensions: https://embabel.com/a2a/ext/reasoning/v1
+----
+
+and a server that activated it answers with the same header and value.
+Several extensions are listed comma-separated in one header.
+
+*What the server does with each request*
+
+. It matches the requested URIs against the extensions its card declares.
+A URI it does not declare is ignored, as the specification asks: the request is handled as if it had not been sent, with no error and no echo.
+. It activates each matched extension for this request only, in `@Order` order.
+. Each activated extension can adjust the options of the agent run before it starts, and the finished task before it is returned.
+Extension data reaches only the response to the request that asked for it: the stored task does not carry it, so a later `tasks/get` or `tasks/resubscribe` never includes it.
+. On `message/stream`, a stream ends with a status update rather than a task, so when an extension is active the stream also sends the result artifact, as an artifact-update event just before the final status.
+Without an active extension, the stream is unchanged.
+. When the request ends, successfully or not, every activated extension is closed, in reverse order.
+. The response echoes the activated URIs under the header name the client used.
+
+*Writing an extension*
+
+Register a Spring bean that implements `A2AServerExtension` (package `com.embabel.agent.a2a.server.spi`).
+The bean is shared by all requests, so keep per-request state in the session it returns.
+
+* `agentExtension`: the entry published on the agent card.
+Put the extension's version in its URI, and give a breaking change a new URI.
+An extension that only adds data should not be required.
+* `activate(request)`: called once for each `message/send` or `message/stream` that asked for this extension's URI.
+`request.requestedUris` holds every URI the client asked for, so an extension can see which others are active; `request.params` holds the message and its configuration.
+It returns a `Session`.
+* `Session.processOptions(options)`: returns the options for the agent run, for example with an event listener added to observe it.
+* `Session.decorate(task)`: returns the task to send back to this request, for example with the extension's data added to metadata under its URI, as the specification advises.
+* `Session.close()`: releases anything the session holds.
+It is always called, also when the request handler does not apply sessions; a failure to close is logged and does not change the response.
+
+Every session method has a default that changes nothing, so a session overrides only what it needs.
+
+_Client side._ To act on responses from remote agents, implement `A2AClientExtension` (package `com.embabel.agent.a2a.client.spi`) and register it as a bean, or pass it to `EmbabelA2AClient`.
+
+* `uri`: the extension's URI.
+* `activateFor(remoteCard)`: called before each call to a remote agent whose card declares `uri`; return `true` to ask for the extension on this call.
+* `onResponse(task)`: receives the task the remote agent returned, for a call that asked for the extension.
+A failure is logged and does not fail the call.
+
+The client sends the header under the name the remote agent understands: `X-A2A-Extensions` for an A2A 0.x card, `A2A-Extensions` otherwise.
+Both methods run on the calling thread.
+
+Extensions can also be passed directly to `EmbabelServerGoalsAgentCardHandler` and, for the client side (`A2AClientExtension`), to `EmbabelA2AClient` when you construct them yourself.
+If an extension fails to activate, the sessions already started for that request are closed and the request fails with an internal error.
+
+*Reasoning extension*
+
+The reasoning extension (`https://embabel.com/a2a/ext/reasoning/v1`) returns the reasoning an agent produced while handling a request.
+It is off by default; with Spring, this setting turns on both the server side and the client side:
+
+[source,yaml]
+----
+embabel:
+  agent:
+    platform:
+      a2a:
+        extensions:
+          reasoning:
+            enabled: true
+----
+
+Without Spring, or when you build the card handler and client yourself, create one `ReasoningExtension` and pass its `server` to `EmbabelServerGoalsAgentCardHandler` and its `client` to `EmbabelA2AClient`.
+Use the same instance for both: its two sides share the record of each request, which is how calls made while handling a request find it.
+
+* *What is recorded.* Every LLM call made with thinking, for example through `thinking()`, by the request's agent process and the child processes it creates.
+Whether the thinking is native or prompt-based is the agent's choice, and each thinking block keeps its origin.
+Calls made without thinking add nothing.
+* *Where it appears.* Only in the response to the request that asked for it, in the result artifact's `metadata`, under the extension's URI, and the artifact's `extensions` lists the URI.
+The artifact's parts, the output itself, are unchanged.
+In a stream, it is in the artifact of the artifact-update event sent before the final status.
+* *What it contains.* One node for the whole run: `agent` (the agent that handled the request), `contextId` and `taskId` (the A2A task it answers), `steps` (one per LLM call: `seq`, `action`, `model`, `blocks`) and `children` (the nodes returned by the remote A2A agents it called).
+`seq` numbers steps and children from one counter, in the order they were recorded.
+* *Remote agents.* When an agent calls another A2A agent through `EmbabelA2AClient` while handling a request that records reasoning, the client asks for the extension if the remote card declares it, and adds the node the remote agent returns as a child.
+A node that is not well formed, is larger than 1 MiB as JSON, or is more than 16 levels deep is dropped with a warning; the call itself is unaffected.
+The server applies the same size limit to the node it sends: a larger one is left out with a warning, and the output is returned without it.
+
+Thinking blocks are returned as the model produced them.
+Turn the extension on only for clients that may see your agents' reasoning.
+
+[NOTE]
+====
+Limitations:
+
+* An extension marked `required: true` on the card is not enforced: a request that does not ask for it is still handled.
+* In a stream, changes a session makes to the task itself, rather than to its artifacts, are not sent.
+* The server publishes an `A2ARequestEvent` before extension cleanup takes over.
+With the platform's default event listener, a listener that throws is caught and logged, so this does not matter.
+If you build `AutonomyA2ARequestHandler` yourself with a listener that is not wrapped and that throws, the request's extensions are not closed.
+* An agent called as a tool (`AgentTool`) runs as a separate process, not a child of the request's process.
+Its thinking is recorded only if the `ProcessOptions` it is given carry the request's listeners, and then its steps are added to the request's node directly, not as a child.
+====
+
 [[reference.integrations__observability]]
 ==== Observability
 

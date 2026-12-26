@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.a2a.server.support
 
+import com.embabel.agent.a2a.server.A2AHandledRequest
 import com.embabel.agent.a2a.server.AgentCardHandler
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS
@@ -46,6 +47,8 @@ import io.a2a.spec.StreamingJSONRPCRequest
 import io.a2a.spec.TaskResubscriptionRequest
 import io.a2a.util.Utils
 import jakarta.servlet.ServletRequest
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
 import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
@@ -106,6 +109,8 @@ class A2AEndpointRegistrar(
         val jsonRpcPostMethod = agentCardHandlerWebFacade.javaClass.getMethod(
             "handleJsonRpc",
             String::class.java,
+            HttpServletRequest::class.java,
+            HttpServletResponse::class.java,
         )
         val jsonRpcPostMapping = RequestMappingInfo.paths(agentCardHandler.path)
             .methods(RequestMethod.POST)
@@ -152,7 +157,14 @@ private class AgentCardHandlerWebFacade(
      * which knows the A2A types, and every failure is answered with a JSON-RPC error.
      */
     @ResponseBody
-    fun handleJsonRpc(@RequestBody body: String): Any {
+    fun handleJsonRpc(
+        @RequestBody body: String,
+        servletRequest: HttpServletRequest,
+        servletResponse: HttpServletResponse,
+    ): Any {
+        val headerValues = { name: String -> servletRequest.getHeaders(name).toList() }
+        val requestedUris = requestedExtensionUris(headerValues)
+        val echoNames = extensionHeaderNamesUsed(headerValues)
         var requestId: JsonNode? = null
         return try {
             val request = readTree(body)
@@ -166,23 +178,23 @@ private class AgentCardHandlerWebFacade(
             when (method) {
                 // message/stream: runs an agent and answers with a stream of the task's events
                 SendStreamingMessageRequest.METHOD ->
-                    stream(request, requestId, SendStreamingMessageRequest::class.java)
+                    stream(request, requestId, SendStreamingMessageRequest::class.java, requestedUris, echoNames, servletResponse)
 
                 // tasks/resubscribe: answers with a stream of an existing task's events, past and future
                 TaskResubscriptionRequest.METHOD ->
-                    stream(request, requestId, TaskResubscriptionRequest::class.java)
+                    stream(request, requestId, TaskResubscriptionRequest::class.java, requestedUris, echoNames, servletResponse)
 
                 // message/send: runs an agent and answers with the finished task
                 SendMessageRequest.METHOD ->
-                    jsonResponse(agentCardHandler.handleJsonRpc(read(request, SendMessageRequest::class.java)), requestId)
+                    echoed(agentCardHandler.handleJsonRpc(read(request, SendMessageRequest::class.java), requestedUris), requestId, echoNames)
 
                 // tasks/get: answers with the current state of a task
                 GetTaskRequest.METHOD ->
-                    jsonResponse(agentCardHandler.handleJsonRpc(read(request, GetTaskRequest::class.java)), requestId)
+                    echoed(agentCardHandler.handleJsonRpc(read(request, GetTaskRequest::class.java), requestedUris), requestId, echoNames)
 
                 // tasks/cancel: answers whether a task could be canceled
                 CancelTaskRequest.METHOD ->
-                    jsonResponse(agentCardHandler.handleJsonRpc(read(request, CancelTaskRequest::class.java)), requestId)
+                    echoed(agentCardHandler.handleJsonRpc(read(request, CancelTaskRequest::class.java), requestedUris), requestId, echoNames)
 
                 // tasks/pushNotificationConfig/*: the agent card declares no push notifications
                 SetTaskPushNotificationConfigRequest.METHOD,
@@ -259,9 +271,16 @@ private class AgentCardHandlerWebFacade(
         request: ObjectNode,
         originalId: JsonNode?,
         type: Class<out StreamingJSONRPCRequest<*>>,
+        requestedUris: Set<String>,
+        echoNames: List<String>,
+        servletResponse: HttpServletResponse,
     ): SseEmitter {
         val sdkRequest = read(request, type)
-        return agentCardHandler.handleJsonRpcStream(sdkRequest, idToEcho(originalId, sdkRequest.id))
+        val handled = agentCardHandler.handleJsonRpcStream(sdkRequest, idToEcho(originalId, sdkRequest.id), requestedUris)
+        // Set before the emitter is returned: Spring holds back events sent until then, so the
+        // headers go out before the first event
+        echoHeaders(handled.activatedExtensionUris, echoNames).forEach(servletResponse::setHeader)
+        return handled.emitter
     }
 
     private fun idToEcho(original: JsonNode?, sdkId: Any?): Any? {
@@ -275,12 +294,35 @@ private class AgentCardHandlerWebFacade(
         return jsonResponse(JSONRPCErrorResponse(null, error), requestId)
     }
 
-    private fun jsonResponse(response: JSONRPCResponse<*>, requestId: JsonNode?): ResponseEntity<String> {
+    /** Answers with the response and the echo headers for the extensions it activated. */
+    private fun echoed(
+        handled: A2AHandledRequest,
+        requestId: JsonNode?,
+        echoNames: List<String>,
+    ): ResponseEntity<String> =
+        jsonResponse(handled.response, requestId, echoHeaders(handled.activatedExtensionUris, echoNames))
+
+    /**
+     * The activated extension URIs under the header names the client used, as the A2A
+     * specification asks. Nothing activated, no echo header.
+     */
+    private fun echoHeaders(activated: Set<String>, echoNames: List<String>): Map<String, String> {
+        if (activated.isEmpty()) return emptyMap()
+        val value = activated.joinToString(", ")
+        return echoNames.associateWith { value }
+    }
+
+    private fun jsonResponse(
+        response: JSONRPCResponse<*>,
+        requestId: JsonNode?,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): ResponseEntity<String> {
         val json = Utils.OBJECT_MAPPER.valueToTree<ObjectNode>(response)
         // JSON-RPC 2.0 requires the id member: the id as sent, or null when the request id could not be read
         json.set<JsonNode>(ID, requestId ?: NullNode.instance)
         return ResponseEntity.ok()
             .contentType(MediaType.APPLICATION_JSON)
+            .headers { headers -> extraHeaders.forEach { (name, value) -> headers.set(name, value) } }
             .body(Utils.OBJECT_MAPPER.writeValueAsString(json))
     }
 }
