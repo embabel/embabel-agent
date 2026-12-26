@@ -156,9 +156,10 @@ class Thinking private constructor(
  * How hard a reasoning model should think, whatever the provider. Set it with
  * [LlmOptions.withReasoningEffort]; provider integrations translate it:
  *
- * - OpenAI sends [value] as-is: `reasoning.effort` on the Responses API, `reasoning_effort` on Chat
- *   Completions. A model that does not offer a level rejects it. `withOpenAiReasoningEffort` takes
- *   precedence when both are set.
+ * - OpenAI sends [NONE] to [XHIGH] as `reasoning.effort` on the Responses API and `reasoning_effort` on Chat
+ *   Completions, omits the neutral effort for non-reasoning GPT-4 and GPT-3.5 models, and rejects [MAX] with
+ *   [UnsupportedOperationException] (OpenAI supports levels up to `xhigh`). `withOpenAiReasoningEffort` takes
+ *   precedence when both are set, including when inherited from role defaults via [LlmOptions.withDefaultsFrom].
  * - Anthropic sends low to max as `output_config.effort` and leaves thinking at the model's default
  *   unless [Thinking] says otherwise; the effort takes precedence over the effort a
  *   [Thinking.withTokenBudget] budget maps to. A model that does not offer a level rejects it.
@@ -238,6 +239,8 @@ data class LlmOptions @JvmOverloads constructor(
      * Provider-neutral reasoning effort; see [ReasoningEffort] for how each provider sends it.
      * Last, so that the overloads without it keep the JVM signatures callers compiled before it link to.
      */
+    @field:JsonInclude(JsonInclude.Include.NON_NULL)
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
     var reasoningEffort: ReasoningEffort? = null,
 ) : LlmHyperparameters, HasInfoString {
 
