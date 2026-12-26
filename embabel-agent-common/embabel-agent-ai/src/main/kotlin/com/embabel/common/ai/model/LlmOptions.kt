@@ -156,9 +156,10 @@ class Thinking private constructor(
  * How hard a reasoning model should think, whatever the provider. Set it with
  * [LlmOptions.withReasoningEffort]; provider integrations translate it:
  *
- * - OpenAI sends [value] as-is: `reasoning.effort` on the Responses API, `reasoning_effort` on Chat
- *   Completions. A model that does not offer a level rejects it. `withOpenAiReasoningEffort` takes
- *   precedence when both are set.
+ * - OpenAI sends [NONE] to [MAX] as `reasoning.effort` on the Responses API, and as `reasoning_effort` on Chat
+ *   Completions to OpenAI's own endpoint and compatible providers that opt in. A model that does not offer a level
+ *   rejects it. `withOpenAiReasoningEffort` takes precedence on the same [LlmOptions], while an explicit caller
+ *   choice overrides a role default across [LlmOptions.withDefaultsFrom].
  * - Anthropic sends low to max as `output_config.effort` and leaves thinking at the model's default
  *   unless [Thinking] says otherwise; the effort takes precedence over the effort a
  *   [Thinking.withTokenBudget] budget maps to. A model that does not offer a level rejects it.
@@ -238,6 +239,7 @@ data class LlmOptions @JvmOverloads constructor(
      * Provider-neutral reasoning effort; see [ReasoningEffort] for how each provider sends it.
      * Last, so that the overloads without it keep the JVM signatures callers compiled before it link to.
      */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
     var reasoningEffort: ReasoningEffort? = null,
 ) : LlmHyperparameters, HasInfoString {
 
@@ -371,9 +373,17 @@ data class LlmOptions @JvmOverloads constructor(
      * A caller that chose its own thinking mode or budget but no [reasoningEffort] does not inherit the
      * effort from [defaults], since the effort would override that choice; extraction added after
      * [withoutThinking] keeps that opt-out. Extraction-only thinking chooses neither, so it inherits the effort.
+     * Likewise, an explicit caller [reasoningEffort] or non-inheriting [thinking] suppresses any provider-specific
+     * reasoning-effort extension (`*.reasoningEffort`) configured on [defaults].
      */
-    fun withDefaultsFrom(defaults: LlmOptions): LlmOptions =
-        copy(
+    fun withDefaultsFrom(defaults: LlmOptions): LlmOptions {
+        val inheritsEffort = thinking.let { it == null || it.inheritsEffort() }
+        val inheritedExtensions = if (reasoningEffort == null && inheritsEffort) {
+            defaults.extensions
+        } else {
+            defaults.extensions.filterKeys { !it.endsWith(REASONING_EFFORT_EXTENSION_SUFFIX) }
+        }
+        return copy(
             modelSelectionCriteria = defaults.modelSelectionCriteria,
             model = defaults.model,
             role = defaults.role,
@@ -385,11 +395,10 @@ data class LlmOptions @JvmOverloads constructor(
             topP = topP ?: defaults.topP,
             thinking = thinking ?: defaults.thinking,
             timeout = timeout ?: defaults.timeout,
-            extensions = defaults.extensions + extensions,
-            reasoningEffort = reasoningEffort ?: defaults.reasoningEffort.takeIf {
-                thinking.let { it == null || it.inheritsEffort() }
-            },
+            extensions = inheritedExtensions + extensions,
+            reasoningEffort = reasoningEffort ?: defaults.reasoningEffort.takeIf { inheritsEffort },
         )
+    }
 
     /**
      * Get a provider-specific extension value by key.
@@ -431,6 +440,8 @@ data class LlmOptions @JvmOverloads constructor(
     }
 
     companion object {
+
+        private const val REASONING_EFFORT_EXTENSION_SUFFIX = ".reasoningEffort"
 
         /**
          * Binary compatibility: the `copy$default` that Kotlin callers compiled before [reasoningEffort]
