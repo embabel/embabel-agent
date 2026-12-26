@@ -16,12 +16,11 @@
 package com.embabel.agent.api.validation.action
 
 import com.embabel.agent.core.ActionException
-import com.embabel.agent.spi.validation.action.ActionValidationFailure
 
 /**
  * Thrown when an action fails validation and the
- * [com.embabel.agent.spi.validation.action.ActionValidationErrorPolicy] returns
- * [com.embabel.agent.spi.validation.action.ActionValidationOutcome.Fail].
+ * [ActionValidationErrorPolicy] returns
+ * [ActionValidationOutcome.Fail].
  *
  * Not retryable: the same input or output would fail validation again.
  */

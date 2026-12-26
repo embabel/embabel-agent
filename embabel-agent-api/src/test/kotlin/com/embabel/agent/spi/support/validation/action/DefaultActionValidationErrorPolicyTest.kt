@@ -15,10 +15,10 @@
  */
 package com.embabel.agent.spi.support.validation.action
 
-import com.embabel.agent.spi.validation.action.ActionValidationErrorPolicy
-import com.embabel.agent.spi.validation.action.ActionValidationFailure
-import com.embabel.agent.spi.validation.action.ActionValidationOutcome
-import com.embabel.agent.spi.validation.action.ActionValidationPhase
+import com.embabel.agent.api.validation.action.ActionValidationErrorPolicy
+import com.embabel.agent.api.validation.action.ActionValidationFailure
+import com.embabel.agent.api.validation.action.ActionValidationOutcome
+import com.embabel.agent.api.validation.action.ActionValidationPhase
 import com.embabel.common.core.validation.ValidationError
 import com.embabel.common.core.validation.ValidationResult
 import com.embabel.common.core.validation.ValidationSeverity

@@ -16,8 +16,6 @@
 package com.embabel.agent.api.validation.action
 
 import com.embabel.agent.core.NonRetryable
-import com.embabel.agent.spi.validation.action.ActionValidationFailure
-import com.embabel.agent.spi.validation.action.ActionValidationPhase
 import com.embabel.agent.spi.common.LlmRetryDecision
 import com.embabel.common.core.validation.ValidationError
 import com.embabel.common.core.validation.ValidationResult
