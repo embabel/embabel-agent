@@ -20,10 +20,10 @@ The `SpringAiLlmMessageSender` and message converters handle various provider-sp
 
 ### Multiple Generations (Bedrock and others)
 
-Some providers may return multiple `Generation` objects in a single response. The `SpringAiLlmMessageSender.findGenerationWithToolCalls()` method handles this by **merging content from all generations**:
+Some providers may return multiple `Generation` objects in a single response. When any of them has tool calls, `SpringAiAnswerSelector` handles this by **merging content from all generations**:
 
 1. Collects all tool calls from all generations
-2. Collects all non-empty text from all generations (joined with newlines)
+2. Collects all non-empty text from the generations that are not reasoning (joined with newlines)
 3. Creates a single merged `AssistantMessage` with all content
 
 This ensures we don't lose valuable content in scenarios like:
