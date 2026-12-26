@@ -47,31 +47,6 @@ fun interface SpringAiNativeThinkingExtractor {
      */
     fun isReasoningGeneration(output: AssistantMessage): Boolean = output.metadata.containsKey("signature")
 
-    /**
-     * Whether [next], a later generation that is not reasoning, continues the answer that
-     * [answer] starts. Some providers split one answer over several generations: their text is
-     * joined to the answer in order. The default is false, so the answer is one generation.
-     *
-     * For example, Gemini can return one answer in two text parts. Spring AI makes a generation
-     * of each part, and gives them the same `candidateIndex` (metadata trimmed):
-     *
-     * ```json
-     * [
-     *   { "text": "The user wants the hottest month in Florida...",
-     *     "metadata": { "isThought": true, "candidateIndex": 0 } },
-     *   { "text": "{\"name\":\"July\",",
-     *     "metadata": { "isThought": false, "candidateIndex": 0 } },
-     *   { "text": "\"temperature\":98}",
-     *     "metadata": { "isThought": false, "candidateIndex": 0 } }
-     * ]
-     * ```
-     *
-     * The first generation is reasoning, and the second starts the answer. The Google GenAI
-     * extractor returns true for the third, as it has the same `candidateIndex`, so the answer
-     * text is `{"name":"July","temperature":98}`. A generation with another `candidateIndex`
-     * is a different answer to the same prompt, and is left out.
-     */
-    fun continuesAnswer(answer: AssistantMessage, next: AssistantMessage): Boolean = false
 
     companion object {
         val NOOP = SpringAiNativeThinkingExtractor { emptyList() }

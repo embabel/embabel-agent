@@ -60,9 +60,8 @@ internal class SpringAiAnswerSelector(
         //        generations that are not reasoning, and the metadata of every generation. Some
         //        Bedrock models put the tool calls in a later generation, and Gemini needs its
         //        thoughtSignatures back in the next request.
-        //   [A2] The answer: the first generation with text that is not reasoning, joined with the
-        //        later generations that continue it (Gemini can split one answer into parts). If no
-        //        such generation has text, the first one that is not reasoning, which is blank.
+        //   [A2] The answer: the first generation with text that is not reasoning. If none has
+        //        text, the first one that is not reasoning, which is blank.
         //   [A3] Only reasoning came back, for example when the model ran out of output tokens while
         //        thinking: a blank answer that keeps the metadata. The tool loop's EmptyResponsePolicy
         //        then sees an empty turn, instead of the thought being parsed as the answer.
@@ -132,27 +131,13 @@ internal class SpringAiAnswerSelector(
 
     /**
      * The answer of a response without tool calls: the first generation with text that is not
-     * reasoning, joined with the later generations that
-     * [SpringAiNativeThinkingExtractor.continuesAnswer] says continue it. If no such generation has
-     * text, the first one that is not reasoning.
+     * reasoning, or if none has text, the first one that is not reasoning.
      *
      * @return the answer, or null if every generation is reasoning
      */
     private fun findAnswer(response: ChatResponse): AssistantMessage? {
         val answers = response.results.map { it.output }.filterNot { nativeThinkingExtractor.isReasoningGeneration(it) }
-        val start = answers.indexOfFirst { !it.text.isNullOrBlank() }
-        if (start < 0) {
-            return answers.firstOrNull()
-        }
-        val first = answers[start]
-        val parts = listOf(first) + answers.drop(start + 1).filter { nativeThinkingExtractor.continuesAnswer(first, it) }
-        if (parts.size == 1) {
-            return first
-        }
-        return AssistantMessage.builder()
-            .content(parts.joinToString("") { it.text.orEmpty() })
-            .properties(first.metadata)
-            .build()
+        return answers.firstOrNull { !it.text.isNullOrBlank() } ?: answers.firstOrNull()
     }
 
     /**

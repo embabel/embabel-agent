@@ -111,23 +111,6 @@ class SpringAiAnswerSelectorTest {
     }
 
     @Test
-    fun `generations that continue the answer are joined, others are left out`() {
-        val sameCandidate = object : ReasoningGenerationThinkingExtractor({ it.metadata["kind"] == "reasoning" }) {
-            override fun continuesAnswer(answer: AssistantMessage, next: AssistantMessage) =
-                answer.metadata["candidate"] == next.metadata["candidate"]
-        }
-        val answer = answerOf(
-            output("Let me think about July", "kind" to "reasoning", "candidate" to 0),
-            output("""{"name":""", "candidate" to 0),
-            output(""""July"}""", "candidate" to 0),
-            output("""{"name":"August"}""", "candidate" to 1),
-            extractor = sameCandidate,
-        )
-
-        assertThat(answer.text).isEqualTo("""{"name":"July"}""")
-    }
-
-    @Test
     fun `a response without generations fails`() {
         val selector = SpringAiAnswerSelector(SpringAiNativeThinkingExtractor.NOOP)
 

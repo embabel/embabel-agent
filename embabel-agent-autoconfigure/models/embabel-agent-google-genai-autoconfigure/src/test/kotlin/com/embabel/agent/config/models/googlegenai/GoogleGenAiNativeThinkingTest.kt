@@ -114,17 +114,6 @@ class GoogleGenAiNativeThinkingTest {
     }
 
     @Test
-    fun `answer parts of one candidate are joined, as Gemini's own response text joins them`() {
-        val response = senderReturning(
-            part(thought, isThought = true, CANDIDATE to 0),
-            part("""{"name":"July",""", isThought = false, CANDIDATE to 0),
-            part(""""temperature":98}""", isThought = false, CANDIDATE to 0),
-        ).call(listOf(UserMessage("Which month is hottest in Florida?")), emptyList())
-
-        assertEquals(answer, response.textContent)
-    }
-
-    @Test
     fun `the answer of a second candidate is left out`() {
         val response = senderReturning(
             part(thought, isThought = true, CANDIDATE to 0),
