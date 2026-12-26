@@ -46,15 +46,5 @@ class DefaultActionValidationErrorPolicy : ActionValidationErrorPolicy {
     private fun highestSeverity(failure: ActionValidationFailure): ValidationSeverity? =
         failure.results
             .mapNotNull { it.getHighestSeverity() }
-            .maxByOrNull { SEVERITY_RANK.getValue(it) }
-
-    private companion object {
-
-        private val SEVERITY_RANK = mapOf(
-            ValidationSeverity.INFO to 1,
-            ValidationSeverity.WARNING to 2,
-            ValidationSeverity.ERROR to 3,
-            ValidationSeverity.CRITICAL to 4,
-        )
-    }
+            .maxByOrNull { it.rank }
 }
