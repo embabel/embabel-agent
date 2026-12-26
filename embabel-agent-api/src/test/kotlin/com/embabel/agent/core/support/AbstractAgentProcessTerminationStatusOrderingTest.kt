@@ -31,6 +31,7 @@ import com.embabel.agent.support.SimpleTestAgent
 import com.embabel.agent.test.common.EventSavingAgenticEventListener
 import com.embabel.agent.test.integration.IntegrationTestUtils.dummyPlatformServices
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
@@ -68,7 +69,19 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
         plannerFactory = DefaultPlannerFactory,
     ) {
         fun forceStatus(status: AgentProcessStatusCode) = setStatus(status)
+        fun terminationSignal() = terminationRequest
         fun runIdentifyEarlyTermination(): EarlyTermination? = identifyEarlyTermination()
+
+        /** Invoked inside the status transition, to interleave another transition deterministically. */
+        var onStatusTransition: (() -> Unit)? = null
+
+        override fun compareAndSetStatus(
+            expected: AgentProcessStatusCode,
+            status: AgentProcessStatusCode,
+        ): Boolean {
+            onStatusTransition?.invoke()
+            return super.compareAndSetStatus(expected, status)
+        }
     }
 
     @Test
@@ -123,6 +136,91 @@ class AbstractAgentProcessTerminationStatusOrderingTest {
         process.terminateAgent("stop now")
 
         verify(repository, never()).update(process)
+        assertEquals(1, listener.processEvents.filterIsInstance<AgentProcessTerminatedEvent>().size)
+    }
+
+    @Test
+    fun `termination from paused (no next tick) transitions publishes and persists`() {
+        val repository = mock(AgentProcessRepository::class.java)
+        val listener = EventSavingAgenticEventListener()
+        val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
+            override val agentProcessRepository = repository
+        }
+        val process = TestProcess(ProcessOptions(), services)
+        process.forceStatus(AgentProcessStatusCode.PAUSED)
+
+        process.terminateAgent("stop now")
+
+        assertEquals(AgentProcessStatusCode.TERMINATED, process.status)
+        verify(repository).update(process)
+        assertEquals(1, listener.processEvents.filterIsInstance<AgentProcessTerminatedEvent>().size)
+    }
+
+    @Test
+    fun `status changed during termination is not overwritten and no terminated event is published`() {
+        val repository = mock(AgentProcessRepository::class.java)
+        val listener = EventSavingAgenticEventListener()
+        val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
+            override val agentProcessRepository = repository
+        }
+        val process = TestProcess(ProcessOptions(), services)
+        process.forceStatus(AgentProcessStatusCode.PAUSED)
+        // Deterministic interleaving, not threads: the hook runs kill() after
+        // terminateAgent has read PAUSED but before its compare-and-set, so
+        // the CAS must fail and leave KILLED (and no event/update) in place.
+        process.onStatusTransition = { process.kill() }
+
+        process.terminateAgent("stop now")
+
+        assertEquals(AgentProcessStatusCode.KILLED, process.status)
+        verify(repository, never()).update(process)
+        assertEquals(0, listener.processEvents.filterIsInstance<AgentProcessTerminatedEvent>().size)
+    }
+
+    @Test
+    fun `paused to running during termination sets signal and emits no terminated event`() {
+        val repository = mock(AgentProcessRepository::class.java)
+        val listener = EventSavingAgenticEventListener()
+        val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
+            override val agentProcessRepository = repository
+        }
+        val process = TestProcess(ProcessOptions(), services)
+        process.forceStatus(AgentProcessStatusCode.PAUSED)
+        // Resumed concurrently before the CAS: the request must be
+        // re-dispatched to the RUNNING branch (signal), not dropped.
+        process.onStatusTransition = {
+            process.onStatusTransition = null
+            process.forceStatus(AgentProcessStatusCode.RUNNING)
+        }
+
+        process.terminateAgent("stop now")
+
+        assertEquals(AgentProcessStatusCode.RUNNING, process.status)
+        assertNotNull(process.terminationSignal(), "Termination signal must be set for the resumed process")
+        verify(repository, never()).update(process)
+        assertEquals(0, listener.processEvents.filterIsInstance<AgentProcessTerminatedEvent>().size)
+    }
+
+    @Test
+    fun `waiting to paused during termination retries and terminates once`() {
+        val repository = mock(AgentProcessRepository::class.java)
+        val listener = EventSavingAgenticEventListener()
+        val services = object : PlatformServices by dummyPlatformServices(eventListener = listener) {
+            override val agentProcessRepository = repository
+        }
+        val process = TestProcess(ProcessOptions(), services)
+        process.forceStatus(AgentProcessStatusCode.WAITING)
+        // Moved to another no-next-tick state before the CAS: retry must
+        // still finish TERMINATED with exactly one update and one event.
+        process.onStatusTransition = {
+            process.onStatusTransition = null
+            process.forceStatus(AgentProcessStatusCode.PAUSED)
+        }
+
+        process.terminateAgent("stop now")
+
+        assertEquals(AgentProcessStatusCode.TERMINATED, process.status)
+        verify(repository).update(process)
         assertEquals(1, listener.processEvents.filterIsInstance<AgentProcessTerminatedEvent>().size)
     }
 }
