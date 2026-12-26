@@ -22,6 +22,7 @@ import com.embabel.common.ai.model.EmbeddingService
 import com.embabel.common.ai.model.PricingModel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotSame
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -43,6 +44,14 @@ class EmbeddingTrackingConfigurationTest {
 
     private val runner = ApplicationContextRunner()
         .withUserConfiguration(EmbeddingTrackingConfiguration::class.java)
+
+    @Test
+    fun `creates the post processor without creating the configuration first`() {
+        runner.run { ctx ->
+            val definition = ctx.beanFactory.getBeanDefinition("embeddingTrackingBeanPostProcessor")
+            assertNull(definition.factoryBeanName)
+        }
+    }
 
     private class FakeEmbeddingService(override val name: String = "fake") : EmbeddingService {
         override val provider: String = "test"
