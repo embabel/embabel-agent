@@ -19,6 +19,8 @@ import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.api.tool.callback.ToolCallInspector
 import com.embabel.agent.spi.loop.AutoCorrectionPolicy
+import com.embabel.agent.spi.loop.FinishReasons
+import com.embabel.agent.spi.loop.IncompleteToolCallsException
 import com.embabel.agent.spi.loop.MaxIterationsExceededException
 import com.embabel.agent.spi.loop.ToolInjectionStrategy
 import com.embabel.agent.spi.loop.ToolNotFoundAction
@@ -194,6 +196,10 @@ internal class DefaultStreamingToolLoop(
         val assistant = event.message as? AssistantMessageWithToolCalls
             ?: return Flux.empty()
         if (assistant.toolCalls.isEmpty()) return Flux.empty()
+        // Like DefaultToolLoop, don't run the tool calls of a response that stopped early
+        event.finishReason?.takeIf { FinishReasons.isStoppedEarly(it) }?.let {
+            return Flux.error(IncompleteToolCallsException(it, assistant.toolCalls.map { call -> call.name }))
+        }
 
         // startWith can subscribe to the continuation while the boundary is still queued.
         // Wait for demand from the ordered converter before executing tools.

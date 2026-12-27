@@ -16,6 +16,7 @@
 package com.embabel.agent.spi.support.springai
 
 import com.embabel.agent.api.tool.Tool
+import com.embabel.agent.spi.loop.FinishReasons
 import com.embabel.agent.spi.loop.LlmMessageRequest
 import com.embabel.agent.spi.loop.LlmMessageResponse
 import com.embabel.agent.spi.loop.LlmMessageSender
@@ -121,7 +122,17 @@ internal class SpringAiLlmMessageSender(
             textContent = assistantMessage.text ?: "",
             usage = usage,
             thinkingBlocks = thinkingBlocks,
+            finishReason = finishReason(response),
         )
+    }
+
+    /**
+     * The finish reason of [response]. Generations can differ (Bedrock may put tool calls in a
+     * later one), so a reason that means the response stopped early wins.
+     */
+    private fun finishReason(response: ChatResponse): String? {
+        val reasons = response.results.mapNotNull { it.metadata?.finishReason?.takeIf(String::isNotBlank) }
+        return reasons.firstOrNull { FinishReasons.isStoppedEarly(it) } ?: reasons.firstOrNull()
     }
 
     /**

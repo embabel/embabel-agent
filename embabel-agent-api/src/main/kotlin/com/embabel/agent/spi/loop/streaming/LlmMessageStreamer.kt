@@ -41,9 +41,13 @@ sealed interface LlmInferenceStreamEvent {
     /** Provider-identified native reasoning content. */
     data class NativeThinking(val text: String) : LlmInferenceStreamEvent
 
-    data class Complete(
+    /**
+     * @param finishReason why the model stopped, as the provider reported it, or null if unknown
+     */
+    data class Complete @JvmOverloads constructor(
         val message: Message,
         val usage: Usage? = null,
+        val finishReason: String? = null,
     ) : LlmInferenceStreamEvent
 }
 

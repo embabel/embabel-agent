@@ -34,6 +34,8 @@ import com.embabel.agent.spi.loop.AutoCorrectionPolicy
 import com.embabel.agent.spi.loop.EmptyResponseAction
 import com.embabel.agent.spi.loop.EmptyResponsePolicy
 import com.embabel.agent.spi.loop.ExitOnEmptyPolicy
+import com.embabel.agent.spi.loop.FinishReasons
+import com.embabel.agent.spi.loop.IncompleteToolCallsException
 import com.embabel.agent.spi.loop.LlmMessageSender
 import com.embabel.agent.spi.loop.MaxIterationsExceededException
 import com.embabel.agent.spi.loop.ToolInjectionStrategy
@@ -206,10 +208,17 @@ internal open class DefaultToolLoop(
                 return buildResult(transformedResponse.content, outputParser, state)
             }
 
+            val assistantMessage = transformedResponse as AssistantMessageWithToolCalls
+
+            // A response that stopped early (token limit, refusal) may carry tool calls with
+            // incomplete arguments: don't run any of them.
+            callResult.finishReason?.takeIf { FinishReasons.isStoppedEarly(it) }?.let {
+                throw IncompleteToolCallsException(it, assistantMessage.toolCalls.map { call -> call.name })
+            }
+
             // Tool calls present — model is making progress; reset empty-response counter.
             emptyResponsePolicy.onNonEmpty()
 
-            val assistantMessage = transformedResponse as AssistantMessageWithToolCalls
             val shouldContinue = processToolCalls(assistantMessage.toolCalls, state)
             if (!shouldContinue) {
                 logger.info("Tool loop terminated for replan after {} iterations", state.iterations)

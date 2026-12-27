@@ -73,12 +73,16 @@ data class LlmMessageRequest @JvmOverloads constructor(
  * @param thinkingBlocks Thinking blocks for this call. Initially populated with native blocks
  *   from [com.embabel.agent.spi.support.springai.SpringAiNativeThinkingExtractor]; merged with
  *   prompt-extracted blocks by [com.embabel.agent.spi.support.ThinkingCapturingLlmMessageSender].
+ * @param finishReason Why the model stopped, as the provider reported it (for example `STOP`,
+ *   `LENGTH`, `max_tokens` or `refusal`), or null if unknown. The tool loops don't run the tool
+ *   calls of a response that stopped early: see [FinishReasons.isStoppedEarly].
  */
-data class LlmMessageResponse(
+data class LlmMessageResponse @JvmOverloads constructor(
     val message: Message,
     val textContent: String,
     val usage: Usage? = null,
     val thinkingBlocks: List<ThinkingBlock> = emptyList(),
+    val finishReason: String? = null,
 )
 
 /**
