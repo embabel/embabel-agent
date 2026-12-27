@@ -15,6 +15,7 @@
  */
 package com.embabel.common.ai.model
 
+import com.embabel.common.ai.model.spi.InternalExtensionApi
 import com.embabel.common.util.EmbabelObjectMapperHolder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -280,6 +281,26 @@ class LlmOptionsDefaultsTest {
             val caller = LlmOptions().withoutThinking().withReasoningEffort(ReasoningEffort.LOW)
             val merged = caller.withDefaultsFrom(LlmOptions().withReasoningEffort(ReasoningEffort.HIGH))
             assertEquals(ReasoningEffort.LOW, merged.reasoningEffort)
+        }
+
+        @Test
+        @OptIn(InternalExtensionApi::class)
+        fun `caller effort or thinking suppresses inherited reasoningEffort extensions while keeping other extensions`() {
+            val roleDefaults = LlmOptions()
+                .withExtension("openai.reasoningEffort", "high")
+                .withExtension("custom.flag", true)
+
+            val byEffort = LlmOptions().withReasoningEffort(ReasoningEffort.LOW).withDefaultsFrom(roleDefaults)
+            assertNull(byEffort.getExtension("openai.reasoningEffort"))
+            assertEquals(true, byEffort.getExtension("custom.flag"))
+
+            val byOptOut = LlmOptions().withoutThinking().withDefaultsFrom(roleDefaults)
+            assertNull(byOptOut.getExtension("openai.reasoningEffort"))
+            assertEquals(true, byOptOut.getExtension("custom.flag"))
+
+            val inherited = LlmOptions().withThinking(Thinking.withExtraction()).withDefaultsFrom(roleDefaults)
+            assertEquals("high", inherited.getExtension("openai.reasoningEffort"))
+            assertEquals(true, inherited.getExtension("custom.flag"))
         }
     }
 }
