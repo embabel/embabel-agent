@@ -36,6 +36,7 @@
         <module>embabel-agent-dependencies</module>
         <module>embabel-agent-mcp</module>
         <module>embabel-agent-observability</module>
+        <module>embabel-agent-entity</module>
         <module>embabel-agent-rag</module>
         <module>embabel-agent-shell</module>
         <module>embabel-agent-skills</module>
