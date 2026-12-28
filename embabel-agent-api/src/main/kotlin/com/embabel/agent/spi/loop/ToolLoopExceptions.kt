@@ -34,3 +34,19 @@ class MaxIterationsExceededException(
     "Tool loop exceeded maximum iterations ($maxIterations). " +
             "This may indicate a loop in tool calls or an overly complex task."
 )
+
+/**
+ * Thrown when the LLM asked for tool calls in a response that stopped early, for example at
+ * the output token limit or with a refusal. Such tool calls may have incomplete arguments, so
+ * none of them is run.
+ *
+ * @param finishReason the finish reason the provider reported
+ * @param toolCalls names of the tool calls that were not run
+ * @see FinishReasons.isStoppedEarly
+ */
+class IncompleteToolCallsException(
+    val finishReason: String,
+    val toolCalls: List<String>,
+) : RuntimeException(
+    "LLM response stopped early (finish reason '$finishReason'), so its tool calls $toolCalls were not run"
+)

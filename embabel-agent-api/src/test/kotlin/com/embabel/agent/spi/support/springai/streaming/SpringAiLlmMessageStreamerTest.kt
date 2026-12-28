@@ -35,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.ai.chat.messages.AssistantMessage
 import org.springframework.ai.chat.messages.ToolResponseMessage
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata
 import org.springframework.ai.chat.metadata.ChatResponseMetadata
 import org.springframework.ai.chat.metadata.DefaultUsage
 import org.springframework.ai.chat.model.ChatModel
@@ -203,6 +204,31 @@ class SpringAiLlmMessageStreamerTest {
 
         val options = capturedPrompt.captured.options as ToolCallingChatOptions
         assertEquals(listOf("lookup"), options.toolCallbacks.map { it.toolDefinition.name() })
+    }
+
+    @Test
+    fun `completion carries the finish reason of the last chunk`() {
+        val call = AssistantMessage.ToolCall("call-1", "function", "lookup", "{\"id\":")
+        every { chatModel.stream(any<Prompt>()) } returns Flux.just(
+            ChatResponse(listOf(Generation(AssistantMessage("Looking")))),
+            ChatResponse(
+                listOf(
+                    Generation(
+                        AssistantMessage.builder().content("").toolCalls(listOf(call)).build(),
+                        ChatGenerationMetadata.builder().finishReason("max_tokens").build(),
+                    )
+                )
+            ),
+        )
+        val streamer = SpringAiLlmMessageStreamer(chatModel, chatOptions)
+
+        StepVerifier.create(streamer.streamInference(listOf(UserMessage("Lookup 42")), emptyList()))
+            .expectNext(LlmInferenceStreamEvent.Content("Looking"))
+            .assertNext { event ->
+                val completion = assertInstanceOf(LlmInferenceStreamEvent.Complete::class.java, event)
+                assertEquals("max_tokens", completion.finishReason)
+            }
+            .verifyComplete()
     }
 
     @Test

@@ -155,6 +155,7 @@ internal class SpringAiLlmMessageStreamer(
                                 nativeUsage ?: nativeUsageReader.readStreamAggregate(it, promptTokensExcludeCache)
                             })
                         },
+                        finishReason = response.result?.metadata?.finishReason?.takeIf(String::isNotBlank),
                     )
                 }
 

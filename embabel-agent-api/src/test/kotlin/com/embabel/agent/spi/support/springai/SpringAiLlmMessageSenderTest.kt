@@ -33,6 +33,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.ai.chat.messages.AssistantMessage as SpringAiAssistantMessage
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata
 import org.springframework.ai.chat.metadata.ChatResponseMetadata
 import org.springframework.ai.chat.model.ChatModel
 import org.springframework.ai.chat.model.ChatResponse
@@ -262,6 +263,42 @@ class SpringAiLlmMessageSenderTest {
      *
      * The message sender must find the generation with tool calls, not just use the first one.
      */
+    @Nested
+    inner class FinishReasonTests {
+
+        private fun generation(text: String, finishReason: String?) = Generation(
+            SpringAiAssistantMessage(text),
+            ChatGenerationMetadata.builder().finishReason(finishReason).build(),
+        )
+
+        private fun send(vararg generations: Generation): String? {
+            val chatModel = mockk<ChatModel> {
+                every { call(any<Prompt>()) } returns ChatResponse(generations.toList())
+            }
+            val chatOptions = mockk<ChatOptions>(relaxed = true) {
+                every { model } returns "test-model"
+            }
+            return SpringAiLlmMessageSender(chatModel, chatOptions)
+                .call(messages = listOf(UserMessage("Test")), tools = emptyList())
+                .finishReason
+        }
+
+        @Test
+        fun `carries the finish reason of the response`() {
+            assertThat(send(generation("partial", "LENGTH"))).isEqualTo("LENGTH")
+        }
+
+        @Test
+        fun `a finish reason that means the response stopped early wins over other generations`() {
+            assertThat(send(generation("", "STOP"), generation("partial", "max_tokens"))).isEqualTo("max_tokens")
+        }
+
+        @Test
+        fun `finish reason is null when the provider sets none`() {
+            assertThat(send(Generation(SpringAiAssistantMessage("done")))).isNull()
+        }
+    }
+
     @Nested
     inner class BedrockMultipleGenerationsTests {
 
