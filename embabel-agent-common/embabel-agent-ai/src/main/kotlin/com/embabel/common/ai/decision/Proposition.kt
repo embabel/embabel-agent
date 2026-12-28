@@ -75,6 +75,7 @@ class PropositionRequest private constructor(
      * The structured state the model reasons over, or null for a text request. Each call returns a
      * fresh copy, so changing it does not change the request.
      */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
     val state: JsonNode? get() = structured?.deepCopy()
 }
 

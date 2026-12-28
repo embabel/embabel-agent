@@ -83,6 +83,12 @@ class StructuredPropositionTest {
         }
 
         @Test
+        fun `a text request written as JSON has no state member`() {
+            val json = mapper.readTree(mapper.writeValueAsString(PropositionRequest("text", proposition)))
+            assertEquals(setOf("input", "proposition"), json.propertyNames().toSet())
+        }
+
+        @Test
         fun `a state that is neither an object nor an array is rejected`() {
             for (scalar in listOf(mapper.readTree("\"text\""), mapper.readTree("3"), mapper.nullNode())) {
                 val error = assertThrows(IllegalArgumentException::class.java) { PropositionRequest(scalar, proposition) }
