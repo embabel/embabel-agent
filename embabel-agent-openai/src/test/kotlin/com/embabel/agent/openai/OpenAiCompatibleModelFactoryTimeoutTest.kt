@@ -63,16 +63,29 @@ class OpenAiCompatibleModelFactoryTimeoutTest {
             assertEquals(before.request(), now.request())
         }
 
+        /**
+         * Spring AI 2.0.3 stopped putting its 60 seconds on the options and applies it only to clients
+         * it builds itself. Embabel builds its own clients, so the converter puts it back.
+         */
         @Test
-        fun `default leaves the options converter untouched`() {
-            assertSame(OpenAiChatOptionsConverter, OpenAiClientTimeouts.DEFAULT.optionsConverter(OpenAiChatOptionsConverter))
+        fun `chat calls keep spring ai's 60 second per-call timeout unless told otherwise`() {
+            val options = OpenAiClientTimeouts.DEFAULT.optionsConverter(OpenAiChatOptionsConverter)
+                .convertOptions(LlmOptions(), "any") as OpenAiChatOptions
+
+            assertEquals(Duration.ofSeconds(60), options.timeout)
         }
 
         @Test
-        fun `spring ai sends a 60 second timeout with every call unless told otherwise`() {
-            val options = OpenAiChatOptionsConverter.convertOptions(LlmOptions(), "any") as OpenAiChatOptions
+        fun `an unset read keeps the per-call timeout the converter set`() {
+            val options = OpenAiClientTimeouts.DEFAULT.optionsConverter(converterSetting(Duration.ofSeconds(180)))
+                .convertOptions(LlmOptions(), "any") as OpenAiChatOptions
 
-            assertEquals(Duration.ofSeconds(60), options.timeout)
+            assertEquals(Duration.ofSeconds(180), options.timeout)
+        }
+
+        @Test
+        fun `embedding calls keep spring ai's 60 second per-call timeout unless told otherwise`() {
+            assertEquals(Duration.ofSeconds(60), OpenAiClientTimeouts.DEFAULT.embeddingOptions("any").build().timeout)
         }
     }
 
@@ -99,6 +112,14 @@ class OpenAiCompatibleModelFactoryTimeoutTest {
             assertEquals(Duration.ofSeconds(90), options.timeout)
             assertEquals(0.2, options.temperature)
             assertEquals("any", options.model)
+        }
+
+        @Test
+        fun `read timeout replaces the per-call timeout the converter set`() {
+            val options = timeouts.optionsConverter(converterSetting(Duration.ofSeconds(180)))
+                .convertOptions(LlmOptions(), "any") as OpenAiChatOptions
+
+            assertEquals(Duration.ofSeconds(90), options.timeout)
         }
 
         @Test
@@ -284,6 +305,12 @@ class OpenAiCompatibleModelFactoryTimeoutTest {
             val elapsed = Duration.ofNanos(System.nanoTime() - started)
             assertTrue(elapsed < limit, "expected failure within $limit but took $elapsed")
         }
+    }
+
+    /** A converter that sets its own per-call timeout, as a provider with slow models might. */
+    private fun converterSetting(timeout: Duration) = object : OptionsConverter {
+        override fun convertOptions(options: LlmOptions, model: String): ChatOptions =
+            OpenAiChatOptions.builder().model(model).timeout(timeout).build()
     }
 
     private class ClientExposingFactory(

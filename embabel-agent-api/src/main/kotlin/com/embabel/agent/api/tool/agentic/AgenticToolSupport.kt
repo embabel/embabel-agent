@@ -15,7 +15,9 @@
  */
 package com.embabel.agent.api.tool.agentic
 
+import com.embabel.agent.api.common.PromptRunner
 import com.embabel.agent.api.tool.Tool
+import com.embabel.agent.api.tool.config.requirePositiveIterationCap
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.spi.config.spring.executingOperationContextFor
 import com.embabel.common.ai.model.LlmOptions
@@ -29,8 +31,12 @@ data class AgenticExecutionConfig(
     val llm: LlmOptions,
     val systemPrompt: String,
     val tools: List<Tool>,
-    val maxIterations: Int = AgenticTool.DEFAULT_MAX_ITERATIONS,
-)
+    val maxIterations: Int? = null,
+) {
+    init {
+        requirePositiveIterationCap(maxIterations, "maxIterations")
+    }
+}
 
 /**
  * Result of agentic tool execution.
@@ -70,6 +76,7 @@ object AgenticToolSupport {
             .withId("agentic-tool-${config.toolName}")
             .withTools(config.tools)
             .withSystemPrompt(config.systemPrompt)
+            .withMaxToolIterationsIfSet(config.maxIterations)
             .generateText("")
 
         // Artifacts are collected by the tool wrappers, not here
@@ -104,3 +111,10 @@ class ArtifactCollector {
         _artifacts.addAll(artifacts)
     }
 }
+
+/**
+ * Apply an agentic tool's own iteration cap. Without one, the nested tool loop keeps
+ * `embabel.agent.platform.toolloop.max-iterations`, like any other call.
+ */
+internal fun PromptRunner.withMaxToolIterationsIfSet(maxIterations: Int?): PromptRunner =
+    if (maxIterations == null) this else withMaxToolIterations(maxIterations)

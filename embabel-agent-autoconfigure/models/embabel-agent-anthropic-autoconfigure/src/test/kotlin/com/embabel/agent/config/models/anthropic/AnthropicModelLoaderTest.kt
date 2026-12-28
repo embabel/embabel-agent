@@ -230,7 +230,7 @@ class AnthropicModelLoaderTest {
 
         listOf(
             "claude-opus-4-1", "claude-sonnet-4-0", "claude-opus-4-0", "claude-opus-4-20250514",
-            "claude-3-5-haiku-latest", "claude-3-7-sonnet-latest",
+            "claude-3-5-haiku-latest", "claude-3-7-sonnet-latest", "claude-sonnet-4-5",
         )
             .forEach { assertFalse(it in modelIds, "$it is retired and must not be listed") }
     }
@@ -404,6 +404,7 @@ class AnthropicModelLoaderTest {
                   usd_per1m_output_tokens: 20.0
                   usd_per1m_cache_read_input_tokens: 1.0
                   usd_per1m_cache_write_input_tokens: 20.0
+                  usd_per1m_cache_write_long_input_tokens: 30.0
         """.trimIndent())
 
         val pricing = AnthropicModelLoader(
@@ -413,6 +414,8 @@ class AnthropicModelLoaderTest {
 
         assertEquals(1.0, pricing?.usdPer1mCacheReadInputTokens)
         assertEquals(20.0, pricing?.usdPer1mCacheWriteInputTokens)
+        // The key the LLM docs name for overriding the 1-hour write rate
+        assertEquals(30.0, pricing?.usdPer1mCacheWriteLongInputTokens)
     }
 
     @Test

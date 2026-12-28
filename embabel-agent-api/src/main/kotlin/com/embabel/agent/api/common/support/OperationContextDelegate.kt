@@ -30,6 +30,7 @@ import com.embabel.agent.api.tool.agentic.simple.DomainAwareSink
 import com.embabel.agent.api.tool.callback.ToolCallInspector
 import com.embabel.agent.api.tool.callback.ToolLoopInspector
 import com.embabel.agent.api.tool.callback.ToolLoopTransformer
+import com.embabel.agent.api.tool.config.requirePositiveIterationCap
 import com.embabel.agent.api.validation.guardrails.GuardRail
 import com.embabel.agent.core.ToolGroup
 import com.embabel.agent.core.ToolGroupRequirement
@@ -83,6 +84,7 @@ internal data class OperationContextDelegate(
     private val toolCallInspectors: List<ToolCallInspector> = emptyList(),
     private val toolCallContext: ToolCallContext = ToolCallContext.EMPTY,
     private val toolNotFoundPolicy: ToolNotFoundPolicy? = null,
+    private val maxToolIterations: Int? = null,
     override val domainToolSources: List<DomainToolSource<*>> = emptyList(),
     override val autoDiscovery: Boolean = false,
     override val injectionStrategies: List<ToolInjectionStrategy> = emptyList(),
@@ -155,6 +157,11 @@ internal data class OperationContextDelegate(
 
     override fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptExecutionDelegate =
         copy(toolNotFoundPolicy = policy)
+
+    override fun withMaxToolIterations(maxToolIterations: Int): PromptExecutionDelegate {
+        requirePositiveIterationCap(maxToolIterations, "maxToolIterations")
+        return copy(maxToolIterations = maxToolIterations)
+    }
 
     override fun <T : Any> withToolChainingFrom(
         type: Class<T>,
@@ -235,6 +242,7 @@ internal data class OperationContextDelegate(
                 toolLoopTransformers = toolLoopTransformers,
                 toolCallInspectors = toolCallInspectors,
                 toolCallContext = toolCallContext,
+                maxToolIterations = maxToolIterations,
                 toolNotFoundPolicy = toolNotFoundPolicy,
             ),
             outputClass = outputClass,
@@ -270,6 +278,7 @@ internal data class OperationContextDelegate(
                 toolLoopTransformers = toolLoopTransformers,
                 toolCallInspectors = toolCallInspectors,
                 toolCallContext = toolCallContext,
+                maxToolIterations = maxToolIterations,
                 toolNotFoundPolicy = toolNotFoundPolicy,
             ),
             outputClass = outputClass,
@@ -402,6 +411,7 @@ internal data class OperationContextDelegate(
             toolLoopTransformers = emptyList(),
             toolCallInspectors = toolCallInspectors,
             toolCallContext = toolCallContext,
+            maxToolIterations = maxToolIterations,
         )
     }
 
@@ -427,6 +437,7 @@ internal data class OperationContextDelegate(
         val combinedMessages = combineImagesWithMessages(this.messages + messages)
         val interaction = thinkingInteraction(
             toolGroups = this.toolGroups + toolGroups,
+            structuredOutput = outputClass != String::class.java,
         )
         return context.processContext.createObjectWithThinking(
             messages = combinedMessages,
@@ -519,6 +530,7 @@ internal data class OperationContextDelegate(
 
     private fun thinkingInteraction(
         toolGroups: Set<ToolGroupRequirement> = this.toolGroups,
+        structuredOutput: Boolean = true,
     ): LlmInteraction {
         val thinkingEnabledLlm = llm.withThinking(
             (llm.thinking ?: Thinking.withExtraction()).applyExtraction()
@@ -529,7 +541,20 @@ internal data class OperationContextDelegate(
         val tagHintContributor = thinking?.includedTags
             ?.takeIf { thinking.injectSystemPrompt }
             ?.first()
-            ?.let { tag -> PromptContributor.fixed("You must provide your reasoning wrapped in <$tag></$tag> tags.") }
+            ?.let { tag ->
+                PromptContributor.fixed(
+                    if (structuredOutput) {
+                        """
+                        You MUST provide your reasoning inside <$tag></$tag> tags, outside any JSON object (before or after it).
+                        You MUST NOT put the reasoning inside a JSON object (not in any field, no extra fields).
+                        You MUST apply any JSON-only instructions below to the JSON object only.
+                        """.trimIndent()
+                    } else {
+                        // Plain-text output has no JSON object or JSON instructions to refer to
+                        "You must provide your reasoning wrapped in <$tag></$tag> tags."
+                    }
+                )
+            }
         val toolConfig = resolveToolConfig()
         return LlmInteraction(
             llm = thinkingEnabledLlm,
@@ -548,6 +573,7 @@ internal data class OperationContextDelegate(
             toolLoopTransformers = toolLoopTransformers,
             toolCallInspectors = toolCallInspectors,
             toolCallContext = toolCallContext,
+            maxToolIterations = maxToolIterations,
         )
     }
 

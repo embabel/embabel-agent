@@ -19,6 +19,7 @@ import com.embabel.chat.*
 import org.springframework.ai.content.Media
 import org.springframework.core.io.ByteArrayResource
 import org.springframework.util.MimeTypeUtils
+import java.util.UUID
 import org.springframework.ai.chat.messages.AssistantMessage as SpringAiAssistantMessage
 import org.springframework.ai.chat.messages.Message as SpringAiMessage
 import org.springframework.ai.chat.messages.SystemMessage as SpringAiSystemMessage
@@ -158,7 +159,11 @@ fun SpringAiAssistantMessage.toEmbabelMessage(): Message {
     } else {
         AssistantMessageWithToolCalls(
             content = content,
-            toolCalls = toolCalls.map { ToolCall(it.id(), it.name(), it.arguments()) },
+            toolCalls = toolCalls.map { call ->
+                // Ollama can omit the ID. Assign it once so the tool result uses the same ID.
+                val id = call.id()?.takeUnless { it.isBlank() } ?: UUID.randomUUID().toString()
+                ToolCall(id, call.name(), call.arguments())
+            },
             metadata = metadata
         )
     }

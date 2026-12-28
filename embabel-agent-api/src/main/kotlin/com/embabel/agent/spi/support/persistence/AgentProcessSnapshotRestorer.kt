@@ -85,6 +85,11 @@ internal class AgentProcessSnapshotRestorer(
             status = snapshot.status,
             history = snapshot.history,
         )
+        process.unpricedModelTracker.restore(
+            llmModels = snapshot.unpricedLlmModels,
+            embeddingModels = snapshot.unpricedEmbeddingModels,
+            warned = snapshot.warnedUnpricedModels,
+        )
         return process
     }
 }

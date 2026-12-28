@@ -15,6 +15,9 @@
  */
 package com.embabel.common.ai.converters
 
+import com.fasterxml.jackson.annotation.JsonProperty
+import com.fasterxml.jackson.annotation.JsonSubTypes
+import com.fasterxml.jackson.annotation.JsonTypeInfo
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.cfg.DateTimeFeature
 import tools.jackson.databind.json.JsonMapper
@@ -23,6 +26,7 @@ import tools.jackson.module.kotlin.kotlinModule
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
@@ -30,6 +34,10 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import com.github.victools.jsonschema.generator.SchemaGeneratorConfigBuilder
+import com.networknt.schema.InputFormat
+import com.networknt.schema.SchemaRegistry
+import com.networknt.schema.SpecificationVersion
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -89,23 +97,173 @@ class JacksonOutputConverterTest {
         val optional: String?,
     )
 
-    // Kotlin T? emits scalar "type":"object" — NOT a union type
+    enum class TicketPriority { HIGH, LOW }
+
+    data class KotlinTicket(
+        val title: String,
+        val priority: TicketPriority?,
+    )
+
+    data class KotlinSharedNullableChildren(
+        val first: KotlinRequiredChild?,
+        val second: KotlinRequiredChild?,
+    )
+
+    data class KotlinCategory(
+        val name: String,
+        val parent: KotlinCategory?,
+    )
+
+    data class KotlinCatalog(
+        val root: KotlinCategory,
+    )
+
+    data class KotlinRenamedProperties(
+        @field:JsonProperty("full_name") val fullName: String,
+        @field:JsonProperty("nick_name") val nickName: String?,
+    )
+
+    data class KotlinPlan(
+        val steps: List<String>,
+        val retries: Int? = 3,
+    )
+
+    class KotlinPlanWithBodyDefault(val steps: List<String>, val note: String?) {
+        var retries: Int? = 3
+    }
+
+    open class KotlinNotedBase(val note: String?)
+
+    class KotlinRenamedForwardingChild(
+        @JsonProperty("note") input: String?,
+        val title: String,
+    ) : KotlinNotedBase(input)
+
+    open class KotlinDefaultingMiddle(note: String? = null) : KotlinNotedBase(note)
+
+    class KotlinForwardingGrandchild(
+        @JsonProperty("note") input: String?,
+        val title: String,
+    ) : KotlinDefaultingMiddle(input)
+
+    class KotlinChildOfJavaBridge(
+        @JsonProperty("note") input: String?,
+        val title: String,
+    ) : JavaNoteForwardingBridge(input)
+
     data class KotlinNullableChildParent(
         val requiredName: String,
         val optionalChild: KotlinRequiredChild?,
     )
 
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "kind")
+    @JsonSubTypes(
+        JsonSubTypes.Type(value = Circle::class, name = "circle"),
+        JsonSubTypes.Type(value = Square::class, name = "square"),
+    )
+    sealed interface Shape
+
+    data class Circle(@field:JsonProperty(required = true) val radius: Double) : Shape
+
+    data class Square(@field:JsonProperty(required = true) val side: Double) : Shape
+
+    data class Drawing(
+        val title: String,
+        val shape: Shape,
+    )
+
+    data class EntityWithProperties(
+        val name: String,
+        val properties: Map<String, Any>,
+    )
+
+    data class Child(val count: Int)
+
+    data class TypedMapHolder(val children: Map<String, Child>)
+
+    @Nested
+    inner class MapPropertySchemaTests {
+
+        @Suppress("UNCHECKED_CAST")
+        private fun errorsFor(
+            type: Class<*>,
+            json: String,
+            customize: (SchemaGeneratorConfigBuilder) -> Unit = {},
+        ): List<Any> {
+            val converter = object : JacksonOutputConverter<Any>(type as Class<Any>, objectMapper) {
+                override fun schemaGeneratorConfigBuilder() = super.schemaGeneratorConfigBuilder().also(customize)
+            }
+            val schema = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12)
+                .getSchema(converter.getJsonSchema())
+            return schema.validate(json, InputFormat.JSON)
+        }
+
+        @Test
+        fun `accepts populated map entries`() {
+            assertThat(
+                errorsFor(
+                    EntityWithProperties::class.java,
+                    """{"name":"c","properties":{"governingLaw":"Illinois","count":2}}""",
+                )
+            ).isEmpty()
+        }
+
+        @Test
+        fun `still rejects unknown keys on the enclosing object`() {
+            assertThat(
+                errorsFor(
+                    EntityWithProperties::class.java,
+                    """{"name":"c","properties":{"governingLaw":"Illinois"},"extra":1}""",
+                )
+            ).isNotEmpty()
+        }
+
+        @Test
+        fun `typed map values accept a valid child and reject an extra or mistyped field`() {
+            assertThat(
+                errorsFor(TypedMapHolder::class.java, """{"children":{"a":{"count":1}}}""")
+            ).isEmpty()
+            assertThat(
+                errorsFor(TypedMapHolder::class.java, """{"children":{"a":{"count":1,"extra":2}}}""")
+            ).isNotEmpty()
+            assertThat(
+                errorsFor(TypedMapHolder::class.java, """{"children":{"a":"x"}}""")
+            ).isNotEmpty()
+        }
+
+        private val closeMaps = { b: SchemaGeneratorConfigBuilder ->
+            b.forTypesInGeneral().withAdditionalPropertiesResolver { scope ->
+                if (scope.type.isInstanceOf(Map::class.java)) Void::class.java else null
+            }
+            Unit
+        }
+
+        @Test
+        fun `keeps a map a customizer explicitly closes`() {
+            assertThat(
+                errorsFor(EntityWithProperties::class.java, """{"name":"c","properties":{"k":1}}""", closeMaps)
+            ).isNotEmpty()
+        }
+
+        @Test
+        fun `keeps a typed map a customizer explicitly closes`() {
+            assertThat(
+                errorsFor(TypedMapHolder::class.java, """{"children":{"a":{"count":1}}}""", closeMaps)
+            ).isNotEmpty()
+        }
+    }
+
     @Nested
     inner class SchemaNormalizationTests {
 
         @Test
-        fun `marks Kotlin non-null properties as required`() {
+        fun `marks Kotlin non-null and nullable properties as required`() {
             val converter = JacksonOutputConverter(KotlinRequiredParent::class.java, objectMapper)
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
-            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("child", "title")
-            assertThat(schema.path("properties").path("optional").requiredFieldNames()).isEmpty()
-            assertThat(schema.path("properties").path("child").requiredFieldNames()).containsExactlyInAnyOrder("name")
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("child", "title", "optional")
+            assertThat(schema.path("properties").path("child").requiredFieldNames())
+                .containsExactlyInAnyOrder("name", "note")
         }
 
         @Test
@@ -136,12 +294,199 @@ class JacksonOutputConverterTest {
         }
 
         @Test
-        fun `normalizes required fields inside Kotlin nullable child without crashing`() {
+        fun `renders a Kotlin nullable child as a required nullable object`() {
             val converter = JacksonOutputConverter(KotlinNullableChildParent::class.java, objectMapper)
             val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
 
-            // requiredName is non-null → required; optionalChild is Kotlin T? → not required
-            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("requiredName")
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("requiredName", "optionalChild")
+            val optionalChild = schema.path("properties").path("optionalChild")
+            assertThat(optionalChild.path("type").stringItems()).containsExactlyInAnyOrder("object", "null")
+            assertThat(optionalChild.requiredFieldNames()).containsExactlyInAnyOrder("name", "note")
+        }
+
+        @Test
+        fun `marks a Kotlin nullable enum as required with a null branch`() {
+            val converter = JacksonOutputConverter(KotlinTicket::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("title", "priority")
+            assertThat(schema.path("properties").path("priority").path("anyOf").values().map { it.path("type").asString() })
+                .containsExactlyInAnyOrder("null", "string")
+        }
+
+        /**
+         * Generated schema: both properties reference one nullable definition.
+         * ```json
+         * {
+         *   "$schema": "https://json-schema.org/draft/2020-12/schema",
+         *   "$defs": {
+         *     "KotlinRequiredChild-nullable": {
+         *       "type": ["object", "null"],
+         *       "properties": {
+         *         "name": { "type": "string" },
+         *         "note": { "type": ["string", "null"] }
+         *       },
+         *       "additionalProperties": false,
+         *       "required": ["name", "note"]
+         *     }
+         *   },
+         *   "type": "object",
+         *   "properties": {
+         *     "first": { "$ref": "#/$defs/KotlinRequiredChild-nullable" },
+         *     "second": { "$ref": "#/$defs/KotlinRequiredChild-nullable" }
+         *   },
+         *   "additionalProperties": false,
+         *   "required": ["first", "second"]
+         * }
+         * ```
+         */
+        @Test
+        fun `marks properties that share a nullable Kotlin child type as required`() {
+            val converter = JacksonOutputConverter(KotlinSharedNullableChildren::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("first", "second")
+            assertThat(schema.path("properties").path("first").requiredFieldNamesOrRefResolved(schema))
+                .containsExactlyInAnyOrder("name", "note")
+            assertThat(schema.path("properties").path("second").requiredFieldNamesOrRefResolved(schema))
+                .containsExactlyInAnyOrder("name", "note")
+        }
+
+        @Test
+        fun `normalizes a Kotlin type that refers to itself through a nullable property`() {
+            val converter = JacksonOutputConverter(KotlinCatalog::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.path("properties").path("root").requiredFieldNamesOrRefResolved(schema))
+                .containsExactlyInAnyOrder("name", "parent")
+        }
+
+        @Test
+        fun `marks renamed Kotlin non-null and nullable properties as required`() {
+            val converter = JacksonOutputConverter(KotlinRenamedProperties::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("full_name", "nick_name")
+        }
+
+        @Test
+        fun `leaves a Kotlin nullable property with a default value optional and non-null typed`() {
+            // A required nullable property makes a native model answer null, which Jackson binds over the default.
+            val converter = JacksonOutputConverter(KotlinPlan::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactly("steps")
+            assertThat(schema.path("properties").path("retries").path("type").asString()).isEqualTo("integer")
+        }
+
+        /**
+         * Generated schema: `retries` is optional and typed `integer`, so its initializer applies.
+         * ```json
+         * {
+         *   "$schema": "https://json-schema.org/draft/2020-12/schema",
+         *   "type": "object",
+         *   "properties": {
+         *     "note": { "type": ["string", "null"] },
+         *     "retries": { "type": "integer" },
+         *     "steps": { "type": "array", "items": { "type": "string" } }
+         *   },
+         *   "additionalProperties": false,
+         *   "required": ["note", "steps"]
+         * }
+         * ```
+         */
+        @Test
+        fun `leaves a Kotlin nullable property initialized in the class body optional and non-null typed`() {
+            // Reported on #2331: a body property has no constructor parameter, yet its initializer is a default.
+            val converter = JacksonOutputConverter(KotlinPlanWithBodyDefault::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("steps", "note")
+            assertThat(schema.path("properties").path("retries").path("type").asString()).isEqualTo("integer")
+        }
+
+        /**
+         * Generated schema:
+         * ```json
+         * {
+         *   "$schema": "https://json-schema.org/draft/2020-12/schema",
+         *   "type": "object",
+         *   "properties": {
+         *     "note": { "type": ["string", "null"] },
+         *     "title": { "type": "string" }
+         *   },
+         *   "additionalProperties": false,
+         *   "required": ["note", "title"]
+         * }
+         * ```
+         */
+        @Test
+        fun `marks an inherited Kotlin nullable property required when a subclass forwards it under another name`() {
+            val converter = JacksonOutputConverter(KotlinRenamedForwardingChild::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("note", "title")
+            assertThat(schema.path("properties").path("note").path("type").stringItems())
+                .containsExactlyInAnyOrder("string", "null")
+        }
+
+        /**
+         * Generated schema:
+         * ```json
+         * {
+         *   "$schema": "https://json-schema.org/draft/2020-12/schema",
+         *   "type": "object",
+         *   "properties": {
+         *     "note": { "type": ["string", "null"] },
+         *     "title": { "type": "string" }
+         *   },
+         *   "additionalProperties": false,
+         *   "required": ["note", "title"]
+         * }
+         * ```
+         */
+        @Test
+        fun `ignores an intermediate constructor default that a subclass always overrides`() {
+            val converter = JacksonOutputConverter(KotlinForwardingGrandchild::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("note", "title")
+            assertThat(schema.path("properties").path("note").path("type").stringItems())
+                .containsExactlyInAnyOrder("string", "null")
+        }
+
+        /**
+         * Generated schema:
+         * ```json
+         * {
+         *   "$schema": "https://json-schema.org/draft/2020-12/schema",
+         *   "type": "object",
+         *   "properties": {
+         *     "note": { "type": ["string", "null"] },
+         *     "title": { "type": "string" }
+         *   },
+         *   "additionalProperties": false,
+         *   "required": ["note", "title"]
+         * }
+         * ```
+         */
+        @Test
+        fun `marks an inherited Kotlin nullable property required through a Java superclass`() {
+            val converter = JacksonOutputConverter(KotlinChildOfJavaBridge::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNames()).containsExactlyInAnyOrder("note", "title")
+            assertThat(schema.path("properties").path("note").path("type").stringItems())
+                .containsExactlyInAnyOrder("string", "null")
+        }
+
+        @Test
+        fun `keeps subtype-only required fields of a polymorphic property`() {
+            val converter = JacksonOutputConverter(Drawing::class.java, objectMapper)
+            val schema = jacksonObjectMapper().readTree(converter.getJsonSchema())
+
+            assertThat(schema.requiredFieldNamesOfObjectsDeclaring("radius")).singleElement().matches { "radius" in it }
+            assertThat(schema.requiredFieldNamesOfObjectsDeclaring("side")).singleElement().matches { "side" in it }
         }
 
         @Test
@@ -599,6 +944,36 @@ World"""
                 converter.convert("{ this is completely malformed JSON")
             }
         }
+
+        @Test
+        fun `convertOrNull returns the object for valid JSON`() {
+            val converter = JacksonOutputConverter(SimpleObject::class.java, objectMapper)
+            assertEquals(SimpleObject("x", 1), converter.convertOrNull("""{"name": "x", "value": 1}"""))
+        }
+
+        @Test
+        fun `convertOrNull applies the same quote repair as convert`() {
+            val converter = JacksonOutputConverter(SimpleObject::class.java, objectMapper)
+            assertEquals(SimpleObject("x", 1), converter.convertOrNull("""{"name": \"x\", "value": 1}"""))
+        }
+
+        @Test
+        fun `convertOrNull returns null instead of throwing on malformed JSON`() {
+            val converter = JacksonOutputConverter(SimpleObject::class.java, objectMapper)
+            assertNull(converter.convertOrNull("""{"name": }"""))
+        }
+
+        @Test
+        fun `convertOrNull returns null for JSON of a different shape`() {
+            val converter = JacksonOutputConverter(SimpleObject::class.java, objectMapper)
+            assertNull(converter.convertOrNull("""{"other": 1}"""))
+        }
+
+        @Test
+        fun `convertOrNull returns null for a JSON null`() {
+            val converter = JacksonOutputConverter(SimpleObject::class.java, objectMapper)
+            assertNull(converter.convertOrNull("null"))
+        }
     }
 
     @Nested
@@ -909,4 +1284,16 @@ private fun tools.jackson.databind.JsonNode.requiredFieldNamesOrRefResolved(
     }
 
     return requiredFieldNames()
+}
+
+private fun tools.jackson.databind.JsonNode.requiredFieldNamesOfObjectsDeclaring(propertyName: String): List<Set<String>> {
+    val found = mutableListOf<Set<String>>()
+    fun walk(node: tools.jackson.databind.JsonNode) {
+        if (node.path("properties").has(propertyName)) {
+            found.add(node.requiredFieldNames())
+        }
+        node.values().forEach { walk(it) }
+    }
+    walk(this)
+    return found
 }

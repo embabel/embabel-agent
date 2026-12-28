@@ -19,6 +19,7 @@ import com.embabel.agent.api.models.GoogleGenAiModels
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.springframework.core.io.DefaultResourceLoader
 import java.io.File
@@ -108,6 +109,7 @@ class GoogleGenAiModelLoaderTest {
         val modelIds = result.models.map { it.modelId }
         listOf(
             GoogleGenAiModels.GEMINI_4_HYDROGEN,
+            GoogleGenAiModels.GEMINI_4_NEON,
             GoogleGenAiModels.GEMINI_4_CARBON,
             GoogleGenAiModels.GEMINI_4_ARGON,
             GoogleGenAiModels.GEMINI_3_8_FLASH,
@@ -130,6 +132,31 @@ class GoogleGenAiModelLoaderTest {
         assertEquals(10.0, model.pricingModel?.usdPer1mOutputTokens)
     }
 
+    /**
+     * Google's published cache prices (aistudio.google.com/docs/pricing, Standard tier, prompts up to
+     * 200k tokens). Implicit cache hits are billed there; implicit caching has no write or storage charge.
+     */
+    @ParameterizedTest
+    @CsvSource(
+        "gemini-4-hydrogen, 0.075",
+        "gemini-4-neon, 0.15",
+        "gemini-4-carbon, 0.10",
+        "gemini-4-argon, 0.10",
+        "gemini-3.8-flash, 0.075",
+        "gemini-3.6-flash, 0.075",
+        "gemini-3.5-flash-lite, 0.03",
+        "gemini-3.1-flash-lite, 0.025",
+        "gemini-3.1-pro-preview, 0.20",
+        "gemini-3.1-pro-preview-customtools, 0.20",
+        "gemini-3-flash-preview, 0.05",
+        "gemini-2.5-flash-lite, 0.01",
+    )
+    fun `a model should have its cache read price`(modelId: String, usdPer1mCacheRead: Double) {
+        val model = GoogleGenAiModelLoader().loadAutoConfigMetadata().models.single { it.modelId == modelId }
+
+        assertEquals(usdPer1mCacheRead, model.pricingModel?.usdPer1mCacheReadInputTokens)
+    }
+
     @Test
     fun `Gemini 4 Hydrogen should have its price`() {
         val model = GoogleGenAiModelLoader().loadAutoConfigMetadata().models
@@ -137,6 +164,15 @@ class GoogleGenAiModelLoaderTest {
 
         assertEquals(1.5, model.pricingModel?.usdPer1mInputTokens)
         assertEquals(7.5, model.pricingModel?.usdPer1mOutputTokens)
+    }
+
+    @Test
+    fun `Gemini 4 Neon should have its price`() {
+        val model = GoogleGenAiModelLoader().loadAutoConfigMetadata().models
+            .single { it.modelId == GoogleGenAiModels.GEMINI_4_NEON }
+
+        assertEquals(3.0, model.pricingModel?.usdPer1mInputTokens)
+        assertEquals(15.0, model.pricingModel?.usdPer1mOutputTokens)
     }
 
     @Test
@@ -431,7 +467,7 @@ class GoogleGenAiModelLoaderTest {
 
     @Test
     @Suppress("DEPRECATION")
-    fun `should load all 15 expected Google GenAI models`() {
+    fun `should load all 16 expected Google GenAI models`() {
 
         // Arrange
         val loader = GoogleGenAiModelLoader()
@@ -440,10 +476,11 @@ class GoogleGenAiModelLoaderTest {
         val result = loader.loadAutoConfigMetadata()
 
         // Assert
-        assertEquals(15, result.models.size, "Should load exactly 15 Google GenAI models")
+        assertEquals(16, result.models.size, "Should load exactly 16 Google GenAI models")
 
         val expectedModelIds = listOf(
             GoogleGenAiModels.GEMINI_4_HYDROGEN,
+            GoogleGenAiModels.GEMINI_4_NEON,
             GoogleGenAiModels.GEMINI_4_CARBON,
             GoogleGenAiModels.GEMINI_4_ARGON,
             GoogleGenAiModels.GEMINI_3_8_FLASH,
@@ -897,6 +934,34 @@ class GoogleGenAiModelLoaderTest {
         // Assert
         assertEquals(0, result.models.size)
         assertEquals(1, result.embeddingModels.size)
+    }
+
+    @Test
+    fun `should read thinking can_be_disabled per model`() {
+        val tempFile = createTempYamlFile(
+            """
+            models:
+              - name: can-off
+                model_id: gemini-can-off
+                thinking:
+                  can_be_disabled: true
+              - name: cannot-off
+                model_id: gemini-cannot-off
+                thinking:
+                  can_be_disabled: false
+              - name: undeclared
+                model_id: gemini-undeclared
+        """.trimIndent()
+        )
+
+        val result = GoogleGenAiModelLoader(
+            resourceLoader = DefaultResourceLoader(),
+            configPath = "file:${tempFile.absolutePath}"
+        ).loadAutoConfigMetadata()
+
+        assertEquals(true, result.models[0].thinking?.canBeDisabled)
+        assertEquals(false, result.models[1].thinking?.canBeDisabled)
+        assertNull(result.models[2].thinking)
     }
 
     private fun createTempYamlFile(content: String): File {

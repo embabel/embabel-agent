@@ -209,6 +209,9 @@ interface AgentProcess : Blackboard, Timestamped, Timed, OperationStatus<AgentPr
      */
     fun totalCost(): Double = cost() + embeddingCost()
 
+    /** Names of invoked models without a price, whose calls [totalCost] counts as $0. */
+    fun unpricedModels(): Set<String> = unpricedLlmModels() + unpricedEmbeddingModels()
+
     /**
      * Total token usage combining LLM and embedding invocations, including any
      * child processes when the implementation supports subtree aggregation.
@@ -233,7 +236,7 @@ interface AgentProcess : Blackboard, Timestamped, Timed, OperationStatus<AgentPr
     fun totalCostInfoString(verbose: Boolean): String {
         val llmInfo = costInfoString(verbose)
         val embeddingInfo = embeddingCostInfoString(verbose)
-        val totalLine = "Total cost: $${"%.4f".format(totalCost())}"
+        val totalLine = "Total cost: $${totalInvocationCost().format()}"
         return if (verbose)
             "$llmInfo$embeddingInfo$totalLine\n"
         else

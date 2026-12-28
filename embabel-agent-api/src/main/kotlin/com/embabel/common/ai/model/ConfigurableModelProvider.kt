@@ -243,13 +243,18 @@ class ConfigurableModelProvider @JvmOverloads constructor(
             credentialLlmServicesClosed = true
             credentialLlmServices.values.toList().also { credentialLlmServices.clear() }
         }
-        services.forEach(::closeCredentialLlmService)
+        val embeddingServices = synchronized(credentialEmbeddingServices) {
+            credentialEmbeddingServicesClosed = true
+            credentialEmbeddingServices.values.toList().also { credentialEmbeddingServices.clear() }
+        }
+        services.forEach(::closeCredentialService)
+        embeddingServices.forEach(::closeCredentialService)
     }
 
-    private fun closeCredentialLlmService(service: LlmService<*>) {
+    private fun closeCredentialService(service: ModelMetadata) {
         if (service is AutoCloseable) {
             runCatching { service.close() }.onFailure {
-                logger.warn("Could not close credential LLM service '{}'", service.name, it)
+                logger.warn("Could not close credential service '{}'", service.name, it)
             }
         }
     }
@@ -293,6 +298,9 @@ class ConfigurableModelProvider @JvmOverloads constructor(
             override fun removeEldestEntry(eldest: Map.Entry<CredentialModelKey, EmbeddingService>) =
                 size > properties.credentialServiceCacheSize
         }.let { Collections.synchronizedMap(it) }
+
+    // Guarded by credentialEmbeddingServices, including the check when caching a completed build.
+    private var credentialEmbeddingServicesClosed = false
 
     /**
      * The registered service `default-llm` names directly, or null when it names a role - or a
@@ -564,20 +572,28 @@ class ConfigurableModelProvider @JvmOverloads constructor(
     /**
      * The cached service for this (provider, key, model), or one freshly built and cached.
      *
-     * Read then put rather than computeIfAbsent, for the reason spelled out in the LLM
-     * counterpart: building can reach the provider to observe the model's width, and holding the
-     * map's lock across that would block every unrelated lookup for every other user. A race costs
-     * one redundant build and never a wrong service.
+     * Build outside the cache lock because observing the model's width can reach the provider.
+     * If two requests build the same service, close the one that was never cached.
      *
      * Shared by the two ways a credential reaches a model - a role that named it, and a caller
      * that named it - so the cache is one cache and the locking argument is made once.
      */
     private fun credentialEmbeddingService(credential: ProviderCredential, model: String): EmbeddingService? {
         val key = CredentialModelKey.of(credential, model)
-        return credentialEmbeddingServices[key]
+        return synchronized(credentialEmbeddingServices) {
+            check(!credentialEmbeddingServicesClosed) { "Credential embedding services are closed" }
+            credentialEmbeddingServices[key]
+        }
             ?: credentialEmbeddingServiceFactories
                 .firstNotNullOfOrNull { it.createEmbeddingService(credential, model) }
-                ?.also { credentialEmbeddingServices[key] = it }
+                ?.let { built ->
+                    val cachedService = synchronized(credentialEmbeddingServices) {
+                        if (credentialEmbeddingServicesClosed) null
+                        else credentialEmbeddingServices.getOrPut(key) { built }
+                    }
+                    if (cachedService !== built) closeCredentialService(built)
+                    checkNotNull(cachedService) { "Credential embedding services are closed" }
+                }
     }
 
     /**
@@ -735,6 +751,7 @@ class ConfigurableModelProvider @JvmOverloads constructor(
             }
         }
         checkNestedRoles()
+        warnOnDuplicateLlmNames()
         logger.info(infoString(verbose = true))
 
         properties.embeddingServices.forEach { (role, model) ->
@@ -782,6 +799,26 @@ class ConfigurableModelProvider @JvmOverloads constructor(
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Report each LLM name registered more than once. Every lookup by name takes the first
+     * registration, so the others are unreachable by name, and nothing else would tell the user.
+     *
+     * A warning rather than a startup failure: local runners and OpenAI-compatible providers can
+     * register the same model id, and a deployment that works today must keep starting.
+     */
+    private fun warnOnDuplicateLlmNames() {
+        llms.groupBy { it.name }.filterValues { it.size > 1 }.forEach { (name, services) ->
+            logger.warn(
+                "LLM '{}' is registered {} times: {}. Lookups by name use only the first listed.{} Remove the registration you do not mean to use.",
+                name, services.size,
+                services.joinToString { "${it.provider} (${if (it.pricingModel == null) "unpriced" else "priced"})" },
+                if (services.first().pricingModel == null && services.any { it.pricingModel != null })
+                    UNPRICED_FIRST_REMARK
+                else "",
+            )
         }
     }
 
@@ -1115,7 +1152,7 @@ class ConfigurableModelProvider @JvmOverloads constructor(
                         if (credentialLlmServicesClosed) null
                         else credentialLlmServices.getOrPut(key) { built }
                     }
-                    if (chosen !== built) closeCredentialLlmService(built)
+                    if (chosen !== built) closeCredentialService(built)
                     checkNotNull(chosen) { "Credential LLM services are closed" }
                 }
         if (llmService == null) {
@@ -1434,4 +1471,13 @@ class ConfigurableModelProvider @JvmOverloads constructor(
         }
     }
 
+    companion object {
+
+        /**
+         * Added to the duplicate-name warning when the first registration is unpriced and another is
+         * priced. A constant so tests can tell the remark's presence without repeating its words.
+         */
+        internal const val UNPRICED_FIRST_REMARK =
+            " The first is unpriced, so a run's reported cost is incomplete, and a run with an explicit cost limit stops when it calls this model."
+    }
 }

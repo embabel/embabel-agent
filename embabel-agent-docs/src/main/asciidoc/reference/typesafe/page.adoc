@@ -157,6 +157,8 @@ The rating score is an expected level index, and the answer carries a distributi
 
 ==== Experimental status
 
+Decision calls are not recorded as LLM or embedding invocations, so they appear in no cost report and no cost budget counts or stops them.
+
 The API is experimental so real integrations can shape it.
 The code is maintained as production code.
 Promotion needs all of these:

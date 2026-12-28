@@ -16,7 +16,9 @@
 package com.embabel.agent.spi.support
 
 import com.embabel.agent.core.Blackboard
+import com.embabel.agent.core.NonRetryable
 import com.embabel.agent.core.ReplanRequestedException
+import com.embabel.agent.core.Retryable
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -79,6 +81,31 @@ class LlmDataBindingPropertiesTest {
         }
 
         @Test
+        fun `retryTemplate does not retry once the thread is interrupted`() {
+            val properties = LlmDataBindingProperties(maxAttempts = 3)
+            val retryTemplate = properties.retryTemplate("test")
+
+            var attemptCount = 0
+            try {
+                val exception = assertThrows<RuntimeException> {
+                    retryTemplate.execute<Unit, RuntimeException> {
+                        attemptCount++
+                        Thread.currentThread().interrupt()
+                        throw RuntimeException("Interrupted while waiting")
+                    }
+                }
+
+                // The original exception, not one from an interrupted backoff sleep
+                assertEquals(RuntimeException::class.java, exception.javaClass)
+                assertEquals("Interrupted while waiting", exception.message)
+                assertEquals(1, attemptCount)
+                assertTrue(Thread.currentThread().isInterrupted, "the interrupt flag is kept")
+            } finally {
+                Thread.interrupted()
+            }
+        }
+
+        @Test
         fun `retryTemplate propagates blackboard updater from ReplanRequestedException`() {
             val properties = LlmDataBindingProperties(maxAttempts = 5)
             val retryTemplate = properties.retryTemplate("test")
@@ -136,6 +163,39 @@ class LlmDataBindingPropertiesTest {
                 }
             }
             assertEquals(1, attemptCount, "Wrapped DatabindException must be detected via cause-chain walk and not retried")
+        }
+
+        private inner class Refused : RuntimeException("refused"), NonRetryable
+
+        private inner class RetryableWrapper(cause: Throwable) : RuntimeException("retry me", cause), Retryable
+
+        @Test
+        fun `retryTemplate aborts immediately on NonRetryable wrapped in RuntimeException`() {
+            val properties = LlmDataBindingProperties(maxAttempts = 5)
+            val retryTemplate = properties.retryTemplate("test")
+            var attemptCount = 0
+            val thrown = assertThrows<RuntimeException> {
+                retryTemplate.execute<Unit, Exception> {
+                    attemptCount++
+                    throw RuntimeException("wrapped", Refused())
+                }
+            }
+            assertTrue(thrown.cause is Refused)
+            assertEquals(1, attemptCount, "NonRetryable anywhere in the cause chain must not be retried")
+        }
+
+        @Test
+        fun `retryTemplate retries when a Retryable marker comes before a NonRetryable cause`() {
+            val properties = LlmDataBindingProperties(maxAttempts = 3, fixedBackoffMillis = 1)
+            val retryTemplate = properties.retryTemplate("test")
+            var attemptCount = 0
+            assertThrows<RetryableWrapper> {
+                retryTemplate.execute<Unit, Exception> {
+                    attemptCount++
+                    throw RetryableWrapper(Refused())
+                }
+            }
+            assertEquals(3, attemptCount, "The first marker in the cause chain wins, so Retryable is retried")
         }
 
         @Test

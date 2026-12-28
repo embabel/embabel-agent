@@ -17,6 +17,7 @@ package com.embabel.agent.api.event
 
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.LlmInvocation
+import com.embabel.chat.Message
 
 /**
  * Emitted once per individual LLM invocation (per-call, not per-loop).
@@ -28,13 +29,24 @@ import com.embabel.agent.core.LlmInvocation
  * In CONCURRENT mode, this event may be emitted from multiple threads simultaneously.
  * Stateful listeners (cost aggregation, rate caps, etc.) MUST use thread-safe structures.
  *
+ * [reply] is the message the model returned for this call, before any
+ * [com.embabel.agent.api.tool.callback.ToolLoopTransformer] changes what enters the conversation
+ * history. In a tool loop it is that round's message, tool calls included, not the final answer.
+ * A streamed call carries the message assembled when the inference completed. It is left out of
+ * [toString], because a reply can be large or sensitive and listeners log events.
+ *
  * @property invocation per-call invocation record (model, usage, timestamp, cost)
  * @property interactionId unique identifier of the parent LlmInteraction
+ * @property reply the model's reply to this call, or null when the emitter does not supply it
+ * @property iteration 1-based round of the tool loop that made this call, or null when the emitter
+ * does not supply it
  */
-class LlmInvocationEvent(
+class LlmInvocationEvent @JvmOverloads constructor(
     agentProcess: AgentProcess,
     val invocation: LlmInvocation,
     val interactionId: String,
+    val reply: Message? = null,
+    val iteration: Int? = null,
 ) : AbstractAgentProcessEvent(agentProcess) {
 
     override fun toString(): String =

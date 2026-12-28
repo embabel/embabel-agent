@@ -59,22 +59,49 @@ abstract class OptimizingGoapPlanner(
         return directPlan
     }
 
+    /**
+     * Trace dependencies backward from all goals before planning. Keep alternative routes
+     * because conditions are re-evaluated after each action and the chosen route may change.
+     * This traversal is independent of the forward and backward optimization of a single plan.
+     */
     override fun prune(planningSystem: ConditionPlanningSystem): ConditionPlanningSystem {
-        val allPlans = plansToGoals(planningSystem)
+        val actions = planningSystem.actions.toList()
+        // Map each (condition name, expected value) to the indices of all actions that produce it.
+        val actionIndicesByEffect = mutableMapOf<Pair<String, ConditionDetermination>, MutableList<Int>>()
+        actions.forEachIndexed { actionIndex, action ->
+            for ((condition, value) in action.effects) {
+                actionIndicesByEffect.getOrPut(condition to value) { mutableListOf() }.add(actionIndex)
+            }
+        }
+
+        // Start with all goal preconditions, then work backward through the actions that satisfy them.
+        val pendingPreconditions = ArrayDeque<Pair<String, ConditionDetermination>>()
+        planningSystem.goals.forEach { goal -> pendingPreconditions.addAll(goal.preconditions.toList()) }
+        val isActionRetained = BooleanArray(actions.size)
+        while (pendingPreconditions.isNotEmpty()) {
+            val precondition = pendingPreconditions.removeFirst()
+            // Remove the entry so shared preconditions are processed once. If no action
+            // produces this value or we already processed it, continue with the next one.
+            val matchingActionIndices = actionIndicesByEffect.remove(precondition) ?: continue
+            for (actionIndex in matchingActionIndices) {
+                // An action may satisfy several preconditions or belong to a cycle.
+                if (isActionRetained[actionIndex]) continue
+                isActionRetained[actionIndex] = true
+
+                // An action with no preconditions ends this path. Other queued paths still need tracing.
+                val action = actions[actionIndex]
+                pendingPreconditions.addAll(action.preconditions.toList())
+            }
+        }
+
+        // Preserve the original action order regardless of dependency traversal order.
+        val retainedActions = actions.filterIndexedTo(mutableSetOf()) { index, _ -> isActionRetained[index] }
         loggerFor<OptimizingGoapPlanner>().info(
-            "${allPlans.size} plan(s) to consider in pruning{}",
-            if (allPlans.isEmpty())
-                ""
-            else
-                ":" + allPlans.joinToString("\n") { it.infoString(true, 1) }
+            "Pruning retained {} of {} actions relevant to goals",
+            retainedActions.size,
+            actions.size,
         )
-        return planningSystem.copy(
-            actions = planningSystem.actions.filter { action ->
-                allPlans.any { plan ->
-                    plan.actions.contains(action)
-                }
-            }.toSet(),
-        )
+        return planningSystem.copy(actions = retainedActions)
     }
 
     protected abstract fun planToGoalFrom(

@@ -404,6 +404,7 @@ dependencies {
 - `ANTHROPIC_API_KEY`: API key for Anthropic services
 * Optional:
 - `ANTHROPIC_BASE_URL`: base URL for Anthropic API
+- `ANTHROPIC_WORKSPACE_ID`: workspace to use, required for an API key that is not scoped to a workspace
 
 Alternatively, configure via `application.yml`:
 
@@ -416,6 +417,7 @@ embabel:
         anthropic:
           api-key: ${ANTHROPIC_API_KEY:sk-ant-dev-key}
           base-url: ${ANTHROPIC_BASE_URL:}
+          workspace-id: ${ANTHROPIC_WORKSPACE_ID:}
 ----
 
 If you are not using the Embabel template projects you also need to add the `embabel-agent-starter-anthropic` starter.
@@ -615,6 +617,7 @@ dependencies {
 
 Available LLM models include:
 
+* `gemini-4-neon` - Gemini 4 model, between Carbon and Hydrogen
 * `gemini-4-carbon` - Latest Gemini 4 model
 * `gemini-4-argon` - Gemini 4 model
 * `gemini-3.8-flash` - Recommended Flash model for new projects

@@ -109,6 +109,8 @@ internal interface PromptExecutionDelegate : LlmUse {
 
     fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptExecutionDelegate
 
+    fun withMaxToolIterations(maxToolIterations: Int): PromptExecutionDelegate
+
     val domainToolSources: List<DomainToolSource<*>>
 
     val autoDiscovery: Boolean

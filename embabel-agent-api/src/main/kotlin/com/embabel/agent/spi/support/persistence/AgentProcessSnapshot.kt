@@ -20,6 +20,7 @@ import com.embabel.agent.core.AgentProcessStatusCode
 import com.embabel.agent.core.Budget
 import com.embabel.agent.core.ContextId
 import com.embabel.agent.core.Delay
+import com.embabel.agent.core.ProcessBudgetEarlyTerminationPolicy
 import com.embabel.agent.core.ProcessControl
 import com.embabel.agent.core.ProcessOptions
 import com.embabel.agent.core.Verbosity
@@ -52,6 +53,12 @@ internal data class AgentProcessSnapshot(
     val pendingAwaitableId: String?,
     val history: List<ActionInvocation> = emptyList(),
     val metadata: Map<String, String> = emptyMap(),
+    /** LLMs called without a price before the save. Invocations are not saved, but a set cost limit must still stop. */
+    val unpricedLlmModels: Set<String> = emptySet(),
+    /** Embedding services called without a price before the save. */
+    val unpricedEmbeddingModels: Set<String> = emptySet(),
+    /** Unpriced models already logged under the default budget, so a resumed run does not log them again. */
+    val warnedUnpricedModels: Set<String> = emptySet(),
 )
 
 /**
@@ -95,7 +102,7 @@ internal data class ProcessOptionsSnapshot(
             processControl = ProcessControl(
                 toolDelay = toolDelay,
                 operationDelay = operationDelay,
-                earlyTerminationPolicy = budget.earlyTerminationPolicy(),
+                earlyTerminationPolicy = ProcessBudgetEarlyTerminationPolicy,
             ),
             prune = prune,
             ephemeral = ephemeral,

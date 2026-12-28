@@ -30,6 +30,7 @@ import com.embabel.chat.ToolResultMessage
 import com.embabel.chat.UserMessage
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import org.junit.jupiter.api.Assertions
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
@@ -273,6 +274,47 @@ class ToolLoopCallbackTest {
             // Second iteration: early exit (no tool calls)
             Assertions.assertEquals(2, afterIterationCalls[1].iteration)
             Assertions.assertTrue(afterIterationCalls[1].toolCallsInIteration.isEmpty())
+        }
+
+        @Test
+        fun `afterIteration is called when a returnDirect tool ends the loop`() {
+            val afterIterationCalls = mutableListOf<AfterIterationContext>()
+
+            val inspector = object : ToolLoopInspector {
+                override fun afterIteration(context: AfterIterationContext) {
+                    afterIterationCalls.add(context)
+                }
+            }
+
+            val directTool = Tool.of(
+                name = "direct_tool",
+                description = "Returns its result directly",
+                metadata = Tool.Metadata(returnDirect = true),
+            ) { Tool.Result.text("Direct result") }
+
+            val mockCaller = MockLlmMessageSender(
+                responses = listOf(
+                    MockLlmMessageSender.Companion.toolCallResponse("call_1", "direct_tool", "{}"),
+                )
+            )
+
+            val toolLoop = DefaultToolLoop(
+                llmMessageSender = mockCaller,
+                objectMapper = objectMapper,
+                toolLoopInspectors = listOf(inspector),
+            )
+
+            val result = toolLoop.execute(
+                initialMessages = listOf(UserMessage("Use the tool")),
+                initialTools = listOf(directTool),
+                outputParser = { it }
+            )
+
+            assertEquals("Direct result", result.result)
+            // The iteration that ran the tool completed, so inspectors should see it
+            assertEquals(1, afterIterationCalls.size)
+            assertEquals(1, afterIterationCalls[0].iteration)
+            assertEquals("direct_tool", afterIterationCalls[0].toolCallsInIteration.single().name)
         }
 
         @Test

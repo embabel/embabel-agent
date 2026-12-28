@@ -45,24 +45,28 @@ import org.springframework.context.annotation.Configuration
 @Configuration
 class EmbeddingTrackingConfiguration {
 
-    @Bean
-    fun embeddingTrackingBeanPostProcessor(
-        tokenCountEstimatorProvider: ObjectProvider<TokenCountEstimator<String>>,
-        embeddingEventListenersProvider: ObjectProvider<EmbeddingEventListener>,
-    ): BeanPostProcessor = object : BeanPostProcessor {
+    companion object {
 
-        override fun postProcessAfterInitialization(bean: Any, beanName: String): Any {
-            if (bean is EmbeddingOperations) return bean
-            if (bean is EmbeddingService) {
-                val estimator = tokenCountEstimatorProvider.getIfAvailable {
-                    TokenCountEstimator.heuristic()
+        @JvmStatic
+        @Bean
+        fun embeddingTrackingBeanPostProcessor(
+            tokenCountEstimatorProvider: ObjectProvider<TokenCountEstimator<String>>,
+            embeddingEventListenersProvider: ObjectProvider<EmbeddingEventListener>,
+        ): BeanPostProcessor = object : BeanPostProcessor {
+
+            override fun postProcessAfterInitialization(bean: Any, beanName: String): Any {
+                if (bean is EmbeddingOperations) return bean
+                if (bean is EmbeddingService) {
+                    val estimator = tokenCountEstimatorProvider.getIfAvailable {
+                        TokenCountEstimator.heuristic()
+                    }
+                    val listener = embeddingEventListenersProvider
+                        .orderedStream()
+                        .reduce(EmbeddingEventListener.NOOP) { a, b -> a + b }
+                    return EmbeddingOperations(bean, estimator, listener)
                 }
-                val listener = embeddingEventListenersProvider
-                    .orderedStream()
-                    .reduce(EmbeddingEventListener.NOOP) { a, b -> a + b }
-                return EmbeddingOperations(bean, estimator, listener)
+                return bean
             }
-            return bean
         }
     }
 }
