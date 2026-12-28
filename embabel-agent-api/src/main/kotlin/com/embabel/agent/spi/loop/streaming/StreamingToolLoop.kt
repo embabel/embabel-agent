@@ -79,7 +79,7 @@ fun interface StreamingToolLoop {
  * Code flow for each subscription:
  * 1. Create isolated mutable conversation and tool state.
  * 2. Ask [LlmMessageStreamer] to perform one inference.
- * 3. Forward [LlmInferenceStreamEvent.Content] immediately.
+ * 3. Forward ordinary content and native thinking immediately.
  * 4. Use [LlmInferenceStreamEvent.Complete] to append the assembled assistant message.
  * 5. If the assistant requested tools, execute them, append results, apply
  *    [ToolInjectionStrategy], and recursively start the next inference.
@@ -98,8 +98,9 @@ fun interface StreamingToolLoop {
  * execution would require a separate contract for those ordering-sensitive behaviours.
  *
  * @param maxIterations Upper bound for inference turns. Production wiring supplies
- * [com.embabel.agent.core.support.LlmInteraction.maxToolIterations]; `20` is only the
- * direct-construction default.
+ * [com.embabel.agent.core.support.LlmInteraction.maxToolIterations], or
+ * `embabel.agent.platform.toolloop.max-iterations` when the interaction sets none;
+ * `20` is only the direct-construction default.
  */
 internal class DefaultStreamingToolLoop(
     private val messageStreamer: LlmMessageStreamer,
@@ -117,20 +118,39 @@ internal class DefaultStreamingToolLoop(
     override fun execute(
         initialMessages: List<Message>,
         initialTools: List<Tool>,
-    ): Flux<String> = Flux.defer {
+    ): Flux<String> = executeEvents(initialMessages, initialTools, rawText = true)
+        .map { event ->
+            when (event) {
+                is LlmInferenceStreamEvent.Content -> event.text
+                is LlmInferenceStreamEvent.NativeThinking -> event.text
+                is LlmInferenceStreamEvent.Complete -> error("Completion events are internal to the streaming tool loop")
+            }
+        }
+
+    /**
+     * Execute the tool loop while retaining the distinction between ordinary content
+     * and provider-identified native thinking. Completion events remain internal.
+     */
+    internal fun executeEvents(
+        initialMessages: List<Message>,
+        initialTools: List<Tool>,
+        rawText: Boolean = false,
+    ): Flux<LlmInferenceStreamEvent> = Flux.defer {
         streamTurn(
             State(
+                rawText = rawText,
                 conversationHistory = initialMessages.toMutableList(),
                 availableTools = initialTools.toMutableList(),
             )
         )
     }
 
-    private fun streamTurn(state: State): Flux<String> = Flux.defer {
+    private fun streamTurn(state: State): Flux<LlmInferenceStreamEvent> = Flux.defer {
         if (state.iterations >= maxIterations) {
             return@defer Flux.error(MaxIterationsExceededException(maxIterations))
         }
         state.iterations++
+        var needsBoundary = false
         logger.debug(
             "Streaming tool loop iteration {} with {} available tools",
             state.iterations,
@@ -142,8 +162,16 @@ internal class DefaultStreamingToolLoop(
             tools = state.availableTools.toList(),
         ).concatMap { event ->
             when (event) {
-                is LlmInferenceStreamEvent.Content -> Flux.just(event.text)
-                is LlmInferenceStreamEvent.Complete -> continueFrom(event, state)
+                is LlmInferenceStreamEvent.Content -> {
+                    if (event.text.isNotEmpty()) needsBoundary = !event.text.endsWith('\n')
+                    Flux.just<LlmInferenceStreamEvent>(event)
+                }
+                is LlmInferenceStreamEvent.NativeThinking -> {
+                    // Native newlines bypass the line parser, so still flush the pending fragment.
+                    needsBoundary = !state.rawText || !event.text.endsWith('\n')
+                    Flux.just<LlmInferenceStreamEvent>(event)
+                }
+                is LlmInferenceStreamEvent.Complete -> continueFrom(event, state, needsBoundary)
             }
         }
     }
@@ -154,22 +182,43 @@ internal class DefaultStreamingToolLoop(
      * Content was already forwarded as [LlmInferenceStreamEvent.Content], so an assistant
      * response without tool calls contributes no additional item and completes with
      * [Flux.empty]. Tool calls append their results to the conversation before the next
-     * inference starts. A direct-return tool instead emits its result and ends the loop.
+     * inference starts. If a tool returns directly, the loop instead ends after all tool calls
+     * ran and emits the last direct result.
      */
     private fun continueFrom(
         event: LlmInferenceStreamEvent.Complete,
         state: State,
-    ): Flux<String> {
+        needsBoundary: Boolean,
+    ): Flux<LlmInferenceStreamEvent> {
         state.conversationHistory.add(event.message)
         val assistant = event.message as? AssistantMessageWithToolCalls
             ?: return Flux.empty()
         if (assistant.toolCalls.isEmpty()) return Flux.empty()
 
+        // startWith can subscribe to the continuation while the boundary is still queued.
+        // Wait for demand from the ordered converter before executing tools.
+        val next = Flux.just(assistant).hide().concatMap({ executeTools(it, state) }, 0)
+        return if (needsBoundary) next.startWith(LlmInferenceStreamEvent.Content("\n")) else next
+    }
+
+    private fun executeTools(
+        assistant: AssistantMessageWithToolCalls,
+        state: State,
+    ): Flux<LlmInferenceStreamEvent> {
+        // Like DefaultToolLoop, run every tool call and return the last direct result
+        var directResult: String? = null
+        var directTool: String? = null
         for (toolCall in assistant.toolCalls) {
-            val directResult = executeToolCall(toolCall, state)
-            if (directResult != null) return Flux.just(directResult)
+            val result = executeToolCall(toolCall, state)
+            if (result != null) {
+                directResult = result
+                directTool = toolCall.name
+            }
         }
-        return streamTurn(state)
+        if (directResult == null) return streamTurn(state)
+        // Logged once every tool call has run, as a later direct tool can still replace the result
+        logger.info("Tool '{}' has returnDirect=true — completing streaming loop", directTool)
+        return Flux.just(LlmInferenceStreamEvent.Content(directResult))
     }
 
     /**
@@ -202,7 +251,7 @@ internal class DefaultStreamingToolLoop(
         applyInjection(toolCall, executed.content, state)
         state.conversationHistory.add(ToolResultMessage(toolCall.id, toolCall.name, executed.content))
         if (tool.metadata.returnDirect) {
-            logger.info("Tool '{}' has returnDirect=true — completing streaming loop", toolCall.name)
+            logger.debug("Tool '{}' has returnDirect=true", toolCall.name)
             return executed.content
         }
         return null
@@ -223,6 +272,7 @@ internal class DefaultStreamingToolLoop(
     }
 
     private data class State(
+        val rawText: Boolean,
         val conversationHistory: MutableList<Message>,
         val availableTools: MutableList<Tool>,
         var iterations: Int = 0,

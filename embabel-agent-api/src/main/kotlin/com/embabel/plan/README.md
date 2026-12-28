@@ -47,7 +47,8 @@ The A* search algorithm operates by maintaining:
 
 ### Forward and Backward Planning Optimization
 
-The planner implements a two-pass optimization strategy to eliminate unnecessary actions:
+Once A* finds a plan, the backward and forward passes simplify that plan's action sequence.
+Removing a step from one plan leaves the action available for future plans.
 
 1. Backward Planning Optimization
 
@@ -69,18 +70,24 @@ Reference: _function simulatePlan(startState, actions)_
 
 ### Pruning Planning Systems
 
-The planner can prune entire planning systems to remove irrelevant actions:
+Before planning, `OptimizingGoapPlanner.prune` removes actions that cannot contribute to any selected goal.
+It keeps the goals and preserves the original order of the remaining actions.
 
-      function prune(planningSystem):
-      // Get all plans to all goals
-      allPlans = plansToGoals(planningSystem)
+A precondition specifies a condition and its required value (`TRUE`, `FALSE`, or `UNKNOWN`).
+An effect describes a condition and the value an action is expected to produce.
+Starting with the preconditions of all selected goals, the planner keeps every action that produces
+a matching effect. It then traces the preconditions of those actions in the same way.
+An action is removed if none of its effects matches a precondition encountered during this search.
 
-      // Keep only actions that appear in at least one plan
-      return planningSystem.copy(
-          actions = planningSystem.actions.filter { action ->
-              allPlans.any { plan -> plan.actions.contains(action) }
-          }.toSet()
-      )
+For example, a goal may be reached directly or after asking the user for clarification.
+Keeping only the actions in the cheapest initial plan would discard the clarification route.
+The agent re-evaluates conditions after each action, so a route that was unavailable at the start
+may become necessary. Pruning keeps both routes so that the planner can choose an executable
+plan based on the current world state and action costs.
+
+The planner indexes actions by effect once per pruning call. If two actions depend on each other's
+outputs, following their preconditions could lead back to the first action. The planner expands
+each retained action only once, so the search stops even in a dependency cycle.
 
 #### Heuristic Function
 
@@ -97,17 +104,8 @@ The heuristic function estimates the cost to reach the goal from a given state:
 
 ### Agent Pruning Process
 
-When pruning an agent for specific goals:
-
-1. Identify all known conditions in the planning system
-2. Set initial state based on input conditions
-3. Find all possible plans to each goal
-4. Keep only actions that appear in at least one plan
-5. Create a new agent with the pruned action set
-
-This comprehensive approach ensures agents contain only the actions necessary to achieve their designated goals,
-improving efficiency and preventing action leakage between different
-agents.
+When pruning an agent for specific goals, the framework uses the retained actions to create
+a new agent. It also keeps the conditions referenced by those actions.
 
 ### Progress Determination Logic in A* GOAP Planning
 

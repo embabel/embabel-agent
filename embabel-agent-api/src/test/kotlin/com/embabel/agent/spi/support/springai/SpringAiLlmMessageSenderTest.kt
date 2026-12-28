@@ -238,7 +238,7 @@ class SpringAiLlmMessageSenderTest {
                     nativeStructuredOutputRequest = NativeStructuredOutputRequest(
                         structuredOutputRequest = StructuredOutputRequest(
                             name = "Answer",
-                            // Map<K,V>-style schema: type=object but no properties — rejected before configurer
+                            // Closed object without named properties — rejected before configurer
                             schema = """{"type":"object","additionalProperties":false}""",
                         ),
                         nativeStructuredOutputMode = NativeStructuredOutputMode.DEFAULT,
@@ -774,6 +774,55 @@ class SpringAiLlmMessageSenderTest {
             )
 
             assertThat(response.thinkingBlocks).isEmpty()
+        }
+    }
+
+    /**
+     * Some providers return reasoning as generations of their own (#1813). [SpringAiAnswerSelectorTest]
+     * covers how the answer is picked from them. These check what the sender returns.
+     */
+    @Nested
+    inner class ReasoningGenerationTests {
+
+        private fun output(text: String, vararg metadata: Pair<String, Any>) =
+            SpringAiAssistantMessage.builder().content(text).properties(mapOf(*metadata)).build()
+
+        private fun senderReturning(
+            vararg outputs: SpringAiAssistantMessage,
+            extractor: SpringAiNativeThinkingExtractor = SpringAiNativeThinkingExtractor.NOOP,
+        ): SpringAiLlmMessageSender {
+            val chatModel = mockk<ChatModel> {
+                every { call(any<Prompt>()) } returns ChatResponse(outputs.map { Generation(it) })
+            }
+            return SpringAiLlmMessageSender(chatModel, testChatOptions(), nativeThinkingExtractor = extractor)
+        }
+
+        private val markedReasoning = ReasoningGenerationThinkingExtractor { it.metadata["kind"] == "reasoning" }
+
+        @Test
+        fun `the answer becomes the text content and the reasoning a thinking block`() {
+            val response = senderReturning(
+                output("Let me think about July", "kind" to "reasoning"),
+                output("""{"name":"July"}"""),
+                extractor = markedReasoning,
+            ).call(listOf(UserMessage("hi")), emptyList())
+
+            assertThat(response.textContent).isEqualTo("""{"name":"July"}""")
+            assertThat(response.thinkingBlocks.map { it.content }).containsExactly("Let me think about July")
+        }
+
+        @Test
+        fun `a response of reasoning only gives a blank answer that keeps the metadata`() {
+            val signatures = listOf(byteArrayOf(1, 2))
+            val response = senderReturning(
+                output("Let me think about July", "kind" to "reasoning", "thoughtSignatures" to signatures),
+                extractor = markedReasoning,
+            ).call(listOf(UserMessage("hi")), emptyList())
+
+            assertThat(response.textContent).isBlank()
+            assertThat(response.thinkingBlocks.map { it.content }).containsExactly("Let me think about July")
+            val message = response.message as AssistantMessageWithToolCalls
+            assertThat(message.metadata["thoughtSignatures"]).isSameAs(signatures)
         }
     }
 

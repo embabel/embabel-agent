@@ -60,7 +60,8 @@ class AgentA2AAutoConfigurationTest {
                              mock(AgenticEventListener.class),
                              mock(A2AStreamingHandler.class),
                              mock(TaskStateManager.class),
-                             ObservationRegistry.NOOP))
+                             ObservationRegistry.NOOP,
+                             EmbabelObjectMapperHolder.createDefault()))
            .withBean(RequestMappingHandlerMapping.class, () -> mock(RequestMappingHandlerMapping.class))
            .withBean(EmbabelObjectMapperHolder.class, EmbabelObjectMapperHolder::createDefault);
 

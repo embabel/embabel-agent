@@ -19,7 +19,10 @@ import com.embabel.agent.api.tool.config.ToolLoopConfiguration.ExecutorType
 import com.embabel.agent.api.tool.config.ToolLoopConfiguration.ParallelModeProperties
 import com.embabel.agent.api.tool.config.ToolLoopConfiguration.ToolLoopType
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import java.time.Duration
 
 /**
@@ -80,5 +83,23 @@ class ToolLoopConfigurationTest {
         assertEquals(2, ToolLoopType.entries.size)
         assertEquals(ToolLoopType.DEFAULT, ToolLoopType.valueOf("DEFAULT"))
         assertEquals(ToolLoopType.PARALLEL, ToolLoopType.valueOf("PARALLEL"))
+    }
+
+    @EnableConfigurationProperties(ToolLoopConfiguration::class)
+    class BindingConfig
+
+    /**
+     * A cap of zero or less would end every tool loop before its first model call,
+     * so it is reported when the setting is bound.
+     */
+    @Test
+    fun `a max-iterations setting that is not positive fails at startup`() {
+        ApplicationContextRunner()
+            .withUserConfiguration(BindingConfig::class.java)
+            .withPropertyValues("embabel.agent.platform.toolloop.max-iterations=0")
+            .run { context ->
+                val causes = generateSequence(context.startupFailure) { it.cause }.toList()
+                assertTrue(causes.any { it is IllegalArgumentException }, "startup failure: ${context.startupFailure}")
+            }
     }
 }

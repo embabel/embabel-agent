@@ -46,6 +46,13 @@ import tools.jackson.databind.ObjectMapper
 interface ToolLoopFactory {
 
     /**
+     * Iteration cap for a loop whose call sets none of its own.
+     * Callers pass it as `maxIterations` to [create] when the interaction carries no cap.
+     */
+    val defaultMaxIterations: Int
+        get() = ToolLoopConfiguration.DEFAULT_MAX_ITERATIONS
+
+    /**
      * Create a [ToolLoop] instance.
      *
      * @param llmMessageSender message sender for LLM communication
@@ -102,6 +109,9 @@ internal class ConfigurableToolLoopFactory(
     private val defaultEmptyResponsePolicy: EmptyResponsePolicy = ExitOnEmptyPolicy,
 ) : ToolLoopFactory {
 
+    override val defaultMaxIterations: Int
+        get() = config.maxIterations
+
     override fun create(
         llmMessageSender: LlmMessageSender,
         objectMapper: ObjectMapper,
@@ -115,8 +125,8 @@ internal class ConfigurableToolLoopFactory(
         toolNotFoundPolicy: ToolNotFoundPolicy?,
         emptyResponsePolicy: EmptyResponsePolicy?,
     ): ToolLoop {
-        val tnfPolicy = toolNotFoundPolicy ?: defaultToolNotFoundPolicy
-        val erPolicy = emptyResponsePolicy ?: defaultEmptyResponsePolicy
+        val loopToolNotFoundPolicy = (toolNotFoundPolicy ?: defaultToolNotFoundPolicy).forNewLoop()
+        val loopEmptyResponsePolicy = (emptyResponsePolicy ?: defaultEmptyResponsePolicy).forNewLoop()
         return when (config.type) {
             ToolLoopType.DEFAULT -> DefaultToolLoop(
                 llmMessageSender = llmMessageSender,
@@ -128,8 +138,8 @@ internal class ConfigurableToolLoopFactory(
                 toolLoopTransformers = toolLoopTransformers,
                 toolCallInspectors = toolCallInspectors,
                 toolCallContext = toolCallContext,
-                toolNotFoundPolicy = tnfPolicy,
-                emptyResponsePolicy = erPolicy,
+                toolNotFoundPolicy = loopToolNotFoundPolicy,
+                emptyResponsePolicy = loopEmptyResponsePolicy,
             )
             ToolLoopType.PARALLEL -> ParallelToolLoop(
                 llmMessageSender = llmMessageSender,
@@ -143,8 +153,8 @@ internal class ConfigurableToolLoopFactory(
                 asyncer = asyncer,
                 parallelConfig = config.parallel,
                 toolCallContext = toolCallContext,
-                toolNotFoundPolicy = tnfPolicy,
-                emptyResponsePolicy = erPolicy,
+                toolNotFoundPolicy = loopToolNotFoundPolicy,
+                emptyResponsePolicy = loopEmptyResponsePolicy,
             )
         }
     }

@@ -405,6 +405,23 @@ interface PromptRunner : LlmUse, PromptRunnerOperations, ToolChaining<PromptRunn
     fun withToolNotFoundPolicy(policy: ToolNotFoundPolicy): PromptRunner
 
     /**
+     * Cap the number of tool loop iterations for this interaction.
+     * When not set, `embabel.agent.platform.toolloop.max-iterations` applies (20 unless set).
+     * A loop that reaches the cap throws [com.embabel.agent.spi.loop.MaxIterationsExceededException].
+     *
+     * @param maxToolIterations maximum LLM calls in the tool loop; must be positive
+     * @return PromptRunner instance with the specified cap
+     * @throws UnsupportedOperationException if this runner cannot cap its tool loop.
+     * The default throws rather than ignoring the cap, so implementations written
+     * before this method existed keep compiling without silently running past it.
+     */
+    fun withMaxToolIterations(maxToolIterations: Int): PromptRunner {
+        throw UnsupportedOperationException(
+            "${javaClass.name} does not support a per-call tool loop iteration cap"
+        )
+    }
+
+    /**
      * Returns a mode for creating strongly-typed objects.
      *
      * @param T the type of object to create

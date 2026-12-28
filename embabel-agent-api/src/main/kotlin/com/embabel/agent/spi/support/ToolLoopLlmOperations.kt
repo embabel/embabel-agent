@@ -191,7 +191,7 @@ open class ToolLoopLlmOperations(
             ),
             objectMapper = objectMapper,
             injectionStrategy = injectionStrategy,
-            maxIterations = interaction.maxToolIterations,
+            maxIterations = maxToolIterations(interaction),
             toolDecorator = injectedToolDecorator,
             toolLoopInspectors = resolveToolLoopInspectors(interaction, llm, llmRequestEvent),
             toolLoopTransformers = interaction.toolLoopTransformers,
@@ -293,7 +293,7 @@ open class ToolLoopLlmOperations(
             llmMessageSender = messageSender,
             objectMapper = objectMapper,
             injectionStrategy = injectionStrategy,
-            maxIterations = interaction.maxToolIterations,
+            maxIterations = maxToolIterations(interaction),
             toolDecorator = injectedToolDecorator,
             toolLoopInspectors = resolveToolLoopInspectors(interaction, llm, llmRequestEvent),
             toolLoopTransformers = interaction.toolLoopTransformers,
@@ -435,7 +435,7 @@ open class ToolLoopLlmOperations(
             llmMessageSender = thinkingSender,
             objectMapper = objectMapper,
             injectionStrategy = injectionStrategy,
-            maxIterations = interaction.maxToolIterations,
+            maxIterations = maxToolIterations(interaction),
             toolDecorator = injectedToolDecorator,
             toolLoopInspectors = resolveToolLoopInspectors(interaction, llm, llmRequestEvent),
             toolLoopTransformers = interaction.toolLoopTransformers,
@@ -590,7 +590,7 @@ open class ToolLoopLlmOperations(
                 llmMessageSender = thinkingSender,
                 objectMapper = objectMapper,
                 injectionStrategy = injectionStrategy,
-                maxIterations = interaction.maxToolIterations,
+                maxIterations = maxToolIterations(interaction),
                 toolDecorator = injectedToolDecorator,
                 toolLoopInspectors = resolveToolLoopInspectors(interaction, llm, llmRequestEvent),
                 toolLoopTransformers = interaction.toolLoopTransformers,
@@ -932,7 +932,7 @@ open class ToolLoopLlmOperations(
 
     /**
      * Create a per-call billing inspector that records each LLM invocation and emits an
-     * [LlmInvocationEvent].
+     * [LlmInvocationEvent] carrying the model's reply and the tool-loop iteration.
      *
      * The inspector captures `llm` and `llmRequestEvent` via closure, so each tool-loop
      * instance gets its own inspector — per-call by construction (survives CONCURRENT
@@ -960,6 +960,8 @@ open class ToolLoopLlmOperations(
                     agentProcess = llmRequestEvent.agentProcess,
                     invocation = invocation,
                     interactionId = llmRequestEvent.interaction.id.value,
+                    reply = context.response,
+                    iteration = context.iteration,
                 )
             )
         }
@@ -979,6 +981,12 @@ open class ToolLoopLlmOperations(
             llmRequestEvent?.let { createBillingInspector(llm, it) }
         )
 
+    private fun maxToolIterations(interaction: LlmInteraction): Int =
+        interaction.maxToolIterations ?: toolLoopFactory.defaultMaxIterations
+
+    override val defaultMaxToolIterations: Int
+        get() = toolLoopFactory.defaultMaxIterations
+
     /**
      * Publish ToolLoopStartEvent and return it for later completion tracking.
      */
@@ -992,7 +1000,7 @@ open class ToolLoopLlmOperations(
             agentProcess = event.agentProcess,
             action = event.action,
             toolNames = tools.map { it.definition.name },
-            maxIterations = interaction.maxToolIterations,
+            maxIterations = maxToolIterations(interaction),
             interactionId = interaction.id.value,
             outputClass = outputClass,
         ).also { startEvent ->
