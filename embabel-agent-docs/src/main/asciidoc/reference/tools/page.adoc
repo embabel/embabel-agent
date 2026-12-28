@@ -1380,6 +1380,8 @@ check(customized.call("{}").text == "42")
 |You need to organize related tools, use MCP servers, or control tool availability at deployment time
 |===
 
+include::code-mode.adoc[]
+
 [[reference.tools__tool-decoration]]
 ==== Tool Decoration: Extending Tool Behavior
 
