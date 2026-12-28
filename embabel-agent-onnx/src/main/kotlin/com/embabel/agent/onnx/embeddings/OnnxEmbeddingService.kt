@@ -42,7 +42,7 @@ class OnnxEmbeddingService(
 
     override val provider: String = PROVIDER
 
-    override val pricingModel: PricingModel? = null
+    override val pricingModel: PricingModel = PricingModel.ALL_YOU_CAN_EAT
 
     override fun embed(text: String): FloatArray = embed(listOf(text)).first()
 

@@ -94,13 +94,16 @@ internal fun applyToolInjection(
     )
     if (!injection.hasChanges()) return
 
-    val removedNames = injection.toolsToRemove.map { it.definition.name }.toSet()
+    // Copy first: a strategy may return the loop's own tool list (an exclusive unfold does),
+    // and removeIf below would empty it.
+    val toolsToRemove = injection.toolsToRemove.toList()
+    val removedNames = toolsToRemove.map { it.definition.name }.toSet()
     availableTools.removeIf { it.definition.name in removedNames }
-    removedTools?.addAll(injection.toolsToRemove)
-    if (injection.toolsToRemove.isNotEmpty()) {
+    removedTools?.addAll(toolsToRemove)
+    if (toolsToRemove.isNotEmpty()) {
         logger?.info(
             "Strategy removed {} tools after {}: {}",
-            injection.toolsToRemove.size,
+            toolsToRemove.size,
             toolCall.name,
             removedNames,
         )

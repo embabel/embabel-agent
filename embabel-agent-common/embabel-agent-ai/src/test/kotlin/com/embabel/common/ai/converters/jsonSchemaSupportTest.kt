@@ -16,6 +16,7 @@
 package com.embabel.common.ai.converters
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.kotlinModule
 import org.assertj.core.api.Assertions.assertThat
@@ -23,12 +24,22 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import java.util.Optional
 
+/** The text values of an array node, such as a `type` union. */
+internal fun JsonNode.stringItems(): List<String> = values().map { it.asString() }
+
 class JsonSchemaSupportTest {
 
     private val objectMapper = JsonMapper.builder().addModule(kotlinModule()).build()
 
     private data class WithKotlinNullable(
         val required: String,
+        val optionalString: String?,
+        val optionalInt: Int?,
+        val optionalDouble: Double?,
+        val optionalBoolean: Boolean?,
+    )
+
+    private data class WithKotlinNullableDefaults(
         val optionalString: String? = null,
         val optionalInt: Int? = null,
         val optionalDouble: Double? = null,
@@ -88,32 +99,64 @@ class JsonSchemaSupportTest {
     @Nested
     inner class KotlinNullableSchemaType {
 
-        // victools JacksonSchemaModule reflects Kotlin nullability via required[] only,
-        // not as union types — nullable fields still produce plain scalar type nodes
+        // A Kotlin T? without a default renders as a required nullable union, as a required
+        // Java Optional<T> does, so native structured output accepts it in DEFAULT mode.
+
+        private fun typeNames(field: String) =
+            schemaPropertyNode(WithKotlinNullable::class.java, field).path("type").stringItems()
 
         @Test
-        fun `nullable String produces scalar type node - nullability via required array only`() {
-            assertThat(schemaPropertyNode(WithKotlinNullable::class.java, "optionalString").schemaType()).isEqualTo("string")
+        fun `nullable String produces string-or-null union type`() {
+            assertThat(typeNames("optionalString")).containsExactlyInAnyOrder("string", "null")
         }
 
         @Test
-        fun `nullable Int produces scalar type node`() {
-            assertThat(schemaPropertyNode(WithKotlinNullable::class.java, "optionalInt").schemaType()).isEqualTo("integer")
+        fun `nullable Int produces integer-or-null union type`() {
+            assertThat(typeNames("optionalInt")).containsExactlyInAnyOrder("integer", "null")
         }
 
         @Test
-        fun `nullable Double produces scalar type node`() {
-            assertThat(schemaPropertyNode(WithKotlinNullable::class.java, "optionalDouble").schemaType()).isEqualTo("number")
+        fun `nullable Double produces number-or-null union type`() {
+            assertThat(typeNames("optionalDouble")).containsExactlyInAnyOrder("number", "null")
         }
 
         @Test
-        fun `nullable Boolean produces scalar type node`() {
-            assertThat(schemaPropertyNode(WithKotlinNullable::class.java, "optionalBoolean").schemaType()).isEqualTo("boolean")
+        fun `nullable Boolean produces boolean-or-null union type`() {
+            assertThat(typeNames("optionalBoolean")).containsExactlyInAnyOrder("boolean", "null")
         }
 
         @Test
         fun `non-null String produces scalar type`() {
             assertThat(schemaPropertyNode(WithKotlinNullable::class.java, "required").schemaType()).isEqualTo("string")
+        }
+    }
+
+    @Nested
+    inner class KotlinNullableWithDefaultSchemaType {
+
+        // A Kotlin T? with a default keeps main's plain scalar type, so a missing value takes the default.
+
+        private fun typeName(field: String) =
+            schemaPropertyNode(WithKotlinNullableDefaults::class.java, field).schemaType()
+
+        @Test
+        fun `nullable String with a default produces scalar type node`() {
+            assertThat(typeName("optionalString")).isEqualTo("string")
+        }
+
+        @Test
+        fun `nullable Int with a default produces scalar type node`() {
+            assertThat(typeName("optionalInt")).isEqualTo("integer")
+        }
+
+        @Test
+        fun `nullable Double with a default produces scalar type node`() {
+            assertThat(typeName("optionalDouble")).isEqualTo("number")
+        }
+
+        @Test
+        fun `nullable Boolean with a default produces scalar type node`() {
+            assertThat(typeName("optionalBoolean")).isEqualTo("boolean")
         }
     }
 

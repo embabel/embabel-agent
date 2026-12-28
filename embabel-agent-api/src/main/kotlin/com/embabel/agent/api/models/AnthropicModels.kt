@@ -43,6 +43,11 @@ class AnthropicModels {
         )
         const val CLAUDE_40_OPUS = "claude-opus-4-20250514"
 
+        @Suppress("kotlin:S1133")
+        @Deprecated(
+            "Retired by Anthropic on 2026-11-30 and no longer in the model catalog",
+            ReplaceWith("CLAUDE_SONNET_5_5"),
+        )
         const val CLAUDE_SONNET_4_5 = "claude-sonnet-4-5"
 
         const val CLAUDE_HAIKU_4_5 = "claude-haiku-4-5"

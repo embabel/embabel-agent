@@ -100,4 +100,36 @@ class ToolExecutionSupportTest {
         assertEquals("source", evaluatedContext?.lastToolCall?.toolName)
         assertTrue(evaluatedContext?.lastToolCall?.resultObject is Map<*, *>)
     }
+
+    /**
+     * An exclusive unfold returns the loop's own tool list as toolsToRemove.
+     * The removed tools must still be recorded after that list is emptied.
+     */
+    @Test
+    fun `applyToolInjection records removed tools when toolsToRemove is the live tool list`() {
+        val facade = MockTool("facade", "Facade") { Tool.Result.text("facade") }
+        val sibling = MockTool("sibling", "Sibling") { Tool.Result.text("sibling") }
+        val inner = MockTool("inner", "Inner") { Tool.Result.text("inner") }
+        val available = mutableListOf<Tool>(facade, sibling)
+        val removedTools = mutableListOf<Tool>()
+        val strategy = object : ToolInjectionStrategy {
+            override fun evaluate(context: ToolInjectionContext): ToolInjectionResult =
+                ToolInjectionResult(toolsToAdd = listOf(inner), toolsToRemove = context.currentTools)
+        }
+
+        applyToolInjection(
+            toolCall = ToolCall("call-1", "facade", "{}"),
+            resultContent = "ok",
+            conversationHistory = listOf(UserMessage("question")),
+            availableTools = available,
+            iteration = 1,
+            injectionStrategy = strategy,
+            objectMapper = jacksonObjectMapper(),
+            toolDecorator = null,
+            removedTools = removedTools,
+        )
+
+        assertEquals(listOf("inner"), available.map { it.definition.name })
+        assertEquals(listOf("facade", "sibling"), removedTools.map { it.definition.name })
+    }
 }

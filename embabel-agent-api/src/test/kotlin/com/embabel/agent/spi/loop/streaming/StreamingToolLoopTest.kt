@@ -66,10 +66,78 @@ class StreamingToolLoopTest {
             .execute(listOf(UserMessage("question")), listOf(lookup))
 
         StepVerifier.create(result)
-            .expectNext("<think>checking</think>", "final")
+            .expectNext("<think>checking</think>", "\n", "final")
             .verifyComplete()
         assertEquals(2, histories.size)
         assertEquals("tool-result", histories[1].filterIsInstance<ToolResultMessage>().single().content)
+    }
+
+    @Test
+    fun `separates unterminated content across tool turns`() {
+        var calls = 0
+        val streamer = inferenceStreamer { _, _ ->
+            calls++
+            if (calls == 1) {
+                Flux.just(
+                    LlmInferenceStreamEvent.Content("reasoning before tool"),
+                    LlmInferenceStreamEvent.Complete(
+                        AssistantMessageWithToolCalls(
+                            content = "reasoning before tool",
+                            toolCalls = listOf(ToolCall("call-1", "lookup", "{}")),
+                        )
+                    ),
+                )
+            } else {
+                Flux.just(
+                    LlmInferenceStreamEvent.Content("<think>reasoning after tool</think>\n"),
+                    LlmInferenceStreamEvent.Complete(AssistantMessage("done")),
+                )
+            }
+        }
+        val lookup = Tool.of("lookup", "Lookup") { Tool.Result.text("tool-result") }
+
+        StepVerifier.create(
+            DefaultStreamingToolLoop(streamer, jacksonObjectMapper())
+                .execute(listOf(UserMessage("question")), listOf(lookup))
+        )
+            .expectNext("reasoning before tool", "\n", "<think>reasoning after tool</think>\n")
+            .verifyComplete()
+    }
+
+    @Test
+    fun `preserves native thinking identity across tool turns`() {
+        var calls = 0
+        val streamer = inferenceStreamer { _, _ ->
+            calls++
+            if (calls == 1) {
+                Flux.just(
+                    LlmInferenceStreamEvent.NativeThinking("reasoning before tool"),
+                    LlmInferenceStreamEvent.Complete(
+                        AssistantMessageWithToolCalls(
+                            content = "",
+                            toolCalls = listOf(ToolCall("call-1", "lookup", "{}")),
+                        )
+                    ),
+                )
+            } else {
+                Flux.just(
+                    LlmInferenceStreamEvent.NativeThinking("reasoning after tool"),
+                    LlmInferenceStreamEvent.Content("result\n"),
+                    LlmInferenceStreamEvent.Complete(AssistantMessage("result")),
+                )
+            }
+        }
+        val lookup = Tool.of("lookup", "Lookup") { Tool.Result.text("tool-result") }
+
+        StepVerifier.create(
+            DefaultStreamingToolLoop(streamer, jacksonObjectMapper())
+                .executeEvents(listOf(UserMessage("question")), listOf(lookup))
+        )
+            .expectNext(LlmInferenceStreamEvent.NativeThinking("reasoning before tool"))
+            .expectNext(LlmInferenceStreamEvent.Content("\n"))
+            .expectNext(LlmInferenceStreamEvent.NativeThinking("reasoning after tool"))
+            .expectNext(LlmInferenceStreamEvent.Content("result\n"))
+            .verifyComplete()
     }
 
     @Test
@@ -176,6 +244,62 @@ class StreamingToolLoopTest {
     }
 
     @Test
+    fun `returnDirect tool does not skip the remaining tool calls`() {
+        val executed = mutableListOf<String>()
+        val startTask = Tool.of("start_task", "Start a task", Tool.Metadata(returnDirect = true)) {
+            executed += "start_task"
+            Tool.Result.text("Task started")
+        }
+        val getStatus = Tool.of("get_status", "Get status") {
+            executed += "get_status"
+            Tool.Result.text("Ready")
+        }
+        var turns = 0
+        val streamer = inferenceStreamer { _, _ ->
+            turns++
+            twoToolCalls("start_task", "get_status")
+        }
+
+        StepVerifier.create(
+            DefaultStreamingToolLoop(streamer, jacksonObjectMapper())
+                .execute(listOf(UserMessage("question")), listOf(startTask, getStatus))
+        )
+            .expectNext("Task started")
+            .verifyComplete()
+
+        assertEquals(listOf("start_task", "get_status"), executed)
+        assertEquals(1, turns)
+    }
+
+    @Test
+    fun `last returnDirect tool wins when several return directly`() {
+        val executed = mutableListOf<String>()
+        val startTask = Tool.of("start_task", "Start a task", Tool.Metadata(returnDirect = true)) {
+            executed += "start_task"
+            Tool.Result.text("Task started")
+        }
+        val getStatus = Tool.of("get_status", "Get status", Tool.Metadata(returnDirect = true)) {
+            executed += "get_status"
+            Tool.Result.text("Ready")
+        }
+        var turns = 0
+        val streamer = inferenceStreamer { _, _ ->
+            turns++
+            twoToolCalls("start_task", "get_status")
+        }
+
+        StepVerifier.create(
+            DefaultStreamingToolLoop(streamer, jacksonObjectMapper())
+                .execute(listOf(UserMessage("question")), listOf(startTask, getStatus))
+        )
+            .expectNext("Ready")
+            .verifyComplete()
+
+        assertEquals(listOf("start_task", "get_status"), executed)
+        assertEquals(1, turns)
+    }
+
+    @Test
     fun `does not duplicate terminal assistant content`() {
         val streamer = inferenceStreamer { _, _ ->
             Flux.just(
@@ -197,6 +321,15 @@ class StreamingToolLoopTest {
             AssistantMessageWithToolCalls(
                 content = "",
                 toolCalls = listOf(ToolCall(id, name, "{}")),
+            )
+        )
+    )
+
+    private fun twoToolCalls(first: String, second: String): Flux<LlmInferenceStreamEvent> = Flux.just(
+        LlmInferenceStreamEvent.Complete(
+            AssistantMessageWithToolCalls(
+                content = "",
+                toolCalls = listOf(ToolCall("call-1", first, "{}"), ToolCall("call-2", second, "{}")),
             )
         )
     )

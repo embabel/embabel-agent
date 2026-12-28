@@ -22,12 +22,7 @@ import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolCallContext
 import com.embabel.agent.skills.script.NoOpExecutionEngine
 import com.embabel.agent.skills.script.SkillScriptExecutionEngine
-import com.embabel.agent.skills.support.ClaudeFrontMatterFormatter
-import com.embabel.agent.skills.support.DefaultDirectorySkillDefinitionLoader
-import com.embabel.agent.skills.support.DirectorySkillDefinitionLoader
-import com.embabel.agent.skills.support.GitHubSkillDefinitionLoader
-import com.embabel.agent.skills.support.LoadedSkill
-import com.embabel.agent.skills.support.ResourceType
+import com.embabel.agent.skills.support.*
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
 
@@ -116,7 +111,7 @@ data class Skills @JvmOverloads constructor(
     }
 
     fun withSkills(vararg loadedSkills: LoadedSkill): Skills {
-        logger.info("Added ${loadedSkills.size} skills")
+        logger.info("Added {} skills: [{}]", loadedSkills.size, loadedSkills.joinToString { it.name })
         return copy(skills = skills + loadedSkills)
     }
 
@@ -465,7 +460,7 @@ data class Skills @JvmOverloads constructor(
          */
         const val DEFAULT_ACTIVATOR_DESCRIPTION_TAIL: String =
             "(Skill activator: takes NO arguments. Returns instructions only — call " +
-                "ONCE per turn, then follow the body's guidance to call execute_javascript " +
-                "/ execute_python / a script tool.)"
+                    "ONCE per turn, then follow the body's guidance to call execute_javascript " +
+                    "/ execute_python / a script tool.)"
     }
 }

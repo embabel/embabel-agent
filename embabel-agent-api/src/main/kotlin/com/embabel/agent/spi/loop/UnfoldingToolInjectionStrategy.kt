@@ -26,7 +26,8 @@ import org.slf4j.LoggerFactory
  *
  * When an UnfoldingTool is invoked:
  * 1. Its selected inner tools are added to the available tools
- * 2. If [com.embabel.agent.api.annotation.UnfoldingTools.removeOnInvoke] is true, the facade is removed
+ * 2. The facade is removed (in exclusive mode, all other tools too)
+ * 3. A guide tool with the facade's name is added; see [guideTool]
  *
  * This enables progressive tool disclosure - presenting simplified categories
  * initially, then revealing granular tools when the LLM expresses intent.
@@ -34,7 +35,8 @@ import org.slf4j.LoggerFactory
  * Example flow:
  * 1. LLM sees: "database_operations" tool
  * 2. LLM invokes: database_operations
- * 3. Result: database_operations removed, query_table/insert/update/delete added
+ * 3. Result: query_table/insert/update/delete added, and a guide named database_operations
+ *    replaces the facade
  * 4. LLM can now use specific database tools
  *
  * This strategy can be combined with other strategies using [ChainedToolInjectionStrategy].
@@ -94,6 +96,13 @@ class UnfoldingToolInjectionStrategy : ToolInjectionStrategy {
             selectedTools.map { it.definition.name }
         )
 
+        // The facade is replaced by: all selected inner tools + one guide tool.
+        // The guide tool has the facade's name, so the model still sees that name in the tool list.
+        // If the model calls that name again, it gets the guide tool's reply: the list of inner tools.
+        // No guide tool is added if an inner tool already has the facade's name (guideTool returns null).
+        val guide = guideTool(invokedTool, selectedTools)
+        val toolsToAdd = if (guide == null) selectedTools else selectedTools + guide
+
         // Exclusive mode: remove ALL other tools so the LLM focuses on inner tools only.
         // Normal mode: replace just the parent tool with its inner tools.
         if (invokedTool.exclusive) {
@@ -103,15 +112,71 @@ class UnfoldingToolInjectionStrategy : ToolInjectionStrategy {
                 context.currentTools.size,
             )
             return ToolInjectionResult(
-                toolsToRemove = context.currentTools,
-                toolsToAdd = selectedTools,
+                // A copy: the caller may change its own tool list after this returns
+                toolsToRemove = context.currentTools.toList(),
+                toolsToAdd = toolsToAdd,
             )
         }
 
-        // Replace the parent with just the sub-tools. If the LLM calls the
-        // parent name again, ToolNotFoundException will fire with a message
-        // listing all available tools — the LLM can self-correct from that.
-        return ToolInjectionResult.replace(wrappedTool, selectedTools)
+        return ToolInjectionResult.replace(wrappedTool, toolsToAdd)
+    }
+
+    /**
+     * The guide: a tool with the facade's name.
+     * If the model calls the facade again, the guide answers with [guideText]
+     * instead of the call failing as "not found".
+     *
+     * Returns null, so no guide is added, when one of the inner tools already has the facade's name.
+     * Example: facade `search` with an inner tool `search`.
+     * That inner tool already answers to the name, and many providers reject
+     * a request with two tools of the same name.
+     */
+    private fun guideTool(facade: UnfoldingTool, selectedTools: List<Tool>): Tool? {
+        val facadeName = facade.definition.name
+        val innerToolNames = selectedTools.map { tool -> tool.definition.name }
+
+        // An inner tool already has the facade's name: skip the guide
+        if (facadeName in innerToolNames) {
+            return null
+        }
+
+        val reply = guideText(facade, selectedTools)
+
+        // The guide takes the facade's name. The facade is removed in the same step,
+        // so the model keeps seeing a tool with that name (for example `docs`),
+        // which now answers with the list of inner tools.
+        return Tool.of(
+            name = facadeName,
+            description = "Call a specific tool instead: " + innerToolNames.joinToString(", "),
+        ) { Tool.Result.text(reply) }
+    }
+
+    /**
+     * The text the guide returns: one line per inner tool, then the facade's usage notes, if set.
+     *
+     * Example, for a facade with two inner tools and usage notes:
+     *
+     *     Use one of these tools directly:
+     *     - docs_fusedSearch: Search by meaning and keywords
+     *     - docs_textSearch: Search for exact phrases
+     *
+     *     Start with fusedSearch. Use textSearch for exact phrases.
+     */
+    private fun guideText(facade: UnfoldingTool, selectedTools: List<Tool>): String {
+        val text = StringBuilder("Use one of these tools directly:")
+
+        // One line per tool: "- name: description"
+        for (tool in selectedTools) {
+            text.append("\n- ").append(tool.definition.name).append(": ").append(tool.definition.description)
+        }
+
+        // The facade's usage notes, after a blank line
+        val usageNotes = facade.childToolUsageNotes
+        if (!usageNotes.isNullOrBlank()) {
+            text.append("\n\n").append(usageNotes)
+        }
+
+        return text.toString()
     }
 
     /**

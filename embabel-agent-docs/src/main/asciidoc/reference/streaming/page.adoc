@@ -28,14 +28,35 @@ content chunks. Integrations that participate in Embabel's streaming tool loop o
 `streamInference` to expose the assembled assistant message and tool calls.
 
 Content from every inference turn remains in the returned stream. This includes thinking content
-emitted before or between tool calls. Because the tool set is evaluated between turns,
+emitted before or between tool calls. When a turn requests tools, Embabel uses a newline to
+flush any unfinished line before executing them. This keeps the last line of one turn separate
+from the first line of the next. Because the tool set is evaluated between turns,
 `ToolInjectionStrategy` implementations such as `UnfoldingToolInjectionStrategy` can replace a
 facade with its child tools before the next request.
 
 Provider integrations override `LlmMessageStreamer.streamInference` by emitting incremental
 `LlmInferenceStreamEvent.Content` events followed by one `LlmInferenceStreamEvent.Complete` event containing
-the assembled assistant message. The completed message must include provider-assigned tool-call IDs,
-names, and complete arguments. Provider adapters must not execute those calls themselves.
+the assembled assistant message. The completed message includes tool-call IDs, names, and complete
+arguments. The Spring AI adapter preserves provider IDs and generates an ID for each call with a
+missing or blank ID. Provider adapters must not execute those calls themselves.
+
+==== Native and prompt-based thinking
+
+The provider adapter identifies native thinking. The Spring AI adapter emits
+`LlmInferenceStreamEvent.NativeThinking` for Anthropic text marked with `metadata["thinking"] == true`
+and for Ollama reasoning supplied as a string in `metadata["thinking"]`.
+When Ollama sends reasoning and answer text in the same chunk, the adapter emits the reasoning first.
+Prompt-based reasoning arrives as `Content` and passes through the JSONL parser, which recognizes
+markers such as `<think>`. Both paths produce `StreamingEvent.Thinking` in `createObjectStreamWithThinking()`.
+The distinction between the two sources is available at the SPI level.
+
+Native fragments bypass the line parser, preserving whitespace and embedded JSON verbatim.
+Embabel holds one fragment until the next fragment or boundary determines its block state.
+When a tool call follows, the structured stream flushes the pending fragment even if its text
+ends in a newline. That newline belongs to the reasoning text.
+
+In the raw `generateStream()` output, Embabel adds a newline after a tool-requesting turn only
+when the turn emitted text and its last non-empty chunk lacked a trailing newline.
 
 ==== Example - Simple Thinking and Object Streaming with Callbacks
 [source,java]

@@ -27,6 +27,9 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 interface ToolNotFoundPolicy {
 
+    /** Override to give each tool loop its own state. */
+    fun forNewLoop(): ToolNotFoundPolicy = this
+
     /**
      * Handle a tool-not-found event.
      *
@@ -93,6 +96,9 @@ class AutoCorrectionPolicy(
 ) : ToolNotFoundPolicy {
 
     private val consecutiveFailures = AtomicInteger(0)
+
+    override fun forNewLoop(): ToolNotFoundPolicy =
+        AutoCorrectionPolicy(maxRetries, minTokenLength, minTokenSimilarity)
 
     /**
      * Tokenizes a tool name into normalized tokens.

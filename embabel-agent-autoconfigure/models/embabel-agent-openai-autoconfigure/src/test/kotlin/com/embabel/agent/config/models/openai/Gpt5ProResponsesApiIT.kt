@@ -33,7 +33,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Profile
 import org.springframework.test.context.ActiveProfiles
 
-@Profile("gpt5-pro-test")
+@Profile("gpt55-pro-test")
 @ConfigurationPropertiesScan(
     basePackages = [
         "com.embabel.agent",
@@ -59,12 +59,12 @@ class Gpt5ProTestConfig
  */
 @SpringBootTest(
     properties = [
-        "embabel.models.default-llm=gpt-5-pro",
+        "embabel.models.default-llm=gpt-5.5-pro",
         "embabel.agent.platform.models.openai.max-attempts=1",
         "spring.main.allow-bean-definition-overriding=true",
     ]
 )
-@ActiveProfiles("gpt5-pro-test")
+@ActiveProfiles("gpt55-pro-test")
 @Import(Gpt5ProTestConfig::class, AgentOpenAiAutoConfiguration::class)
 @EnabledIfEnvironmentVariable(named = "OPENAI_API_KEY", matches = ".+", disabledReason = "Integration test requires OPENAI_API_KEY")
 class Gpt5ProResponsesApiIT(
@@ -74,19 +74,19 @@ class Gpt5ProResponsesApiIT(
 ) {
 
     @Test
-    fun `registers gpt5pro bean`() {
-        assertTrue(applicationContext.containsBean("gpt5pro"), "Expected gpt5pro bean to be registered")
-        assertTrue(findLlm() != null, "Expected GPT-5 Pro LLM service to be registered")
+    fun `registers gpt55pro bean`() {
+        assertTrue(applicationContext.containsBean("gpt55pro"), "Expected gpt55pro bean to be registered")
+        assertTrue(findLlm() != null, "Expected GPT-5.5 Pro LLM service to be registered")
     }
 
     @Test
     fun `calls the real Responses API`() {
-        val response = sayReady(ai, OpenAiModels.GPT_5_PRO)
+        val response = sayReady(ai, OpenAiModels.GPT_55_PRO)
 
-        assertTrue(response.isNotBlank(), "Expected non-empty response from GPT-5 Pro")
-        assertTrue(response.contains("READY", ignoreCase = true), "Expected GPT-5 Pro to reply with READY, got: $response")
-        assertEquals(OpenAiModels.GPT_5_PRO, findLlm()?.name)
+        assertTrue(response.isNotBlank(), "Expected non-empty response from GPT-5.5 Pro")
+        assertTrue(response.contains("READY", ignoreCase = true), "Expected GPT-5.5 Pro to reply with READY, got: $response")
+        assertEquals(OpenAiModels.GPT_55_PRO, findLlm()?.name)
     }
 
-    private fun findLlm(): LlmService<*>? = llms.find { it.name == OpenAiModels.GPT_5_PRO }
+    private fun findLlm(): LlmService<*>? = llms.find { it.name == OpenAiModels.GPT_55_PRO }
 }

@@ -17,6 +17,7 @@ package com.embabel.agent.config.models.anthropic
 
 import com.anthropic.models.messages.Usage as AnthropicSdkUsage
 import com.embabel.agent.core.Usage
+import com.embabel.common.ai.model.NativeUsage
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -33,7 +34,7 @@ import java.util.Optional
  * `Usage.Builder.build()` calls `Check.checkRequired("cacheCreation", ...)` and throws
  * if the nested `CacheCreation` field was never explicitly set — even setting it to
  * `Optional.empty()` is acceptable. The fields below (`cacheCreation`, `inferenceGeo`,
- * `serverToolUse`, `serviceTier`) all need that touch-of-empty-Optional treatment.
+ * `serverToolUse`, `serviceTier`, `speed`) all need that touch-of-empty-Optional treatment.
  */
 private fun anthropicUsage(
     inputTokens: Long,
@@ -52,6 +53,8 @@ private fun anthropicUsage(
         .inferenceGeo(Optional.empty())
         .serverToolUse(Optional.empty())
         .serviceTier(Optional.empty())
+        // anthropic-java 2.75.0 added speed (standard or fast) as another required builder field.
+        .speed(Optional.empty())
         .build()
 
 class UsageExtensionsTest {
@@ -168,5 +171,12 @@ class UsageExtensionsTest {
         val anthropicUsage = anthropicUsage(100, 50, 1500, 2000)
         val usage = Usage(promptTokens = 100, completionTokens = 50, nativeUsage = anthropicUsage)
         assertEquals("cache[creation=1500, read=2000]", usage.anthropicCacheSummary())
+    }
+
+    @Test
+    fun `cache extensions ignore another provider's usage`() {
+        val openAiUsage = Usage(100, 50, NativeUsage(inputTokens = 90, cacheWriteInputTokens = 10))
+        assertNull(openAiUsage.anthropicCacheCreationTokens())
+        assertNull(openAiUsage.anthropicCacheReadTokens())
     }
 }

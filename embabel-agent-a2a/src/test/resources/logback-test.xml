@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ~ Copyright 2024-2026 Embabel Pty Ltd.
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~ http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+
+<!--
+  Logback test configuration for this module. It is found before the one in embabel-agent-test-internal,
+  keeps the library's appender and pattern (logback-embabel.xml), and logs warnings and errors only.
+-->
+<configuration>
+    <!-- Suppress verbose Logback status messages during tests -->
+    <statusListener class="ch.qos.logback.core.status.NopStatusListener" />
+
+    <include resource="logback-embabel.xml"/>
+
+    <!-- logback-embabel.xml sets these to INFO explicitly, so the root level alone does not quiet them -->
+    <logger name="com.embabel.agent.core.support.BlackboardWorldStateDeterminer" level="WARN"/>
+    <logger name="com.embabel.agent.api.annotation.support.AgentMetadataReader" level="WARN"/>
+    <logger name="com.embabel.agent.spi.support.LlmRanker" level="WARN"/>
+
+    <!-- EmbabelA2AClientContextKeyTest asserts an INFO event from this logger -->
+    <logger name="com.embabel.agent.a2a.client.EmbabelA2AClient" level="INFO"/>
+
+    <root level="WARN"/>
+</configuration>

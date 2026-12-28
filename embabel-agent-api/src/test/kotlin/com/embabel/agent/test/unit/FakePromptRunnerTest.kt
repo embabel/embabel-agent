@@ -854,6 +854,60 @@ class FakePromptRunnerTest {
             assertEquals("via-delegate", context.llmInvocations[0].interaction.toolCallContext.get<String>("tenantId"))
         }
     }
+
+    /**
+     * Tests that assert on recorded interactions see the per-call cap a real runner would pass
+     * to the tool loop, and an invalid cap fails when set, as it does on a real runner.
+     */
+    @Nested
+    inner class MaxToolIterationsTests {
+
+        @Test
+        fun `withMaxToolIterations sets the cap on the recorded LlmInteraction`() {
+            val context = FakeOperationContext.create()
+            context.expectResponse("result")
+
+            context.ai()
+                .withDefaultLlm()
+                .withMaxToolIterations(7)
+                .createObject("test", String::class.java)
+
+            assertEquals(7, context.llmInvocations[0].interaction.maxToolIterations)
+        }
+
+        @Test
+        fun `without withMaxToolIterations the recorded LlmInteraction carries no cap`() {
+            val context = FakeOperationContext.create()
+            context.expectResponse("result")
+
+            context.ai()
+                .withDefaultLlm()
+                .createObject("test", String::class.java)
+
+            assertNull(context.llmInvocations[0].interaction.maxToolIterations)
+        }
+
+        @Test
+        fun `withMaxToolIterations flows through DelegateAdapter via creating()`() {
+            val context = FakeOperationContext.create()
+            context.expectResponse("result")
+
+            context.ai()
+                .withDefaultLlm()
+                .withMaxToolIterations(4)
+                .creating(String::class.java)
+                .fromPrompt("test")
+
+            assertEquals(4, context.llmInvocations[0].interaction.maxToolIterations)
+        }
+
+        @Test
+        fun `a cap that is not positive is rejected when set`() {
+            val context = FakeOperationContext.create()
+
+            assertThrows<IllegalArgumentException> { context.ai().withDefaultLlm().withMaxToolIterations(0) }
+        }
+    }
 }
 
 // Tool object class defined outside the test class
