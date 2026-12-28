@@ -21,6 +21,13 @@ through the existing `PromptRunner.withTool` API. Add every operation that belon
 in one program before registering the Tool. An ordinary Tool added to the prompt
 remains available for direct model calls.
 
+[ActionContext.promptRunner()](../../embabel-agent-api/src/main/kotlin/com/embabel/agent/api/common/ActionContext.kt)
+also inherits the Action's tool groups. A group can make a lookup available
+directly from the first turn, outside the program's call limit. The host binds
+the program to the selected instance even when a group supplies the same name.
+An Action that requires program-only access must omit that direct path before
+the first model call. Changing the tool list after execution would be too late.
+
 ```mermaid
 flowchart LR
     M[Model] -->|program| C[CodeModeTool]

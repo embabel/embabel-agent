@@ -194,11 +194,26 @@ include::../../../../../../embabel-agent-api/src/test/kotlin/com/embabel/agent/a
 ====
 
 In Kotlin, import `com.embabel.agent.api.common.createObject`.
-The prompt exposes the composite and `policySearch`.
+With no inherited tool groups, this prompt exposes the composite and `policySearch`.
 A submitted program can call the report and lookup operations.
 It cannot search the policy.
 Calling the composite leaves the prompt's Tool list unchanged.
-To let the model call a selected Tool directly too, add it to the `PromptRunner` as well.
+
+====== Inherited tool groups
+
+`ActionContext.promptRunner()` combines the Action's tool groups with groups added to the prompt.
+Adding Code Mode keeps those groups in place.
+If a group supplies `customerLookup`, the model can call that Tool directly before or after a Code Mode call.
+A program uses the instance selected with `codeMode.withTool(customerLookup, maxCalls = 3)`.
+A matching name alone never selects a Tool for the program.
+
+The three-call limit covers calls within one program.
+For program-only access, use an Action without the group that exposes the lookup and leave the lookup off the prompt.
+If both paths are intentional, enforce a shared request budget at the service or in a guard used by both paths.
+
+Give the composite a distinct name among the prompt's Tools.
+If an inherited group also supplies a Tool named `code_mode`, standard resolution keeps the explicitly registered `code_mode` and drops the group's duplicate.
+Other Tools in the group remain available.
 
 ===== Scope
 

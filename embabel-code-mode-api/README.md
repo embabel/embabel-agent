@@ -118,12 +118,20 @@ return context.promptRunner()
     .createObject(request.getContent(), Report.class);
 ```
 
+This table assumes the Action has no inherited tool groups.
+
 | Operation | Model calls it | Program calls it |
 | --- | --- | --- |
 | Code Mode | Yes | No |
 | `refunds` | No | Up to 2 times |
 | `customerLookup` | No | Up to 3 times |
 | `policySearch` | Yes | No |
+
+### Inherited tool groups
+
+An Action's prompt runner keeps its tool groups when you add Code Mode. If a group exposes `customerLookup`, the model can call it directly from the first turn, even though the program also has a `customerLookup`. The program uses the instance you supplied. Its three-call limit applies only inside that program.
+
+For program-only access, use an Action without the lookup group and omit the direct registration. If both paths are intentional, enforce any shared budget across both.
 
 ## Common failures
 
