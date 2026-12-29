@@ -192,6 +192,49 @@ Each chunk:
 
 This hierarchical model enables advanced RAG capabilities like "zoom out" to parent sections or expansion to adjacent chunks.
 
+===== Named Entities
+
+`NamedEntity`, `NamedEntityData`, `NamedEntityDataRepository` and the base types they extend (`Datum`, `Retrievable`, `ContentElement`, the core `SearchOperations` contracts and `EntityFilter`) live in the `embabel-agent-entity` module, under the same package and class names as before.
+`embabel-agent-rag-core` depends on it, so existing code, Java and Kotlin, and jars compiled against earlier releases keep working unchanged.
+Code that needs only entities can depend on `embabel-agent-entity` alone.
+
+The platform doesn't register a `NamedEntityDataRepository`.
+An application that wants one defines it, as it does a Lucene store.
+`InMemoryNamedEntityDataRepository` keeps entities in memory over a `DataDictionary` of the application's entity types; given an `EmbeddingService`, it also embeds them for vector search:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+@Bean
+NamedEntityDataRepository namedEntityDataRepository(ModelProvider modelProvider) {
+    var embeddingService = modelProvider.getEmbeddingService(
+            DefaultModelSelectionCriteria.INSTANCE);
+    return new InMemoryNamedEntityDataRepository(
+            DataDictionary.fromClasses("people", Person.class),
+            embeddingService);
+}
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+@Bean
+fun namedEntityDataRepository(modelProvider: ModelProvider): NamedEntityDataRepository {
+    val embeddingService = modelProvider.getEmbeddingService(
+        DefaultModelSelectionCriteria.INSTANCE
+    )
+    return InMemoryNamedEntityDataRepository(
+        DataDictionary.fromClasses("people", Person::class.java),
+        embeddingService,
+    )
+}
+----
+====
+
 ==== SearchOperations
 
 `SearchOperations` is the tag interface for search functionality.
