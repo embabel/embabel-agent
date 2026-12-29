@@ -86,7 +86,7 @@ fun interface ResultsListener {
  * Useful for multi-tenant scenarios where searches should be scoped to a specific owner.
  * The filter is applied transparently - the LLM does not see or control it.
  * @param entityFilter optional filter applied to object properties
- * (e.g., [com.embabel.agent.rag.model.NamedEntityData.properties] or typed entity fields).
+ * (e.g., [com.embabel.agent.entity.model.NamedEntityData.properties] or typed entity fields).
  * The filter is applied transparently - the LLM does not see or control it.
  * @param entitiesOnly whether searches should exclude non-entity results such as chunks.
  */

@@ -19,12 +19,12 @@ import com.embabel.agent.api.reference.prefixedTools
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolObject
 import com.embabel.agent.core.support.safelyGetToolsFrom
+import com.embabel.agent.entity.model.NamedEntityData.Companion.ENTITY_LABEL
+import com.embabel.agent.entity.model.SimpleNamedEntityData
 import com.embabel.agent.filter.PropertyFilter
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.ContentElement
-import com.embabel.agent.rag.model.NamedEntityData.Companion.ENTITY_LABEL
 import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.model.SimpleNamedEntityData
 import com.embabel.agent.rag.service.*
 import com.embabel.common.core.types.SimpleSimilaritySearchResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest

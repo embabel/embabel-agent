@@ -17,13 +17,13 @@ package com.embabel.agent.rag.pipeline
 
 import com.embabel.agent.api.common.ActionContext
 import com.embabel.agent.api.common.OperationContext
+import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.event.AgentProcessRagEvent
 import com.embabel.agent.event.RagEventListener
 import com.embabel.agent.event.RagRequestReceivedEvent
 import com.embabel.agent.event.RagResponseEvent
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.ContentElement
-import com.embabel.agent.rag.model.NamedEntityData
 import com.embabel.agent.rag.pipeline.event.InitialRequestRagPipelineEvent
 import com.embabel.agent.rag.pipeline.event.InitialResponseRagPipelineEvent
 import com.embabel.agent.rag.service.*

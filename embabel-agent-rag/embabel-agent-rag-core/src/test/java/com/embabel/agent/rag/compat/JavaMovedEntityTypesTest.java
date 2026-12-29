@@ -16,37 +16,37 @@
 package com.embabel.agent.rag.compat;
 
 import com.embabel.agent.core.DataDictionary;
+import com.embabel.agent.entity.filter.InMemoryPropertyFilter;
+import com.embabel.agent.entity.filter.MatchesEntityFilterKt;
+import com.embabel.agent.entity.model.NamedEntity;
+import com.embabel.agent.entity.model.NamedEntityData;
+import com.embabel.agent.entity.model.Relationship;
+import com.embabel.agent.entity.model.RelationshipDirection;
+import com.embabel.agent.entity.model.RelationshipKt;
+import com.embabel.agent.entity.model.RelationshipNavigator;
+import com.embabel.agent.entity.model.SimpleNamedEntityData;
+import com.embabel.agent.entity.service.NamedEntityDataRepository;
+import com.embabel.agent.entity.service.NativeFinder;
+import com.embabel.agent.entity.service.RelationshipData;
+import com.embabel.agent.entity.service.support.ChainedNativeFinder;
+import com.embabel.agent.entity.service.support.InMemoryNamedEntityDataRepository;
 import com.embabel.agent.rag.filter.EntityFilter;
-import com.embabel.agent.rag.filter.EntityFilterKt;
-import com.embabel.agent.rag.filter.InMemoryPropertyFilter;
 import com.embabel.agent.rag.model.Chunk;
 import com.embabel.agent.rag.model.ContentElement;
 import com.embabel.agent.rag.model.Datum;
 import com.embabel.agent.rag.model.Embeddable;
 import com.embabel.agent.rag.model.Embedded;
-import com.embabel.agent.rag.model.NamedEntity;
-import com.embabel.agent.rag.model.NamedEntityData;
-import com.embabel.agent.rag.model.Relationship;
-import com.embabel.agent.rag.model.RelationshipDirection;
-import com.embabel.agent.rag.model.RelationshipKt;
-import com.embabel.agent.rag.model.RelationshipNavigator;
 import com.embabel.agent.rag.model.Retrievable;
-import com.embabel.agent.rag.model.SimpleNamedEntityData;
 import com.embabel.agent.rag.service.CoreSearchOperations;
 import com.embabel.agent.rag.service.FilteringTextSearch;
 import com.embabel.agent.rag.service.FilteringVectorSearch;
 import com.embabel.agent.rag.service.FinderOperations;
-import com.embabel.agent.rag.service.NamedEntityDataRepository;
-import com.embabel.agent.rag.service.NativeFinder;
-import com.embabel.agent.rag.service.RelationshipData;
 import com.embabel.agent.rag.service.RetrievableIdentifier;
 import com.embabel.agent.rag.service.SearchOperations;
 import com.embabel.agent.rag.service.TextQueryMode;
 import com.embabel.agent.rag.service.TextSearch;
 import com.embabel.agent.rag.service.TypeRetrievalOperations;
 import com.embabel.agent.rag.service.VectorSearch;
-import com.embabel.agent.rag.service.support.ChainedNativeFinder;
-import com.embabel.agent.rag.service.support.InMemoryNamedEntityDataRepository;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -59,8 +59,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Java code reaches the types that moved to embabel-agent-entity by their original names.
- * This file compiles only if every one of them is still there.
+ * Java code reaches the fundamental types that moved to embabel-agent-entity by their original
+ * names, and the entity types by their com.embabel.agent.entity names. This file compiles only if
+ * every one of them is there.
  */
 class JavaMovedEntityTypesTest {
 
@@ -74,7 +75,7 @@ class JavaMovedEntityTypesTest {
     }
 
     /**
-     * A Java subclass of the moved in-memory repository, as applications write them.
+     * A Java subclass of the in-memory repository, as applications write them.
      */
     static class CountingRepository extends InMemoryNamedEntityDataRepository {
 
@@ -98,7 +99,7 @@ class JavaMovedEntityTypesTest {
     }
 
     @Test
-    void theRepositoryIsEveryMovedSearchContract() {
+    void theRepositoryIsEverySearchContract() {
         var repository = new InMemoryNamedEntityDataRepository(dictionary);
         List<Object> contracts = List.of(
                 (SearchOperations) repository,
@@ -134,11 +135,11 @@ class JavaMovedEntityTypesTest {
     }
 
     @Test
-    void filtersTopLevelFunctionsAndConstantsResolveByTheirOldNames() {
+    void filtersTopLevelFunctionsAndConstantsResolve() {
         var data = entity("e1", "Ada", "JEmployee");
         EntityFilter filter = new EntityFilter.HasAnyLabel("JEmployee");
 
-        assertTrue(EntityFilterKt.matchesEntityFilter(data, filter));
+        assertTrue(MatchesEntityFilterKt.matchesEntityFilter(data, filter));
         assertTrue(InMemoryPropertyFilter.INSTANCE.matchesEntity(filter, data));
         assertTrue(data.labels().contains(NamedEntityData.ENTITY_LABEL));
         assertEquals("HAS_EMPLOYER", RelationshipKt.deriveRelationshipName("getEmployer"));
@@ -146,7 +147,7 @@ class JavaMovedEntityTypesTest {
     }
 
     @Test
-    void ragCoreContentTypesStillExtendTheMovedBaseTypes() {
+    void ragCoreContentTypesStillExtendTheFundamentalTypes() {
         Chunk chunk = Chunk.create("text", "parent");
         Datum datum = chunk;
         Retrievable retrievable = chunk;

@@ -15,8 +15,8 @@
  */
 package com.embabel.agent.rag.filter
 
+import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.filter.ObjectFilter
-import com.embabel.agent.rag.model.NamedEntityData
 
 /**
  * Filter expression for entity-based filtering in RAG searches.
@@ -63,13 +63,4 @@ sealed interface EntityFilter : ObjectFilter {
          */
         fun hasAnyLabel(labels: Collection<String>): HasAnyLabel = HasAnyLabel(labels.toSet())
     }
-}
-
-/**
- * Extension function to check if a NamedEntityData matches a [PropertyFilter],
- * supporting both [PropertyFilter] leaf types and [EntityFilter].
- */
-fun NamedEntityData.matchesEntityFilter(filter: com.embabel.agent.filter.PropertyFilter?): Boolean {
-    if (filter == null) return true
-    return InMemoryPropertyFilter.matchesEntity(filter, this)
 }

@@ -15,25 +15,13 @@
  */
 package com.embabel.agent.rag.filter
 
-import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.model.SimpleNamedEntityData
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
-/** Verifies [EntityFilter] construction and entity matching by labels and properties. */
+/** Verifies [EntityFilter] construction. */
 class EntityFilterTest {
-
-    private fun entity(vararg labels: String) = SimpleNamedEntityData(
-        id = "e1",
-        name = "Entity",
-        description = "desc",
-        labels = labels.toSet(),
-        properties = emptyMap(),
-    )
 
     @Nested
     inner class FactoryMethods {
@@ -80,50 +68,6 @@ class EntityFilterTest {
             assertFailsWith<IllegalArgumentException> {
                 EntityFilter.HasAnyLabel(emptySet())
             }
-        }
-    }
-
-    @Nested
-    inner class MatchesEntityFilterExtension {
-
-        @Test
-        fun `null filter always matches`() {
-            assertTrue(entity("Person").matchesEntityFilter(null))
-        }
-
-        @Test
-        fun `matches when entity has overlapping label`() {
-            val filter = EntityFilter.hasAnyLabel("Person", "Organization")
-
-            assertTrue(entity("Person", "Employee").matchesEntityFilter(filter))
-        }
-
-        @Test
-        fun `does not match when labels are disjoint`() {
-            val filter = EntityFilter.hasAnyLabel("Organization")
-
-            assertFalse(entity("Person").matchesEntityFilter(filter))
-        }
-
-        @Test
-        fun `label matching is case sensitive`() {
-            val filter = EntityFilter.hasAnyLabel("person")
-
-            assertFalse(entity("Person").matchesEntityFilter(filter))
-        }
-
-        @Test
-        fun `property eq filter matches entity properties`() {
-            val entity = SimpleNamedEntityData(
-                id = "e1",
-                name = "Alice",
-                description = "desc",
-                labels = setOf("Person"),
-                properties = mapOf("role" to "admin"),
-            )
-
-            assertTrue(entity.matchesEntityFilter(PropertyFilter.Eq(key = "role", value = "admin")))
-            assertFalse(entity.matchesEntityFilter(PropertyFilter.Eq(key = "role", value = "guest")))
         }
     }
 }

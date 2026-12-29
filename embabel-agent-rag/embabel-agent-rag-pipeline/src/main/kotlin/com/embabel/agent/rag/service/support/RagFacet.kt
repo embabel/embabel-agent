@@ -15,8 +15,8 @@
  */
 package com.embabel.agent.rag.service.support
 
+import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.model.NamedEntityData
 import com.embabel.agent.rag.model.Retrievable
 import com.embabel.agent.rag.service.RagRequest
 import com.embabel.agent.rag.service.SimilarityResults

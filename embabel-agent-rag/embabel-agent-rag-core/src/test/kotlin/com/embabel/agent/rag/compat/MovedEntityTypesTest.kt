@@ -16,38 +16,38 @@
 package com.embabel.agent.rag.compat
 
 import com.embabel.agent.core.DataDictionary
+import com.embabel.agent.entity.filter.InMemoryPropertyFilter
+import com.embabel.agent.entity.filter.matchesEntityFilter
+import com.embabel.agent.entity.model.NamedEntity
+import com.embabel.agent.entity.model.NamedEntityData
+import com.embabel.agent.entity.model.NamedEntityData.Companion.ENTITY_LABEL
+import com.embabel.agent.entity.model.Relationship
+import com.embabel.agent.entity.model.RelationshipDirection
+import com.embabel.agent.entity.model.RelationshipNavigator
+import com.embabel.agent.entity.model.SimpleNamedEntityData
+import com.embabel.agent.entity.model.deriveRelationshipName
+import com.embabel.agent.entity.service.NamedEntityDataRepository
+import com.embabel.agent.entity.service.NativeFinder
+import com.embabel.agent.entity.service.RelationshipData
+import com.embabel.agent.entity.service.support.ChainedNativeFinder
+import com.embabel.agent.entity.service.support.InMemoryNamedEntityDataRepository
 import com.embabel.agent.rag.filter.EntityFilter
-import com.embabel.agent.rag.filter.InMemoryPropertyFilter
-import com.embabel.agent.rag.filter.matchesEntityFilter
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.ContentElement
 import com.embabel.agent.rag.model.Datum
 import com.embabel.agent.rag.model.Embeddable
 import com.embabel.agent.rag.model.Embedded
-import com.embabel.agent.rag.model.NamedEntity
-import com.embabel.agent.rag.model.NamedEntityData
-import com.embabel.agent.rag.model.NamedEntityData.Companion.ENTITY_LABEL
-import com.embabel.agent.rag.model.Relationship
-import com.embabel.agent.rag.model.RelationshipDirection
-import com.embabel.agent.rag.model.RelationshipNavigator
 import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.model.SimpleNamedEntityData
-import com.embabel.agent.rag.model.deriveRelationshipName
 import com.embabel.agent.rag.service.CoreSearchOperations
 import com.embabel.agent.rag.service.FilteringTextSearch
 import com.embabel.agent.rag.service.FilteringVectorSearch
 import com.embabel.agent.rag.service.FinderOperations
-import com.embabel.agent.rag.service.NamedEntityDataRepository
-import com.embabel.agent.rag.service.NativeFinder
-import com.embabel.agent.rag.service.RelationshipData
 import com.embabel.agent.rag.service.RetrievableIdentifier
 import com.embabel.agent.rag.service.SearchOperations
 import com.embabel.agent.rag.service.TextQueryMode
 import com.embabel.agent.rag.service.TextSearch
 import com.embabel.agent.rag.service.TypeRetrievalOperations
 import com.embabel.agent.rag.service.VectorSearch
-import com.embabel.agent.rag.service.support.ChainedNativeFinder
-import com.embabel.agent.rag.service.support.InMemoryNamedEntityDataRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -66,8 +66,9 @@ interface CompatPerson : NamedEntity {
 }
 
 /**
- * Code in rag-core and its users reaches the types that moved to embabel-agent-entity by their
- * original names. This file compiles only if every one of them is still there.
+ * Code in rag-core and its users reaches the fundamental types that moved to embabel-agent-entity
+ * by their original names, and the entity types by their com.embabel.agent.entity names. This file
+ * compiles only if every one of them is there.
  */
 class MovedEntityTypesTest {
 
@@ -80,7 +81,7 @@ class MovedEntityTypesTest {
     inner class FromKotlin {
 
         @Test
-        fun `the in-memory repository is every moved search contract`() {
+        fun `the in-memory repository is every search contract`() {
             val repository = InMemoryNamedEntityDataRepository(dictionary, nativeFinder = ChainedNativeFinder(NativeFinder.NONE))
             val contracts: List<Any> = listOf<SearchOperations>(repository) +
                 listOf<TypeRetrievalOperations>(repository) +
@@ -97,7 +98,7 @@ class MovedEntityTypesTest {
         }
 
         @Test
-        fun `relationship navigation works through the moved annotation`() {
+        fun `relationship navigation works through the entity annotation`() {
             val repository = InMemoryNamedEntityDataRepository(dictionary)
             repository.save(entity("p1", "Ada", "CompatPerson"))
             repository.save(entity("c1", "Acme", "CompatCompany"))
@@ -113,7 +114,7 @@ class MovedEntityTypesTest {
         }
 
         @Test
-        fun `entity filters, top-level functions and companion members resolve by their old names`() {
+        fun `entity filters, top-level functions and companion members resolve`() {
             val data = entity("p1", "Ada", "CompatPerson")
             val filter: EntityFilter = EntityFilter.HasAnyLabel("CompatPerson")
 
@@ -124,7 +125,7 @@ class MovedEntityTypesTest {
         }
 
         @Test
-        fun `rag-core content types still extend the moved base types`() {
+        fun `rag-core content types still extend the fundamental types`() {
             val chunk = Chunk.create(text = "text", parentId = "parent")
             val datum: Datum = chunk
             val retrievable: Retrievable = chunk

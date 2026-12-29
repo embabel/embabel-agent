@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.rag.filter
 
+import com.embabel.agent.entity.filter.InMemoryPropertyFilter
 import com.embabel.agent.filter.PropertyFilter
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.common.core.types.SimpleSimilaritySearchResult

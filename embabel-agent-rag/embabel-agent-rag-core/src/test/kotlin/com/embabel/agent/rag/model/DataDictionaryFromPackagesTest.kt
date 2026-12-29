@@ -16,6 +16,8 @@
 package com.embabel.agent.rag.model
 
 import com.embabel.agent.core.DataDictionary
+import com.embabel.agent.entity.model.NamedEntity
+import com.embabel.agent.entity.model.NamedEntityData
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue

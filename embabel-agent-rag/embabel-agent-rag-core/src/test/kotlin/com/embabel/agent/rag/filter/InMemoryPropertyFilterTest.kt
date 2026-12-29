@@ -15,12 +15,13 @@
  */
 package com.embabel.agent.rag.filter
 
+import com.embabel.agent.entity.filter.InMemoryPropertyFilter
+import com.embabel.agent.entity.model.SimpleNamedEntityData
 import com.embabel.agent.filter.PropertyFilter
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.model.SimpleNamedEntityData
-import com.embabel.common.core.types.SimpleSimilaritySearchResult
 import com.embabel.common.core.types.SimilarityResult
+import com.embabel.common.core.types.SimpleSimilaritySearchResult
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
@@ -267,7 +268,7 @@ class InMemoryPropertyFilterTest {
 }
 
 /**
- * A plain object (not a [com.embabel.agent.rag.model.NamedEntityData]) used to exercise the
+ * A plain object (not a [com.embabel.agent.entity.model.NamedEntityData]) used to exercise the
  * reflection-based branch of [InMemoryPropertyFilter.matchesObject]. Declared at top level so its
  * properties are reachable via reflection.
  */

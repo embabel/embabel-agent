@@ -15,7 +15,8 @@
  */
 package com.embabel.agent.rag.model
 
-import org.junit.jupiter.api.Assertions.*
+import com.embabel.agent.entity.model.TestPerson
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 private class Paragraph(
@@ -46,41 +47,5 @@ class DatumDefaultsTest {
     @Test
     fun `a datum has no labels of its own`() {
         assertEquals(emptySet<String>(), Paragraph("c1", null, emptyMap()).labels())
-    }
-
-    @Test
-    fun `deriveRelationshipName keeps a name that is not a getter`() {
-        assertEquals("HAS_FRIENDS", deriveRelationshipName("friends"))
-        assertEquals("HAS_MANAGER_OF", deriveRelationshipName("managerOf"))
-    }
-}
-
-class DataDictionaryFromPackagesTest {
-
-    @Test
-    fun `blank packages give an empty dictionary`() {
-        val dictionary = NamedEntity.dataDictionaryFromPackages("", "  ")
-
-        assertEquals("NamedEntity", dictionary.name)
-        assertTrue(dictionary.domainTypes.isEmpty())
-    }
-
-    @Test
-    fun `scanning a package finds its NamedEntity classes and interfaces`() {
-        val classes = NamedEntity.dataDictionaryFromPackages("com.embabel.agent.rag.model")
-            .jvmTypes.map { it.clazz }.toSet()
-
-        assertTrue(TestPerson::class.java in classes)
-        assertTrue(TestOrganization::class.java in classes)
-        assertTrue(Employee::class.java in classes, "interfaces are found too")
-        assertTrue(SimpleNamedEntityData::class.java in classes)
-        assertFalse(NamedEntity::class.java in classes)
-        assertFalse(NamedEntityData::class.java in classes)
-        assertFalse(DatumDefaultsTest::class.java in classes)
-    }
-
-    @Test
-    fun `a package with no classes gives an empty dictionary`() {
-        assertTrue(NamedEntity.dataDictionaryFromPackages("com.embabel.no.such.pkg").jvmTypes.isEmpty())
     }
 }

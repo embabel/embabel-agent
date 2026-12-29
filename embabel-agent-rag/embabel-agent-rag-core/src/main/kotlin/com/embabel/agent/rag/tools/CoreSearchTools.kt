@@ -20,7 +20,7 @@ import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.filter.PropertyFilter
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.embabel.agent.rag.filter.EntityFilter
-import com.embabel.agent.rag.model.NamedEntityData
+import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.Embeddable
 import com.embabel.agent.rag.model.Retrievable

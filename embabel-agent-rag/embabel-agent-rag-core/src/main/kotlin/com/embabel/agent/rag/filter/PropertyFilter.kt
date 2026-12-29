@@ -17,8 +17,9 @@
 
 package com.embabel.agent.rag.filter
 
+import com.embabel.agent.entity.filter.InMemoryPropertyFilter
+import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.rag.model.Datum
-import com.embabel.agent.rag.model.NamedEntityData
 
 /**
  * Backward-compatible typealias. Use [com.embabel.agent.filter.PropertyFilter] directly.

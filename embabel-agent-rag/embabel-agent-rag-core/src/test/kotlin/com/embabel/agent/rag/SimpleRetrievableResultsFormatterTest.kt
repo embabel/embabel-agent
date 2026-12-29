@@ -15,9 +15,9 @@
  */
 package com.embabel.agent.rag
 
+import com.embabel.agent.entity.model.SimpleNamedEntityData
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.ChunkStructure
-import com.embabel.agent.rag.model.SimpleNamedEntityData
 import com.embabel.agent.rag.service.SimilarityResults
 import com.embabel.agent.rag.service.SimpleRetrievableResultsFormatter
 import com.embabel.agent.rag.service.spring.DocumentSimilarityResult
