@@ -9,7 +9,7 @@
     <artifactId>embabel-agent-entity</artifactId>
     <packaging>jar</packaging>
     <name>Embabel Agent Entity</name>
-    <description>Entity model and entity-resolution SPI (NamedEntity, NamedEntityDataRepository) under com.embabel.agent.entity, and the search contracts they extend</description>
+    <description>Entity model and entity-resolution SPI (NamedEntity, NamedEntityDataRepository) under com.embabel.agent.entity</description>
     <url>https://github.com/embabel/embabel-agent</url>
 
     <scm>

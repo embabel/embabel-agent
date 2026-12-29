@@ -30,7 +30,7 @@ The following are modules intended for direct use (versus supporting infrastruct
 | `embabel-agent-api`
 | This repo
 | Core API
-| Main programming interface for building agents
+| Main programming interface for building agents. Also holds the fundamental data and search types: `Datum`, `Retrievable` and the rest under `com.embabel.agent.data`, the `SearchOperations` contracts under `com.embabel.agent.search`, and `EntityFilter` under `com.embabel.agent.filter`
 | Stable
 
 | `embabel-agent-domain`
@@ -130,7 +130,7 @@ The following are modules intended for direct use (versus supporting infrastruct
 | `embabel-agent-entity`
 | This repo
 | Entity model and entity repository SPI
-| `NamedEntity`, `NamedEntityData`, `NamedEntityDataRepository` and the rest of the entity SPI, under `com.embabel.agent.entity`, and the core `SearchOperations` contracts they extend, under their `com.embabel.agent.rag` package names. `embabel-agent-rag-core` depends on it.
+| `NamedEntity`, `NamedEntityData`, `NamedEntityDataRepository` and the rest of the entity SPI, under `com.embabel.agent.entity`. It depends only on `embabel-agent-api`, whose fundamental types it extends. `embabel-agent-rag-core` depends on it.
 | Stable
 
 | `embabel-agent-rag-lucene`

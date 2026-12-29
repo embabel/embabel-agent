@@ -213,15 +213,54 @@ The entity types live in the `embabel-agent-entity` module, under `com.embabel.a
 | `InMemoryPropertyFilter`, `matchesEntityFilter`
 |===
 
-The base types they extend (`Datum`, `Retrievable`, `Embeddable`, `Embedded`, `RetrievableIdentifier`, the core `SearchOperations` contracts, `TextQueryMode` and `EntityFilter`) are in the same module and keep their `com.embabel.agent.rag` package names.
-`ContentElement` is in `embabel-agent-rag-core`.
+The fundamental types they extend are in `embabel-agent-api`, which knows nothing of entities or RAG:
+
+[cols="2,3"]
+|===
+| Package | Types
+
+| `com.embabel.agent.data`
+| `Datum`, `Retrievable`, `Embeddable`, `Embedded`, `RetrievableIdentifier`
+
+| `com.embabel.agent.search`
+| `SearchOperations`, `TypeRetrievalOperations`, `FinderOperations`, `VectorSearch`, `FilteringVectorSearch`, `TextSearch`, `FilteringTextSearch`, `CoreSearchOperations`, `TextQueryMode`
+
+| `com.embabel.agent.filter`
+| `EntityFilter` (with `EntityFilter.HasAnyLabel`), beside `PropertyFilter` and `ObjectFilter`
+|===
+
+`ContentElement`, `Chunk` and the rest of the document model stay in `embabel-agent-rag-core`, under `com.embabel.agent.rag.model`, and extend the fundamental types.
+`embabel-agent-entity` depends only on `embabel-agent-api`.
 `embabel-agent-rag-core` depends on `embabel-agent-entity`, so a RAG application gets both.
 Code that needs only entities can depend on `embabel-agent-entity` alone.
 
 [NOTE]
 ====
-*Migrating from 1.5.x:* the entity types moved out of `com.embabel.agent.rag`.
-Their names are unchanged; update each import, and rebuild code compiled against the old names:
+*Migrating from 1.5.x:* this is a breaking change for any application that imports these types.
+The entity types and the fundamental types moved out of `com.embabel.agent.rag`, and the old names are gone: there are no aliases.
+Their class names are unchanged; update each import, and rebuild code compiled against the old names.
+
+The fundamental types, now in `embabel-agent-api`:
+
+* `com.embabel.agent.rag.model.Datum` -> `com.embabel.agent.data.Datum`
+* `com.embabel.agent.rag.model.Retrievable` -> `com.embabel.agent.data.Retrievable`
+* `com.embabel.agent.rag.model.Embeddable` -> `com.embabel.agent.data.Embeddable`
+* `com.embabel.agent.rag.model.Embedded` -> `com.embabel.agent.data.Embedded`
+* `com.embabel.agent.rag.service.RetrievableIdentifier` -> `com.embabel.agent.data.RetrievableIdentifier`
+* `com.embabel.agent.rag.service.SearchOperations` -> `com.embabel.agent.search.SearchOperations`
+* `com.embabel.agent.rag.service.TypeRetrievalOperations` -> `com.embabel.agent.search.TypeRetrievalOperations`
+* `com.embabel.agent.rag.service.FinderOperations` -> `com.embabel.agent.search.FinderOperations`
+* `com.embabel.agent.rag.service.VectorSearch` -> `com.embabel.agent.search.VectorSearch`
+* `com.embabel.agent.rag.service.FilteringVectorSearch` -> `com.embabel.agent.search.FilteringVectorSearch`
+* `com.embabel.agent.rag.service.TextSearch` -> `com.embabel.agent.search.TextSearch`
+* `com.embabel.agent.rag.service.FilteringTextSearch` -> `com.embabel.agent.search.FilteringTextSearch`
+* `com.embabel.agent.rag.service.CoreSearchOperations` -> `com.embabel.agent.search.CoreSearchOperations`
+* `com.embabel.agent.rag.service.TextQueryMode` -> `com.embabel.agent.search.TextQueryMode`
+* `com.embabel.agent.rag.filter.EntityFilter` -> `com.embabel.agent.filter.EntityFilter`
+
+`ContentElement`, `Chunk` and the other document types keep their `com.embabel.agent.rag.model` imports, and so do the rest of the `com.embabel.agent.rag.service` types (`RagRequest`, `RegexSearchOperations`, `ResultExpander` and so on).
+
+The entity types, in `embabel-agent-entity`:
 
 * `com.embabel.agent.rag.model.NamedEntity` -> `com.embabel.agent.entity.model.NamedEntity`
 * `com.embabel.agent.rag.model.NamedEntityData` -> `com.embabel.agent.entity.model.NamedEntityData`
@@ -794,7 +833,7 @@ Java::
 +
 [source,java]
 ----
-import com.embabel.agent.rag.filter.EntityFilter;
+import com.embabel.agent.filter.EntityFilter;
 import com.embabel.agent.filter.PropertyFilter;
 
 // Filter by single label
@@ -834,7 +873,7 @@ Kotlin::
 +
 [source,kotlin]
 ----
-import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.filter.PropertyFilter.Companion.eq
 import com.embabel.agent.filter.PropertyFilter.Companion.gte
 
@@ -873,7 +912,7 @@ result set, set `entitiesOnly` on `ToolishRag`:
 
 [source,kotlin]
 ----
-import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.filter.EntityFilter
 
 val rag = ToolishRag(
     name = "people-search",
