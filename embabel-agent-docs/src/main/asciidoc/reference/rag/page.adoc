@@ -125,7 +125,7 @@ The `embabel-agent-rag-tika` module provides Apache Tika integration for parsing
 Embabel Agent uses a hierarchical content model that goes beyond traditional flat chunk storage:
 
 ....
-Datum (sealed interface)
+Datum (interface)
 │   Core: id, uri, metadata, labels()
 │
 ├── ContentElement ─────────────────────────────────────┐
@@ -161,7 +161,7 @@ Datum (sealed interface)
 
 **Key Design Points:**
 
-* `Datum` is the root sealed interface for all data objects
+* `Datum` is the root interface for all data objects
 * `ContentElement` branch contains structural content (documents, sections) that is NOT embedded
 * `Retrievable` branch contains searchable content with embeddings (chunks, entities)
 * `NamedEntity` is the domain contract for typed entities
@@ -194,9 +194,50 @@ This hierarchical model enables advanced RAG capabilities like "zoom out" to par
 
 ===== Named Entities
 
-`NamedEntity`, `NamedEntityData`, `NamedEntityDataRepository` and the base types they extend (`Datum`, `Retrievable`, `ContentElement`, the core `SearchOperations` contracts and `EntityFilter`) live in the `embabel-agent-entity` module, under the same package and class names as before.
-`embabel-agent-rag-core` depends on it, so existing code, Java and Kotlin, and jars compiled against earlier releases keep working unchanged.
+The entity types live in the `embabel-agent-entity` module, under `com.embabel.agent.entity`:
+
+[cols="2,3"]
+|===
+| Package | Types
+
+| `com.embabel.agent.entity.model`
+| `NamedEntity`, `NamedEntityData`, `SimpleNamedEntityData`, `Relationship`, `RelationshipDirection`, `deriveRelationshipName`, `RelationshipNavigator`
+
+| `com.embabel.agent.entity.service`
+| `NamedEntityDataRepository`, `RelationshipData`, `NativeFinder`
+
+| `com.embabel.agent.entity.service.support`
+| `InMemoryNamedEntityDataRepository`, `ChainedNativeFinder`
+
+| `com.embabel.agent.entity.filter`
+| `InMemoryPropertyFilter`, `matchesEntityFilter`
+|===
+
+The base types they extend (`Datum`, `Retrievable`, `Embeddable`, `Embedded`, `RetrievableIdentifier`, the core `SearchOperations` contracts, `TextQueryMode` and `EntityFilter`) are in the same module and keep their `com.embabel.agent.rag` package names.
+`ContentElement` is in `embabel-agent-rag-core`.
+`embabel-agent-rag-core` depends on `embabel-agent-entity`, so a RAG application gets both.
 Code that needs only entities can depend on `embabel-agent-entity` alone.
+
+[NOTE]
+====
+*Migrating from 1.5.x:* the entity types moved out of `com.embabel.agent.rag`.
+Their names are unchanged; update each import, and rebuild code compiled against the old names:
+
+* `com.embabel.agent.rag.model.NamedEntity` -> `com.embabel.agent.entity.model.NamedEntity`
+* `com.embabel.agent.rag.model.NamedEntityData` -> `com.embabel.agent.entity.model.NamedEntityData`
+* `com.embabel.agent.rag.model.SimpleNamedEntityData` -> `com.embabel.agent.entity.model.SimpleNamedEntityData`
+* `com.embabel.agent.rag.model.Relationship` -> `com.embabel.agent.entity.model.Relationship`
+* `com.embabel.agent.rag.model.RelationshipDirection` -> `com.embabel.agent.entity.model.RelationshipDirection`
+* `com.embabel.agent.rag.model.deriveRelationshipName` -> `com.embabel.agent.entity.model.deriveRelationshipName`
+* `com.embabel.agent.rag.model.RelationshipNavigator` -> `com.embabel.agent.entity.model.RelationshipNavigator`
+* `com.embabel.agent.rag.service.NamedEntityDataRepository` -> `com.embabel.agent.entity.service.NamedEntityDataRepository`
+* `com.embabel.agent.rag.service.RelationshipData` -> `com.embabel.agent.entity.service.RelationshipData`
+* `com.embabel.agent.rag.service.NativeFinder` -> `com.embabel.agent.entity.service.NativeFinder`
+* `com.embabel.agent.rag.service.support.InMemoryNamedEntityDataRepository` -> `com.embabel.agent.entity.service.support.InMemoryNamedEntityDataRepository`
+* `com.embabel.agent.rag.service.support.ChainedNativeFinder` -> `com.embabel.agent.entity.service.support.ChainedNativeFinder`
+* `com.embabel.agent.rag.filter.InMemoryPropertyFilter` -> `com.embabel.agent.entity.filter.InMemoryPropertyFilter`
+* `com.embabel.agent.rag.filter.matchesEntityFilter` -> `com.embabel.agent.entity.filter.matchesEntityFilter`
+====
 
 The platform doesn't register a `NamedEntityDataRepository`.
 An application that wants one defines it, as it does a Lucene store.
