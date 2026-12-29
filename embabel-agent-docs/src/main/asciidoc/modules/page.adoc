@@ -127,6 +127,12 @@ The following are modules intended for direct use (versus supporting infrastruct
 | Base interfaces for RAG, encompassing programming model (`ToolishRag`), storage abstractions (`SearchOperations`) and document model.
 | Stable
 
+| `embabel-agent-entity`
+| This repo
+| Entity model and entity repository SPI
+| `NamedEntity`, `NamedEntityData`, `NamedEntityDataRepository` and the core `SearchOperations` contracts, under their `com.embabel.agent.rag` package names. `embabel-agent-rag-core` depends on it.
+| Stable
+
 | `embabel-agent-rag-lucene`
 | This repo
 | Lucene RAG store
