@@ -19,6 +19,7 @@ import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.NamedEntity
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 
@@ -40,6 +41,15 @@ class MovedEntityClassesLoadTest {
         assertEquals(1, loader.getResources(name.replace('.', '/') + ".class").toList().size)
     }
 
+    @Test
+    fun `ContentElement loads from rag-core`() {
+        val name = "com.embabel.agent.rag.model.ContentElement"
+        val loader = javaClass.classLoader
+
+        assertEquals(ragCoreCodeSource, Class.forName(name, false, loader).protectionDomain.codeSource.location)
+        assertEquals(1, loader.getResources(name.replace('.', '/') + ".class").toList().size)
+    }
+
     companion object {
 
         private val entityCodeSource = NamedEntity::class.java.protectionDomain.codeSource.location
@@ -53,7 +63,6 @@ class MovedEntityClassesLoadTest {
             "com.embabel.agent.rag.filter.EntityFilter\$HasAnyLabel",
             "com.embabel.agent.rag.filter.EntityFilterKt",
             "com.embabel.agent.rag.filter.InMemoryPropertyFilter",
-            "com.embabel.agent.rag.model.ContentElement",
             "com.embabel.agent.rag.model.Datum",
             "com.embabel.agent.rag.model.Embeddable",
             "com.embabel.agent.rag.model.Embedded",

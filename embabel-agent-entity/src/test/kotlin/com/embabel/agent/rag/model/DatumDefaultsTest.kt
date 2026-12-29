@@ -22,7 +22,7 @@ private class Paragraph(
     override val id: String,
     override val uri: String?,
     override val metadata: Map<String, Any?>,
-) : ContentElement
+) : Datum
 
 class DatumDefaultsTest {
 
@@ -44,8 +44,8 @@ class DatumDefaultsTest {
     }
 
     @Test
-    fun `a content element is labelled ContentElement`() {
-        assertEquals(setOf("ContentElement"), Paragraph("c1", null, emptyMap()).labels())
+    fun `a datum has no labels of its own`() {
+        assertEquals(emptySet<String>(), Paragraph("c1", null, emptyMap()).labels())
     }
 
     @Test

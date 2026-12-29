@@ -22,7 +22,7 @@ import io.swagger.v3.oas.annotations.media.Schema
  * Data object instance, whether structural (from a literal source)
  * or not.
  */
-sealed interface Datum {
+interface Datum {
 
     /**
      * Embabel id. Will be synthetic.
