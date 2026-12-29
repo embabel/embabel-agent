@@ -237,6 +237,9 @@ Their names are unchanged; update each import, and rebuild code compiled against
 * `com.embabel.agent.rag.service.support.ChainedNativeFinder` -> `com.embabel.agent.entity.service.support.ChainedNativeFinder`
 * `com.embabel.agent.rag.filter.InMemoryPropertyFilter` -> `com.embabel.agent.entity.filter.InMemoryPropertyFilter`
 * `com.embabel.agent.rag.filter.matchesEntityFilter` -> `com.embabel.agent.entity.filter.matchesEntityFilter`
+
+From Java, `EntityFilterKt.matchesEntityFilter` is now `MatchesEntityFilterKt.matchesEntityFilter`.
+`NamedEntity.dataDictionaryFromPackages` finds types by package, so a scan of `com.embabel.agent.rag` no longer finds `SimpleNamedEntityData`; scan `com.embabel.agent.entity.model` for it.
 ====
 
 The platform doesn't register a `NamedEntityDataRepository`.

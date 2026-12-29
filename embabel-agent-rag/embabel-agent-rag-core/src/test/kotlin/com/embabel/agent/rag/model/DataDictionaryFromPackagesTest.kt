@@ -18,6 +18,7 @@ package com.embabel.agent.rag.model
 import com.embabel.agent.core.DataDictionary
 import com.embabel.agent.entity.model.NamedEntity
 import com.embabel.agent.entity.model.NamedEntityData
+import com.embabel.agent.entity.model.SimpleNamedEntityData
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -71,6 +72,17 @@ class DataDictionaryFromPackagesTest {
             val classNames = dictionary.jvmTypes.map { it.clazz.name }.toSet()
             assertFalse(classNames.contains(NamedEntity::class.java.name))
             assertFalse(classNames.contains(NamedEntityData::class.java.name))
+        }
+
+        @Test
+        fun `a scan of the rag packages no longer finds the entity module's types`() {
+            val ragScan = NamedEntity.dataDictionaryFromPackages("com.embabel.agent.rag")
+                .jvmTypes.map { it.clazz }.toSet()
+            val entityScan = NamedEntity.dataDictionaryFromPackages("com.embabel.agent.entity.model")
+                .jvmTypes.map { it.clazz }.toSet()
+
+            assertFalse(SimpleNamedEntityData::class.java in ragScan)
+            assertTrue(SimpleNamedEntityData::class.java in entityScan)
         }
 
         @Test
