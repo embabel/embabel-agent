@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.filter
+package com.embabel.agent.data.filter
 
 /**
  * Filter expression on the labels of a [com.embabel.agent.data.Datum], used by the filtering search contracts.
@@ -21,22 +21,19 @@ package com.embabel.agent.filter
  * Extends [ObjectFilter] to participate in the shared filter type hierarchy
  * while maintaining its own sealed hierarchy for exhaustive matching.
  *
- * Provides entity-specific filtering capabilities,
- * particularly label-based filtering via [HasAnyLabel].
- *
  * ```kotlin
- * // Filter entities that have any of the specified labels
- * val filter = EntityFilter.hasAnyLabel("Person", "Organization")
+ * // Match data that have any of the specified labels
+ * val filter = LabelFilter.hasAnyLabel("Person", "Organization")
  * ```
  */
-sealed interface EntityFilter : ObjectFilter {
+sealed interface LabelFilter : ObjectFilter {
 
     /**
-     * Filter entities that have at least one of the specified labels.
+     * Matches data that have at least one of the specified labels.
      *
      * Labels are matched case-sensitively against [com.embabel.agent.data.Datum.labels].
      */
-    data class HasAnyLabel(val labels: Set<String>) : EntityFilter {
+    data class HasAnyLabel(val labels: Set<String>) : LabelFilter {
         constructor(vararg labels: String) : this(labels.toSet())
 
         init {
@@ -46,17 +43,17 @@ sealed interface EntityFilter : ObjectFilter {
 
     companion object {
         /**
-         * Create a filter that matches entities with any of the specified labels.
+         * Create a filter that matches data with any of the specified labels.
          */
         fun hasAnyLabel(vararg labels: String): HasAnyLabel = HasAnyLabel(labels.toSet())
 
         /**
-         * Create a filter that matches entities with any of the specified labels.
+         * Create a filter that matches data with any of the specified labels.
          */
         fun hasAnyLabel(labels: Set<String>): HasAnyLabel = HasAnyLabel(labels)
 
         /**
-         * Create a filter that matches entities with any of the specified labels.
+         * Create a filter that matches data with any of the specified labels.
          */
         fun hasAnyLabel(labels: Collection<String>): HasAnyLabel = HasAnyLabel(labels.toSet())
     }

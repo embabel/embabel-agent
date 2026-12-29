@@ -16,7 +16,7 @@
 package com.embabel.agent.rag.service.support
 
 import com.embabel.agent.data.Retrievable
-import com.embabel.agent.search.CoreSearchOperations
+import com.embabel.agent.data.search.CoreSearchOperations
 import com.embabel.chat.Asset
 import com.embabel.chat.AssetView
 import com.embabel.common.ai.model.EmbeddingService
@@ -47,7 +47,7 @@ class AssetViewSearchOperations(
                 type == AssetRetrievable::class.java.simpleName
     }
 
-    override val luceneSyntaxNotes: String
+    override val querySyntaxNotes: String
         get() = "Simple text matching only. Supports case-insensitive substring search. " +
                 "No Lucene query syntax supported."
 

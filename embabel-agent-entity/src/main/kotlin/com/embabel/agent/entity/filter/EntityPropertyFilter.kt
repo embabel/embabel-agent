@@ -17,24 +17,24 @@ package com.embabel.agent.entity.filter
 
 import com.embabel.agent.data.Datum
 import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.filter.InMemoryPropertyFilter as GenericPropertyFilter
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
 import com.embabel.agent.entity.model.NamedEntityData
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.filter.InMemoryPropertyFilter as GenericPropertyFilter
-import com.embabel.agent.filter.PropertyFilter
 import com.embabel.common.core.types.SimilarityResult
 import kotlin.reflect.full.memberProperties
 
 /**
- * RAG-specific property filter evaluation, extending the generic [GenericPropertyFilter]
+ * Property filter evaluation for entities, extending the generic [GenericPropertyFilter]
  * with entity-aware matching and result filtering capabilities.
  *
  * For generic map-based matching, delegates to [GenericPropertyFilter].
  * Adds support for:
- * - [NamedEntityData] entity matching with label filtering via [EntityFilter]
+ * - [NamedEntityData] entity matching with label filtering via [LabelFilter]
  * - Object matching via reflection
  * - Bulk result filtering for [SimilarityResult] lists
  */
-object InMemoryPropertyFilter {
+object EntityPropertyFilter {
 
     /**
      * Test if a property map matches the filter.
@@ -57,7 +57,7 @@ object InMemoryPropertyFilter {
 
     /**
      * Test if an object matches a [PropertyFilter] using reflection.
-     * Supports both [PropertyFilter] leaf types and [EntityFilter]. Entity filters leave
+     * Supports both [PropertyFilter] leaf types and [LabelFilter]. Label filters leave
      * non-[NamedEntityData] targets unchanged because they are outside the filter's scope.
      */
     fun matchesObject(filter: PropertyFilter, target: Any): Boolean {
@@ -67,17 +67,17 @@ object InMemoryPropertyFilter {
 
         // For other objects, use reflection to build a properties map
         return when (filter) {
-            is EntityFilter -> true // Non-entity targets are outside the filter's scope
+            is LabelFilter -> true // Non-entity targets are outside the filter's scope
             else -> GenericPropertyFilter.matches(filter, extractProperties(target))
         }
     }
 
     /**
      * Test if a [NamedEntityData] matches a [PropertyFilter], including support for
-     * [EntityFilter.HasAnyLabel] label-based filtering.
+     * [LabelFilter.HasAnyLabel] label-based filtering.
      */
     fun matchesEntity(filter: PropertyFilter, entity: NamedEntityData): Boolean = when (filter) {
-        is EntityFilter.HasAnyLabel -> entity.labels().any { it in filter.labels }
+        is LabelFilter.HasAnyLabel -> entity.labels().any { it in filter.labels }
         else -> GenericPropertyFilter.matches(filter, entity.properties)
     }
 

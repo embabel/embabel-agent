@@ -15,10 +15,10 @@
  */
 package com.embabel.agent.rag.service
 
+import com.embabel.agent.data.search.CoreSearchOperations
+import com.embabel.agent.data.search.SearchOperations
 import com.embabel.agent.rag.ingestion.ChunkTransformer
 import com.embabel.agent.rag.ingestion.ContentChunker
-import com.embabel.agent.search.CoreSearchOperations
-import com.embabel.agent.search.SearchOperations
 import com.embabel.common.ai.model.EmbeddingService
 
 /**

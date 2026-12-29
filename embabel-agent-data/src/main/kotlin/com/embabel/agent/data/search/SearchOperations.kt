@@ -13,17 +13,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.search
+package com.embabel.agent.data.search
 
 import com.embabel.agent.data.Retrievable
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.filter.PropertyFilter
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 
 /**
  * Tag interface for search operations
- * Concrete implementations are RAG building blocks that
+ * Concrete implementations are search building blocks that
  * implement one or more subinterfaces and
  * are easy to expose to LLMs via tools
  */
@@ -73,7 +73,7 @@ interface FinderOperations : TypeRetrievalOperations {
 }
 
 /**
- * Traditional RAG vector search
+ * Vector similarity search
  */
 interface VectorSearch : TypeRetrievalOperations {
 
@@ -102,14 +102,14 @@ interface FilteringVectorSearch : VectorSearch {
      * @param request the search request containing query, topK, and similarity threshold
      * @param clazz the type of Retrievable to search for
      * @param metadataFilter filter on metadata properties (e.g., source, ingestion date)
-     * @param entityFilter filter on object properties (e.g., entity fields) and label
+     * @param labelFilter filter on the labels of the results
      * @return matching results ranked by similarity score
      */
     fun <T : Retrievable> vectorSearchWithFilter(
         request: TextSimilaritySearchRequest,
         clazz: Class<T>,
         metadataFilter: PropertyFilter? = null,
-        entityFilter: EntityFilter? = null,
+        labelFilter: LabelFilter? = null,
     ): List<SimilarityResult<T>>
 }
 
@@ -168,7 +168,7 @@ interface TextSearch : TypeRetrievalOperations {
     /**
      * The mode currently in effect. Must be a member of [supportedQueryModes].
      *
-     * [luceneSyntaxNotes] must describe THIS mode. It reaches the model verbatim in the search
+     * [querySyntaxNotes] must describe THIS mode. It reaches the model verbatim in the search
      * tool's description, so a store advertising expression syntax while escaping its input teaches
      * the model to write queries that cannot work.
      */
@@ -225,17 +225,17 @@ interface TextSearch : TypeRetrievalOperations {
     ): List<SimilarityResult<T>>
 
     /**
-     * Notes on how much Lucene syntax is supported by this implementation
+     * Notes on the query syntax this implementation supports under [queryMode],
      * to help LLMs and users craft effective queries.
      *
      * Default is empty — implementations are expected to override with the
-     * actual supported syntax (e.g. `"Full Lucene syntax supported"`,
+     * syntax they actually support (e.g. `"Full Lucene syntax supported"`,
      * `"PostgreSQL substring matching only"`, `"Not supported"`). The
      * default exists so test mocks and minimal stubs don't have to
-     * provide a value, and so rag-core's `TextSearchTools` can compose its tool
-     * description without crashing on un-stubbed mocks.
+     * provide a value, and so a caller composing a tool description
+     * from it doesn't crash on un-stubbed mocks.
      */
-    val luceneSyntaxNotes: String
+    val querySyntaxNotes: String
         get() = ""
 }
 
@@ -251,14 +251,14 @@ interface FilteringTextSearch : TextSearch {
      * @param request the text similarity search request
      * @param clazz the type of [Retrievable] to search
      * @param metadataFilter filter on metadata properties (e.g., source, ingestion date)
-     * @param entityFilter filter on object properties (e.g., entity fields)
+     * @param labelFilter filter on the labels of the results
      * @return matching results ranked by BM25 relevance score
      */
     fun <T : Retrievable> textSearchWithFilter(
         request: TextSimilaritySearchRequest,
         clazz: Class<T>,
         metadataFilter: PropertyFilter? = null,
-        entityFilter: EntityFilter? = null,
+        labelFilter: LabelFilter? = null,
     ): List<SimilarityResult<T>>
 }
 

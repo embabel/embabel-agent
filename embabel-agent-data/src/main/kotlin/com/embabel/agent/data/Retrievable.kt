@@ -13,17 +13,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.filter
+package com.embabel.agent.data
+
+import com.embabel.agent.data.embedding.Embeddable
+import com.embabel.common.core.types.HasInfoString
 
 /**
- * Non-sealed extension point within the [PropertyFilter] sealed hierarchy.
- *
- * Allows modules outside agent-api to define their own filter types
- * that are still assignable to [PropertyFilter]. Subtypes participate
- * in the [PropertyFilter] type hierarchy but are not exhaustively matched
- * by `when` expressions on [PropertyFilter] in agent-api.
- *
- * Known subtypes:
- * - [EntityFilter]: sealed hierarchy for label filtering (e.g., [EntityFilter.HasAnyLabel])
+ * A Retrievable object instance is a Datum
+ * (normally a chunk or an entity) that can be retrieved by search.
+ * It has a stable id.
  */
-interface ObjectFilter : PropertyFilter
+interface Retrievable : HasInfoString, Datum, Embeddable

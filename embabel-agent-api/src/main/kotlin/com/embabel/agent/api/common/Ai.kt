@@ -23,7 +23,11 @@ import com.embabel.common.ai.decision.DecisionService
 import com.embabel.common.ai.model.*
 import org.jetbrains.annotations.ApiStatus
 
-typealias Embedding = FloatArray
+/**
+ * A vector embedding. Defined in embabel-agent-data as [com.embabel.agent.data.embedding.Embedding];
+ * this name is kept so existing users of `com.embabel.agent.api.common.Embedding` don't break.
+ */
+typealias Embedding = com.embabel.agent.data.embedding.Embedding
 
 
 /**

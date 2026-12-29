@@ -15,11 +15,34 @@
  */
 package com.embabel.agent.rag.model
 
+import com.embabel.agent.data.RetrievableIdentifier
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
 class ChunkTest {
+
+    @Nested
+    inner class Identifier {
+
+        @Test
+        fun `identifier has the Chunk type`() {
+            val identifier = Chunk.identifier("chunk-123")
+
+            assertEquals(RetrievableIdentifier(id = "chunk-123", type = "Chunk"), identifier)
+        }
+
+        @Test
+        fun `identifier keeps an empty id or special characters as given`() {
+            assertEquals("", Chunk.identifier("").id)
+            assertEquals("chunk-123-@#$", Chunk.identifier("chunk-123-@#$").id)
+        }
+
+        @Test
+        fun `identifier differs from a user identifier with the same id`() {
+            assertNotEquals(RetrievableIdentifier.forUser("id-123"), Chunk.identifier("id-123"))
+        }
+    }
 
     @Nested
     inner class StructureFromMetadata {

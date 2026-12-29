@@ -15,15 +15,15 @@
  */
 package com.embabel.agent.entity.filter
 
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
 import com.embabel.agent.entity.model.NamedEntityData
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.filter.PropertyFilter
 
 /**
  * Extension function to check if a NamedEntityData matches a [PropertyFilter],
- * supporting both [PropertyFilter] leaf types and [EntityFilter].
+ * supporting both [PropertyFilter] leaf types and [LabelFilter].
  */
 fun NamedEntityData.matchesEntityFilter(filter: PropertyFilter?): Boolean {
     if (filter == null) return true
-    return InMemoryPropertyFilter.matchesEntity(filter, this)
+    return EntityPropertyFilter.matchesEntity(filter, this)
 }

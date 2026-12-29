@@ -15,9 +15,9 @@
  */
 package com.embabel.agent.entity.filter
 
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
 import com.embabel.agent.entity.model.SimpleNamedEntityData
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.filter.PropertyFilter
 import org.junit.jupiter.api.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -39,21 +39,21 @@ class MatchesEntityFilterTest {
 
     @Test
     fun `matches when entity has overlapping label`() {
-        val filter = EntityFilter.hasAnyLabel("Person", "Organization")
+        val filter = LabelFilter.hasAnyLabel("Person", "Organization")
 
         assertTrue(entity("Person", "Employee").matchesEntityFilter(filter))
     }
 
     @Test
     fun `does not match when labels are disjoint`() {
-        val filter = EntityFilter.hasAnyLabel("Organization")
+        val filter = LabelFilter.hasAnyLabel("Organization")
 
         assertFalse(entity("Person").matchesEntityFilter(filter))
     }
 
     @Test
     fun `label matching is case sensitive`() {
-        val filter = EntityFilter.hasAnyLabel("person")
+        val filter = LabelFilter.hasAnyLabel("person")
 
         assertFalse(entity("Person").matchesEntityFilter(filter))
     }

@@ -16,16 +16,16 @@
 package com.embabel.agent.entity.service.support
 
 import com.embabel.agent.core.DataDictionary
-import com.embabel.agent.entity.filter.InMemoryPropertyFilter
+import com.embabel.agent.data.RetrievableIdentifier
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.data.search.TextQueryMode
+import com.embabel.agent.entity.filter.EntityPropertyFilter
 import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.entity.model.RelationshipDirection
 import com.embabel.agent.entity.service.NamedEntityDataRepository
 import com.embabel.agent.entity.service.NativeFinder
 import com.embabel.agent.entity.service.RelationshipData
-import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.search.TextQueryMode
-import com.embabel.agent.data.RetrievableIdentifier
 import com.embabel.common.ai.model.EmbeddingService
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
@@ -85,7 +85,7 @@ open class InMemoryNamedEntityDataRepository @JvmOverloads constructor(
     override fun vectorSearch(
         request: TextSimilaritySearchRequest,
         metadataFilter: PropertyFilter?,
-        entityFilter: EntityFilter?,
+        labelFilter: LabelFilter?,
     ): List<SimilarityResult<NamedEntityData>> {
         val service = embeddingService ?: return emptyList()
         val queryEmbedding = service.embed(request.query)
@@ -99,7 +99,7 @@ open class InMemoryNamedEntityDataRepository @JvmOverloads constructor(
                 null
             }
         }
-            .let { InMemoryPropertyFilter.filterResults(it, metadataFilter, entityFilter) }
+            .let { EntityPropertyFilter.filterResults(it, metadataFilter, labelFilter) }
             .sortedByDescending { it.score }
             .take(request.topK)
     }
@@ -107,7 +107,7 @@ open class InMemoryNamedEntityDataRepository @JvmOverloads constructor(
     override fun textSearch(
         request: TextSimilaritySearchRequest,
         metadataFilter: PropertyFilter?,
-        entityFilter: EntityFilter?,
+        labelFilter: LabelFilter?,
     ): List<SimilarityResult<NamedEntityData>> {
         return entities.values
             .filter { entity ->
@@ -115,7 +115,7 @@ open class InMemoryNamedEntityDataRepository @JvmOverloads constructor(
                         entity.description.contains(request.query, ignoreCase = true)
             }
             .map { entity -> SimilarityResult(match = entity, score = 1.0) }
-            .let { InMemoryPropertyFilter.filterResults(it, metadataFilter, entityFilter) }
+            .let { EntityPropertyFilter.filterResults(it, metadataFilter, labelFilter) }
             .take(request.topK)
     }
 
@@ -124,7 +124,7 @@ open class InMemoryNamedEntityDataRepository @JvmOverloads constructor(
     // given; unlike an engine-backed store there is nothing to enhance it with.
     override val supportedQueryModes: Set<TextQueryMode> = setOf(TextQueryMode.LITERAL)
 
-    override val luceneSyntaxNotes: String = "Basic substring matching only"
+    override val querySyntaxNotes: String = "Basic substring matching only"
 
     override fun createRelationship(
         a: RetrievableIdentifier,

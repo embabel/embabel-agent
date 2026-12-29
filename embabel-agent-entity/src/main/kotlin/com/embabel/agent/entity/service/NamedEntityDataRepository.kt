@@ -20,18 +20,18 @@ import com.embabel.agent.core.DomainType
 import com.embabel.agent.core.JvmType
 import com.embabel.agent.data.Retrievable
 import com.embabel.agent.data.RetrievableIdentifier
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.data.search.CoreSearchOperations
+import com.embabel.agent.data.search.FilteringTextSearch
+import com.embabel.agent.data.search.FilteringVectorSearch
+import com.embabel.agent.data.search.FinderOperations
 import com.embabel.agent.entity.filter.matchesEntityFilter
 import com.embabel.agent.entity.model.NamedEntity
 import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.entity.model.Relationship
 import com.embabel.agent.entity.model.RelationshipDirection
 import com.embabel.agent.entity.model.RelationshipNavigator
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.search.CoreSearchOperations
-import com.embabel.agent.search.FilteringTextSearch
-import com.embabel.agent.search.FilteringVectorSearch
-import com.embabel.agent.search.FinderOperations
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 import tools.jackson.databind.ObjectMapper
@@ -104,7 +104,7 @@ interface NamedEntityDataRepository : CoreSearchOperations, FinderOperations, Fi
     fun vectorSearch(
         request: TextSimilaritySearchRequest,
         metadataFilter: PropertyFilter? = null,
-        entityFilter: EntityFilter? = null,
+        labelFilter: LabelFilter? = null,
     ): List<SimilarityResult<NamedEntityData>>
 
     /**
@@ -143,20 +143,20 @@ interface NamedEntityDataRepository : CoreSearchOperations, FinderOperations, Fi
      *
      * @param request the text similarity search request
      * @param metadataFilter optional metadata filter to apply
-     * @param entityFilter optional entity filter to apply
+     * @param labelFilter optional label filter to apply
      * @return matching results ranked by BM25 relevance score
      */
     fun textSearch(
         request: TextSimilaritySearchRequest,
         metadataFilter: PropertyFilter? = null,
-        entityFilter: EntityFilter? = null,
+        labelFilter: LabelFilter? = null,
     ): List<SimilarityResult<NamedEntityData>>
 
     /**
      * Notes on how much Lucene syntax is supported by this implementation
      * to help LLMs and users craft effective queries.
      */
-    override val luceneSyntaxNotes: String
+    override val querySyntaxNotes: String
 
     // === SearchOperations interface implementations ===
 
@@ -190,7 +190,7 @@ interface NamedEntityDataRepository : CoreSearchOperations, FinderOperations, Fi
             return emptyList()
         }
         val namedEntityClass = clazz as Class<out NamedEntity>
-        return vectorSearch(request, metadataFilter = null, entityFilter = null).mapNotNull { similarityResult ->
+        return vectorSearch(request, metadataFilter = null, labelFilter = null).mapNotNull { similarityResult ->
             // Try native first, fall back to generic hydration on null or exception
             val typed: NamedEntity? = try {
                 nativeFinder.findById(similarityResult.match.id, namedEntityClass)
@@ -221,7 +221,7 @@ interface NamedEntityDataRepository : CoreSearchOperations, FinderOperations, Fi
             return emptyList()
         }
         val namedEntityClass = clazz as Class<out NamedEntity>
-        return textSearch(request, metadataFilter = null, entityFilter = null).mapNotNull { similarityResult ->
+        return textSearch(request, metadataFilter = null, labelFilter = null).mapNotNull { similarityResult ->
             // Try native first, fall back to generic hydration on null or exception
             val typed: NamedEntity? = try {
                 nativeFinder.findById(similarityResult.match.id, namedEntityClass)
@@ -242,7 +242,7 @@ interface NamedEntityDataRepository : CoreSearchOperations, FinderOperations, Fi
      * @param request the search request
      * @param clazz the target type for hydration
      * @param metadataFilter metadata filter to apply
-     * @param entityFilter property filter to apply
+     * @param labelFilter label filter to apply
      * @return list of similarity results with hydrated instances
      */
     @Suppress("UNCHECKED_CAST")
@@ -250,13 +250,13 @@ interface NamedEntityDataRepository : CoreSearchOperations, FinderOperations, Fi
         request: TextSimilaritySearchRequest,
         clazz: Class<T>,
         metadataFilter: PropertyFilter?,
-        entityFilter: EntityFilter?,
+        labelFilter: LabelFilter?,
     ): List<SimilarityResult<T>> {
         if (!NamedEntity::class.java.isAssignableFrom(clazz)) {
             return emptyList()
         }
         val namedEntityClass = clazz as Class<out NamedEntity>
-        return vectorSearch(request, metadataFilter, entityFilter).mapNotNull { similarityResult ->
+        return vectorSearch(request, metadataFilter, labelFilter).mapNotNull { similarityResult ->
             // Try native first, fall back to generic hydration on null or exception
             val typed: NamedEntity? = try {
                 nativeFinder.findById(similarityResult.match.id, namedEntityClass)
@@ -277,7 +277,7 @@ interface NamedEntityDataRepository : CoreSearchOperations, FinderOperations, Fi
      * @param request the search request
      * @param clazz the target type for hydration
      * @param metadataFilter metadata filter to apply
-     * @param entityFilter property filter to apply
+     * @param labelFilter label filter to apply
      * @return list of similarity results with hydrated instances
      */
     @Suppress("UNCHECKED_CAST")
@@ -285,13 +285,13 @@ interface NamedEntityDataRepository : CoreSearchOperations, FinderOperations, Fi
         request: TextSimilaritySearchRequest,
         clazz: Class<T>,
         metadataFilter: PropertyFilter?,
-        entityFilter: EntityFilter?,
+        labelFilter: LabelFilter?,
     ): List<SimilarityResult<T>> {
         if (!NamedEntity::class.java.isAssignableFrom(clazz)) {
             return emptyList()
         }
         val namedEntityClass = clazz as Class<out NamedEntity>
-        return textSearch(request, metadataFilter, entityFilter).mapNotNull { similarityResult ->
+        return textSearch(request, metadataFilter, labelFilter).mapNotNull { similarityResult ->
             // Try native first, fall back to generic hydration on null or exception
             val typed: NamedEntity? = try {
                 nativeFinder.findById(similarityResult.match.id, namedEntityClass)
@@ -458,7 +458,7 @@ interface NamedEntityDataRepository : CoreSearchOperations, FinderOperations, Fi
      * @param filter Optional property filter to apply to matching entities
      * @return list of matching entities (deduplicated by ID)
      */
-    fun find(labels: EntityFilter.HasAnyLabel, filter: PropertyFilter? = null): List<NamedEntityData> {
+    fun find(labels: LabelFilter.HasAnyLabel, filter: PropertyFilter? = null): List<NamedEntityData> {
         val candidates = labels.labels
             .flatMap { findByLabel(it) }
             .distinctBy { it.id }

@@ -13,10 +13,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.data
+package com.embabel.agent.data.embedding
 
-import com.embabel.agent.api.common.Embedding
-import com.embabel.common.core.types.HasInfoString
+/**
+ * A vector embedding of some content.
+ */
+typealias Embedding = FloatArray
 
 /**
  * Embedded object instance.
@@ -38,10 +40,3 @@ interface Embeddable {
     fun embeddableValue(): String
 
 }
-
-/**
- * A Retrievable object instance is a Datum
- * (normally a chunk or an entity) that can be retrieved by RAG.
- * It has a stable id.
- */
-interface Retrievable : HasInfoString, Datum, Embeddable

@@ -13,43 +13,43 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.filter
+package com.embabel.agent.data.filter
 
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** Verifies [EntityFilter] construction. */
-class EntityFilterTest {
+/** Verifies [LabelFilter] construction. */
+class LabelFilterTest {
 
     @Nested
     inner class FactoryMethods {
 
         @Test
         fun `secondary vararg constructor creates HasAnyLabel`() {
-            val filter = EntityFilter.HasAnyLabel("Person", "Organization", "Person")
+            val filter = LabelFilter.HasAnyLabel("Person", "Organization", "Person")
 
             assertEquals(setOf("Person", "Organization"), filter.labels)
         }
 
         @Test
         fun `vararg factory creates HasAnyLabel`() {
-            val filter = EntityFilter.hasAnyLabel("Person", "Organization")
+            val filter = LabelFilter.hasAnyLabel("Person", "Organization")
 
             assertEquals(setOf("Person", "Organization"), filter.labels)
         }
 
         @Test
         fun `set factory creates HasAnyLabel`() {
-            val filter = EntityFilter.hasAnyLabel(setOf("Person"))
+            val filter = LabelFilter.hasAnyLabel(setOf("Person"))
 
             assertEquals(setOf("Person"), filter.labels)
         }
 
         @Test
         fun `collection factory creates HasAnyLabel`() {
-            val filter = EntityFilter.hasAnyLabel(listOf("Person", "Person", "Org"))
+            val filter = LabelFilter.hasAnyLabel(listOf("Person", "Person", "Org"))
 
             assertEquals(setOf("Person", "Org"), filter.labels)
         }
@@ -57,16 +57,16 @@ class EntityFilterTest {
         @Test
         fun `empty labels are rejected`() {
             assertFailsWith<IllegalArgumentException> {
-                EntityFilter.hasAnyLabel()
+                LabelFilter.hasAnyLabel()
             }
             assertFailsWith<IllegalArgumentException> {
-                EntityFilter.hasAnyLabel(emptySet())
+                LabelFilter.hasAnyLabel(emptySet())
             }
             assertFailsWith<IllegalArgumentException> {
-                EntityFilter.hasAnyLabel(emptyList())
+                LabelFilter.hasAnyLabel(emptyList())
             }
             assertFailsWith<IllegalArgumentException> {
-                EntityFilter.HasAnyLabel(emptySet())
+                LabelFilter.HasAnyLabel(emptySet())
             }
         }
     }

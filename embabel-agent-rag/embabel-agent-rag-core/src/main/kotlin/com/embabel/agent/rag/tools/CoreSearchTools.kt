@@ -15,21 +15,21 @@
  */
 package com.embabel.agent.rag.tools
 
-import com.embabel.agent.search.FilteringTextSearch
-import com.embabel.agent.search.FilteringVectorSearch
-import com.embabel.agent.search.FinderOperations
-import com.embabel.agent.search.TextSearch
-import com.embabel.agent.search.TypeRetrievalOperations
-import com.embabel.agent.search.VectorSearch
 import com.embabel.agent.api.annotation.LlmTool
 import com.embabel.agent.api.tool.Tool
-import com.embabel.agent.filter.PropertyFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.data.search.FilteringTextSearch
+import com.embabel.agent.data.search.FilteringVectorSearch
+import com.embabel.agent.data.search.FinderOperations
+import com.embabel.agent.data.search.TextSearch
+import com.embabel.agent.data.search.TypeRetrievalOperations
+import com.embabel.agent.data.search.VectorSearch
 import tools.jackson.module.kotlin.jacksonObjectMapper
-import com.embabel.agent.filter.EntityFilter
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.embedding.Embeddable
+import com.embabel.agent.data.filter.LabelFilter
 import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.data.Embeddable
-import com.embabel.agent.data.Retrievable
 import com.embabel.agent.rag.service.*
 import com.embabel.agent.rag.service.support.Bm25Normalization
 import com.embabel.common.core.types.SimilarityResult
@@ -89,24 +89,24 @@ internal fun <T : Retrievable> VectorSearch.vectorSearchWithFilterDispatch(
     request: TextSimilaritySearchRequest,
     clazz: Class<T>,
     metadataFilter: PropertyFilter? = null,
-    entityFilter: EntityFilter? = null,
+    labelFilter: LabelFilter? = null,
     entitiesOnly: Boolean = false,
 ): List<SimilarityResult<T>> = when {
-    metadataFilter == null && entityFilter == null && !entitiesOnly -> vectorSearch(request, clazz)
+    metadataFilter == null && labelFilter == null && !entitiesOnly -> vectorSearch(request, clazz)
     entitiesOnly -> PostFilteringSearch.search(
         request,
         metadataFilter,
-        entityFilter,
+        labelFilter,
         TopKInflationStrategy.DEFAULT,
         entitiesOnly,
     ) { inflatedRequest ->
-        vectorSearchWithFilterDispatch(inflatedRequest, clazz, metadataFilter, entityFilter)
+        vectorSearchWithFilterDispatch(inflatedRequest, clazz, metadataFilter, labelFilter)
     } as List<SimilarityResult<T>>
-    this is FilteringVectorSearch -> vectorSearchWithFilter(request, clazz, metadataFilter, entityFilter)
+    this is FilteringVectorSearch -> vectorSearchWithFilter(request, clazz, metadataFilter, labelFilter)
     else -> PostFilteringSearch.search(
         request,
         metadataFilter,
-        entityFilter,
+        labelFilter,
         TopKInflationStrategy.DEFAULT,
     ) { inflatedRequest ->
         vectorSearch(inflatedRequest, clazz)
@@ -117,7 +117,7 @@ internal class VectorSearchTools @JvmOverloads constructor(
     private val vectorSearch: VectorSearch,
     private val searchFor: List<Class<out Retrievable>> = listOf(Chunk::class.java),
     private val metadataFilter: PropertyFilter? = null,
-    private val entityFilter: EntityFilter? = null,
+    private val labelFilter: LabelFilter? = null,
     private val resultsListener: ResultsListener? = null,
     private val searchDefaults: SearchDefaults = SearchDefaults.DEFAULT,
     private val resultExpander: ResultExpander? = null,
@@ -140,8 +140,8 @@ internal class VectorSearchTools @JvmOverloads constructor(
         ) threshold: ZeroToOne = searchDefaults.vectorSimilarityThreshold,
     ): String {
         logger.info(
-            "Performing vector search with query='{}', topK={}, threshold={}, types={}, metadataFilter={}, entityFilter={}",
-            query, topK, threshold, searchFor.map { it.simpleName }, metadataFilter, entityFilter
+            "Performing vector search with query='{}', topK={}, threshold={}, types={}, metadataFilter={}, labelFilter={}",
+            query, topK, threshold, searchFor.map { it.simpleName }, metadataFilter, labelFilter
         )
         val request = TextSimilaritySearchRequest(query, threshold, topK)
         val results = search(request)
@@ -162,7 +162,7 @@ internal class VectorSearchTools @JvmOverloads constructor(
 
     private fun searchForAllTypes(request: TextSimilaritySearchRequest): List<SimilarityResult<out Retrievable>> {
         val allResults = searchFor.flatMap { clazz ->
-            vectorSearch.vectorSearchWithFilterDispatch(request, clazz, metadataFilter, entityFilter, entitiesOnly)
+            vectorSearch.vectorSearchWithFilterDispatch(request, clazz, metadataFilter, labelFilter, entitiesOnly)
         }
         return deduplicateByIdKeepingHighestScore(allResults)
     }
@@ -399,24 +399,24 @@ internal fun <T : Retrievable> TextSearch.textSearchWithFilterDispatch(
     request: TextSimilaritySearchRequest,
     clazz: Class<T>,
     metadataFilter: PropertyFilter? = null,
-    entityFilter: EntityFilter? = null,
+    labelFilter: LabelFilter? = null,
     entitiesOnly: Boolean = false,
 ): List<SimilarityResult<T>> = when {
-    metadataFilter == null && entityFilter == null && !entitiesOnly -> textSearch(request, clazz)
+    metadataFilter == null && labelFilter == null && !entitiesOnly -> textSearch(request, clazz)
     entitiesOnly -> PostFilteringSearch.search(
         request,
         metadataFilter,
-        entityFilter,
+        labelFilter,
         TopKInflationStrategy.DEFAULT,
         entitiesOnly,
     ) { inflatedRequest ->
-        textSearchWithFilterDispatch(inflatedRequest, clazz, metadataFilter, entityFilter)
+        textSearchWithFilterDispatch(inflatedRequest, clazz, metadataFilter, labelFilter)
     } as List<SimilarityResult<T>>
-    this is FilteringTextSearch -> textSearchWithFilter(request, clazz, metadataFilter, entityFilter)
+    this is FilteringTextSearch -> textSearchWithFilter(request, clazz, metadataFilter, labelFilter)
     else -> PostFilteringSearch.search(
         request,
         metadataFilter,
-        entityFilter,
+        labelFilter,
         TopKInflationStrategy.DEFAULT,
     ) { inflatedRequest ->
         textSearch(inflatedRequest, clazz)
@@ -429,7 +429,7 @@ internal fun <T : Retrievable> TextSearch.textSearchWithFilterDispatch(
  *
  * Implements [Tool] directly (rather than exposing an `@LlmTool`-annotated
  * method) so the LLM-visible description can be **composed at construction
- * time from [TextSearch.luceneSyntaxNotes]**. The previous `@LlmTool`-driven
+ * time from [TextSearch.querySyntaxNotes]**. The previous `@LlmTool`-driven
  * path hardcoded a Lucene-syntax description that contradicted stores like
  * `PgVectorStore` ("PostgreSQL substring matching only") or
  * `DirectoryTextSearch` ("Not supported"); see
@@ -442,7 +442,7 @@ internal class TextSearchTools @JvmOverloads constructor(
     private val textSearch: TextSearch,
     private val searchFor: List<Class<out Retrievable>> = listOf(Chunk::class.java),
     private val metadataFilter: PropertyFilter? = null,
-    private val entityFilter: EntityFilter? = null,
+    private val labelFilter: LabelFilter? = null,
     private val resultsListener: ResultsListener? = null,
     private val searchDefaults: SearchDefaults = SearchDefaults.DEFAULT,
     private val resultExpander: ResultExpander? = null,
@@ -454,17 +454,17 @@ internal class TextSearchTools @JvmOverloads constructor(
     private val objectMapper = jacksonObjectMapper()
 
     // Deferred so just constructing [TextSearchTools] with a (non-relaxed)
-    // mock doesn't trigger `luceneSyntaxNotes` access. Tests that exercise
+    // mock doesn't trigger `querySyntaxNotes` access. Tests that exercise
     // search behaviour can keep their existing minimal mocks; only tests
     // that actually inspect the description need to stub the property.
     override val definition: Tool.Definition by lazy {
         Tool.Definition(
             name = "textSearch",
-            description = buildDescription(textSearch.luceneSyntaxNotes),
+            description = buildDescription(textSearch.querySyntaxNotes),
             inputSchema = Tool.InputSchema.of(
                 Tool.Parameter.string(
                     name = "query",
-                    description = buildQueryParamDescription(textSearch.luceneSyntaxNotes),
+                    description = buildQueryParamDescription(textSearch.querySyntaxNotes),
                 ),
                 Tool.Parameter.integer(
                     name = "topK",
@@ -507,8 +507,8 @@ internal class TextSearchTools @JvmOverloads constructor(
         threshold: ZeroToOne = searchDefaults.textSimilarityThreshold,
     ): String {
         logger.info(
-            "Performing text search with query='{}', topK={}, threshold={}, types={}, metadataFilter={}, entityFilter={}",
-            query, topK, threshold, searchFor.map { it.simpleName }, metadataFilter, entityFilter
+            "Performing text search with query='{}', topK={}, threshold={}, types={}, metadataFilter={}, labelFilter={}",
+            query, topK, threshold, searchFor.map { it.simpleName }, metadataFilter, labelFilter
         )
 
         val request = TextSimilaritySearchRequest(query, threshold, topK)
@@ -526,7 +526,7 @@ internal class TextSearchTools @JvmOverloads constructor(
 
     private fun searchForAllTypes(request: TextSimilaritySearchRequest): List<SimilarityResult<out Retrievable>> {
         val allResults = searchFor.flatMap { clazz ->
-            textSearch.textSearchWithFilterDispatch(request, clazz, metadataFilter, entityFilter, entitiesOnly)
+            textSearch.textSearchWithFilterDispatch(request, clazz, metadataFilter, labelFilter, entitiesOnly)
         }
         return deduplicateByIdKeepingHighestScore(allResults)
     }
@@ -534,7 +534,7 @@ internal class TextSearchTools @JvmOverloads constructor(
     companion object {
         /**
          * Compose the tool's top-level description from the store's
-         * [TextSearch.luceneSyntaxNotes]. When the store reports nothing,
+         * [TextSearch.querySyntaxNotes]. When the store reports nothing,
          * the syntax line is omitted entirely so the LLM doesn't see a
          * trailing "Query syntax: " with empty contents.
          */
@@ -546,7 +546,7 @@ internal class TextSearchTools @JvmOverloads constructor(
 
         /**
          * Compose the `query` parameter description from the store's
-         * [TextSearch.luceneSyntaxNotes]. Falls back to a generic line
+         * [TextSearch.querySyntaxNotes]. Falls back to a generic line
          * when nothing is reported.
          */
         internal fun buildQueryParamDescription(syntaxNotes: String): String =
@@ -558,7 +558,7 @@ internal class TextSearchTools @JvmOverloads constructor(
 internal class RegexSearchTools(
     private val regexSearch: RegexSearchOperations,
     private val metadataFilter: PropertyFilter? = null,
-    private val entityFilter: EntityFilter? = null,
+    private val labelFilter: LabelFilter? = null,
     private val resultsListener: ResultsListener? = null,
     private val entitiesOnly: Boolean = false,
     private val formatter: RetrievableResultsFormatter = SimpleRetrievableResultsFormatter,
@@ -570,8 +570,8 @@ internal class RegexSearchTools(
         topK: Int,
     ): String {
         loggerFor<RegexSearchTools>().info(
-            "Performing regex search with regex='{}', topK={}, metadataFilter={}, entityFilter={}",
-            regex, topK, metadataFilter, entityFilter
+            "Performing regex search with regex='{}', topK={}, metadataFilter={}, labelFilter={}",
+            regex, topK, metadataFilter, labelFilter
         )
         val start = Instant.now()
         val results = searchWithFilter(Regex(regex), topK)
@@ -584,20 +584,20 @@ internal class RegexSearchTools(
         regex: Regex,
         topK: Int,
     ): List<SimilarityResult<Chunk>> {
-        if (metadataFilter == null && entityFilter == null && !entitiesOnly) {
+        if (metadataFilter == null && labelFilter == null && !entitiesOnly) {
             return regexSearch.regexSearch(regex, topK, Chunk::class.java)
         }
 
         // If backend supports native filtering, use it
         if (regexSearch is FilteringRegexSearch && !entitiesOnly) {
-            return regexSearch.regexSearchWithFilter(regex, topK, Chunk::class.java, metadataFilter, entityFilter)
+            return regexSearch.regexSearchWithFilter(regex, topK, Chunk::class.java, metadataFilter, labelFilter)
         }
 
         // Fallback: inflate topK, search, post-filter, take topK
         return PostFilteringSearch.regexSearch(
             topK,
             metadataFilter,
-            entityFilter,
+            labelFilter,
             TopKInflationStrategy.DEFAULT,
             entitiesOnly,
         ) { inflatedTopK ->

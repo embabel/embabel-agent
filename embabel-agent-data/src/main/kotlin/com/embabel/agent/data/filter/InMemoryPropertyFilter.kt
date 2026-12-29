@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.filter
+package com.embabel.agent.data.filter
 
 /**
  * In-memory property filter evaluation for [PropertyFilter] expressions against key-value maps.

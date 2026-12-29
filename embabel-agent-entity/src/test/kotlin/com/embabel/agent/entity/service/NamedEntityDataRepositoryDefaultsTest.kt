@@ -19,6 +19,9 @@ import com.embabel.agent.core.DataDictionary
 import com.embabel.agent.core.JvmType
 import com.embabel.agent.data.Retrievable
 import com.embabel.agent.data.RetrievableIdentifier
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.data.search.FinderOperations
 import com.embabel.agent.entity.model.NamedEntity
 import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.entity.model.RelationshipDirection
@@ -26,9 +29,6 @@ import com.embabel.agent.entity.model.SimpleNamedEntityData
 import com.embabel.agent.entity.model.TestPerson
 import com.embabel.agent.entity.model.TestPersonWithAge
 import com.embabel.agent.entity.service.support.InMemoryNamedEntityDataRepository
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.search.FinderOperations
 import com.embabel.common.ai.model.EmbeddingService
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 import io.mockk.every
@@ -61,20 +61,20 @@ private class MinimalRepository(
 ) : NamedEntityDataRepository {
     override val objectMapper: ObjectMapper get() = store.objectMapper
     override val dataDictionary: DataDictionary get() = store.dataDictionary
-    override val luceneSyntaxNotes: String get() = store.luceneSyntaxNotes
+    override val querySyntaxNotes: String get() = store.querySyntaxNotes
     override fun save(entity: NamedEntityData) = store.save(entity)
     override fun findById(id: String) = store.findById(id)
     override fun vectorSearch(
         request: TextSimilaritySearchRequest,
         metadataFilter: PropertyFilter?,
-        entityFilter: EntityFilter?,
-    ) = store.vectorSearch(request, metadataFilter, entityFilter)
+        labelFilter: LabelFilter?,
+    ) = store.vectorSearch(request, metadataFilter, labelFilter)
 
     override fun textSearch(
         request: TextSimilaritySearchRequest,
         metadataFilter: PropertyFilter?,
-        entityFilter: EntityFilter?,
-    ) = store.textSearch(request, metadataFilter, entityFilter)
+        labelFilter: LabelFilter?,
+    ) = store.textSearch(request, metadataFilter, labelFilter)
 
     override fun createRelationship(a: RetrievableIdentifier, b: RetrievableIdentifier, relationship: RelationshipData) =
         store.createRelationship(a, b, relationship)
@@ -237,8 +237,8 @@ class NamedEntityDataRepositoryDefaultsTest {
             repository.save(person("p2", "Ada Lovelace", metadata = mapOf("era" to "victorian")))
             val clazz = TestPerson::class.java
             val era = PropertyFilter.eq("era", "victorian")
-            val people = EntityFilter.hasAnyLabel("TestPerson")
-            val organizations = EntityFilter.hasAnyLabel("Organization")
+            val people = LabelFilter.hasAnyLabel("TestPerson")
+            val organizations = LabelFilter.hasAnyLabel("Organization")
 
             assertEquals(listOf("p2"), repository.vectorSearchWithFilter(request, clazz, era, people).map { it.match.id })
             assertEquals(listOf("p2"), repository.textSearchWithFilter(request, clazz, era, null).map { it.match.id })
@@ -382,14 +382,14 @@ class NamedEntityDataRepositoryDefaultsTest {
 
         @Test
         fun `find by any label deduplicates a row carrying several of the labels`() {
-            val rows = repository.find(EntityFilter.hasAnyLabel("TestPerson", "Manager", "Organization"))
+            val rows = repository.find(LabelFilter.hasAnyLabel("TestPerson", "Manager", "Organization"))
 
             assertEquals(listOf("m1", "o1", "p1", "p2"), rows.map { it.id }.sorted())
         }
 
         @Test
         fun `find by any label keeps only rows matching the filter`() {
-            val rows = repository.find(EntityFilter.hasAnyLabel("Manager", "Organization"), PropertyFilter.lt("age", 60))
+            val rows = repository.find(LabelFilter.hasAnyLabel("Manager", "Organization"), PropertyFilter.lt("age", 60))
 
             assertEquals(listOf("m1"), rows.map { it.id })
         }

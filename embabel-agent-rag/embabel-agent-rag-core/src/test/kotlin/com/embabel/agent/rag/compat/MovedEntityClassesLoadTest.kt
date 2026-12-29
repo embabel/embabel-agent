@@ -24,29 +24,31 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import java.io.DataInputStream
 import java.io.File
 import java.net.URL
 import java.util.jar.JarFile
 
 /**
  * Where each class that left rag-core now loads from, on a classpath that asks only for rag-core.
- * The fundamental types are in embabel-agent-api under com.embabel.agent.{data,search,filter}, the
- * entity types in embabel-agent-entity under com.embabel.agent.entity, and ContentElement is in
- * rag-core. Each class loads from exactly one place, and none loads by its 1.5.x name.
+ * The fundamental types are in embabel-agent-data under com.embabel.agent.data, the entity types
+ * in embabel-agent-entity under com.embabel.agent.entity, and ContentElement is in rag-core. Each
+ * class loads from exactly one place, and none loads by an old name.
  */
 class MovedEntityClassesLoadTest {
 
     @ParameterizedTest
-    @MethodSource("fundamentalClassNames")
-    fun `fundamental class loads by its new name from embabel-agent-api`(name: String) {
-        assertLoadsOnceFrom(apiCodeSource, name)
+    @MethodSource("dataClassNames")
+    fun `data class loads by its new name from embabel-agent-data`(name: String) {
+        assertLoadsOnceFrom(dataCodeSource, name)
     }
 
     @ParameterizedTest
-    @MethodSource("fundamentalClassNames")
-    fun `fundamental class no longer loads by its rag name`(name: String) {
-        assertNotLoadable(oldFundamentalName(name))
+    @MethodSource("oldDataClassNames")
+    fun `data class no longer loads by an old name`(name: String, oldName: String) {
+        assertNotLoadable(oldName)
     }
 
     @ParameterizedTest
@@ -56,17 +58,35 @@ class MovedEntityClassesLoadTest {
     }
 
     @ParameterizedTest
-    @MethodSource("entityClassNames")
-    fun `entity class no longer loads by its rag name`(name: String) {
-        assertNotLoadable(name.replace("com.embabel.agent.entity.", "com.embabel.agent.rag."))
+    @MethodSource("oldEntityClassNames")
+    fun `entity class no longer loads by an old name`(name: String, oldName: String) {
+        assertNotLoadable(oldName)
     }
 
     @Test
-    fun `embabel-agent-entity holds no rag class`() {
-        val classes = classNamesIn(entityCodeSource)
+    fun `embabel-agent-data names no api, entity or rag class`() {
+        val upward = classNamesIn(apiCodeSource) + classNamesIn(entityCodeSource) + classNamesIn(ragCoreCodeSource)
+        val references = classFilesIn(dataCodeSource).flatMap { (name, bytes) ->
+            namedClasses(bytes)
+                .filter { it in upward || (it.startsWith("com.embabel.agent.") && !it.startsWith("com.embabel.agent.data.")) }
+                .map { "$name -> $it" }
+        }
 
-        assertTrue(classes.isNotEmpty())
-        assertEquals(emptyList<String>(), classes.filter { it.startsWith("com.embabel.agent.rag.") })
+        val retrievable = classFilesIn(dataCodeSource).single { it.first == "com.embabel.agent.data.Retrievable" }.second
+        assertTrue("com.embabel.common.core.types.HasInfoString" in namedClasses(retrievable))
+        assertEquals(emptyList<String>(), references)
+    }
+
+    @Test
+    fun `embabel-agent-entity holds and names no rag class`() {
+        val ragCore = classNamesIn(ragCoreCodeSource)
+        val references = classFilesIn(entityCodeSource).flatMap { (name, bytes) ->
+            namedClasses(bytes).filter { it in ragCore || it.startsWith("com.embabel.agent.rag.") }.map { "$name -> $it" }
+        }
+
+        assertTrue(classNamesIn(entityCodeSource).isNotEmpty())
+        assertEquals(emptyList<String>(), classNamesIn(entityCodeSource).filter { it.startsWith("com.embabel.agent.rag.") })
+        assertEquals(emptyList<String>(), references)
     }
 
     @Test
@@ -78,6 +98,14 @@ class MovedEntityClassesLoadTest {
             }
 
         assertEquals(listOf("${JvmType::class.java.name} -> com.embabel.agent.entity"), references)
+    }
+
+    @Test
+    fun `embabel-agent-api holds no data class`() {
+        assertEquals(
+            emptyList<String>(),
+            classNamesIn(apiCodeSource).filter { it.startsWith("com.embabel.agent.data.") },
+        )
     }
 
     @Test
@@ -97,7 +125,7 @@ class MovedEntityClassesLoadTest {
         assertThrows(ClassNotFoundException::class.java) { Class.forName(name, false, javaClass.classLoader) }
     }
 
-    private fun classNamesIn(codeSource: URL): List<String> = classFilesIn(codeSource).map { it.first }
+    private fun classNamesIn(codeSource: URL): Set<String> = classFilesIn(codeSource).map { it.first }.toSet()
 
     private fun classFilesIn(codeSource: URL): List<Pair<String, ByteArray>> {
         val root = File(codeSource.toURI())
@@ -108,17 +136,60 @@ class MovedEntityClassesLoadTest {
                 jar.entries().toList().filter { !it.isDirectory }.map { it.name to jar.getInputStream(it).readBytes() }
             }
         }
-        return files.filter { it.first.endsWith(".class") }
+        return files.filter { it.first.endsWith(".class") && !it.first.endsWith("module-info.class") }
             .map { it.first.removeSuffix(".class").replace('/', '.') to it.second }
+    }
+
+    /**
+     * Every class a class file names in its constant pool: its CONSTANT_Class entries, and the
+     * class names inside its descriptors and signatures (`Lcom/x/Y;`), which also cover Kotlin
+     * metadata and annotations. Dotted names in plain string constants are not class references.
+     */
+    private fun namedClasses(bytes: ByteArray): Set<String> {
+        val input = DataInputStream(bytes.inputStream())
+        check(input.readInt() == 0xCAFEBABE.toInt())
+        input.readUnsignedShort()
+        input.readUnsignedShort()
+        val count = input.readUnsignedShort()
+        val utf8 = arrayOfNulls<String>(count)
+        val classIndexes = mutableListOf<Int>()
+        var index = 1
+        while (index < count) {
+            when (val tag = input.readUnsignedByte()) {
+                1 -> utf8[index] = input.readUTF()
+                7 -> classIndexes += input.readUnsignedShort()
+                8, 16, 19, 20 -> input.readUnsignedShort()
+                3, 4, 9, 10, 11, 12, 17, 18 -> input.readInt()
+                15 -> {
+                    input.readUnsignedByte()
+                    input.readUnsignedShort()
+                }
+                5, 6 -> {
+                    input.readLong()
+                    index++
+                }
+                else -> error("Unknown constant pool tag $tag")
+            }
+            index++
+        }
+        val descriptorNames = utf8.filterNotNull().flatMap { value ->
+            descriptorClass.findAll(value).map { it.groupValues[1] }.toList()
+        }
+        val classNames = classIndexes.mapNotNull { utf8[it] }.map { it.trimStart('[').removePrefix("L").removeSuffix(";") }
+        return (descriptorNames + classNames).map { it.replace('/', '.') }.toSet()
     }
 
     companion object {
 
-        private val apiCodeSource = Datum::class.java.protectionDomain.codeSource.location
+        private val dataCodeSource = Datum::class.java.protectionDomain.codeSource.location
+
+        private val apiCodeSource = JvmType::class.java.protectionDomain.codeSource.location
 
         private val entityCodeSource = NamedEntity::class.java.protectionDomain.codeSource.location
 
         private val ragCoreCodeSource = Chunk::class.java.protectionDomain.codeSource.location
+
+        private val descriptorClass = Regex("L([A-Za-z_$][\\w$]*(?:/[A-Za-z_$][\\w$]*)+);")
 
         /**
          * How a class file names a rag or entity class: internal names in its constant pool, or
@@ -131,57 +202,82 @@ class MovedEntityClassesLoadTest {
             "com.embabel.agent.entity",
         )
 
-        private fun oldFundamentalName(name: String): String = when {
-            name.startsWith("com.embabel.agent.filter.") -> name.replace("com.embabel.agent.filter.", "com.embabel.agent.rag.filter.")
-            name.startsWith("com.embabel.agent.search.") -> name.replace("com.embabel.agent.search.", "com.embabel.agent.rag.service.")
-            name.startsWith("com.embabel.agent.data.RetrievableIdentifier") ->
-                name.replace("com.embabel.agent.data.", "com.embabel.agent.rag.service.")
-            else -> name.replace("com.embabel.agent.data.", "com.embabel.agent.rag.model.")
+        /**
+         * Each data class by its new name, with the names it had before: in rag-core (1.5.x) and,
+         * for the filters and the intermediate homes, in embabel-agent-api.
+         */
+        private val dataClasses: Map<String, List<String>> = linkedMapOf(
+            "com.embabel.agent.data.Datum" to listOf("com.embabel.agent.rag.model.Datum"),
+            "com.embabel.agent.data.Retrievable" to listOf("com.embabel.agent.rag.model.Retrievable"),
+            "com.embabel.agent.data.RetrievableIdentifier" to listOf("com.embabel.agent.rag.service.RetrievableIdentifier"),
+            "com.embabel.agent.data.RetrievableIdentifier\$Companion" to
+                listOf("com.embabel.agent.rag.service.RetrievableIdentifier\$Companion"),
+            "com.embabel.agent.data.embedding.Embeddable" to
+                listOf("com.embabel.agent.rag.model.Embeddable", "com.embabel.agent.data.Embeddable"),
+            "com.embabel.agent.data.embedding.Embedded" to
+                listOf("com.embabel.agent.rag.model.Embedded", "com.embabel.agent.data.Embedded"),
+            "com.embabel.agent.data.filter.InMemoryPropertyFilter" to listOf("com.embabel.agent.filter.InMemoryPropertyFilter"),
+            "com.embabel.agent.data.filter.ObjectFilter" to listOf("com.embabel.agent.filter.ObjectFilter"),
+            "com.embabel.agent.data.filter.PropertyFilter" to listOf("com.embabel.agent.filter.PropertyFilter"),
+            "com.embabel.agent.data.filter.PropertyFilter\$Companion" to listOf("com.embabel.agent.filter.PropertyFilter\$Companion"),
+            "com.embabel.agent.data.filter.PropertyFilter\$Eq" to listOf("com.embabel.agent.filter.PropertyFilter\$Eq"),
+            "com.embabel.agent.data.filter.LabelFilter" to
+                listOf("com.embabel.agent.rag.filter.EntityFilter", "com.embabel.agent.filter.EntityFilter"),
+            "com.embabel.agent.data.filter.LabelFilter\$Companion" to
+                listOf("com.embabel.agent.rag.filter.EntityFilter\$Companion", "com.embabel.agent.filter.EntityFilter\$Companion"),
+            "com.embabel.agent.data.filter.LabelFilter\$HasAnyLabel" to
+                listOf("com.embabel.agent.rag.filter.EntityFilter\$HasAnyLabel", "com.embabel.agent.filter.EntityFilter\$HasAnyLabel"),
+        ) + listOf(
+            "CoreSearchOperations",
+            "FilteringTextSearch",
+            "FilteringVectorSearch",
+            "FinderOperations",
+            "SearchOperations",
+            "TextQueryMode",
+            "TextSearch",
+            "TypeRetrievalOperations",
+            "VectorSearch",
+        ).associate {
+            "com.embabel.agent.data.search.$it" to listOf("com.embabel.agent.rag.service.$it", "com.embabel.agent.search.$it")
         }
 
-        @JvmStatic
-        fun fundamentalClassNames(): List<String> = listOf(
-            "com.embabel.agent.data.Datum",
-            "com.embabel.agent.data.Embeddable",
-            "com.embabel.agent.data.Embedded",
-            "com.embabel.agent.data.Retrievable",
-            "com.embabel.agent.data.RetrievableIdentifier",
-            "com.embabel.agent.data.RetrievableIdentifier\$Companion",
-            "com.embabel.agent.filter.EntityFilter",
-            "com.embabel.agent.filter.EntityFilter\$Companion",
-            "com.embabel.agent.filter.EntityFilter\$HasAnyLabel",
-            "com.embabel.agent.search.CoreSearchOperations",
-            "com.embabel.agent.search.FilteringTextSearch",
-            "com.embabel.agent.search.FilteringVectorSearch",
-            "com.embabel.agent.search.FinderOperations",
-            "com.embabel.agent.search.SearchOperations",
-            "com.embabel.agent.search.TextQueryMode",
-            "com.embabel.agent.search.TextSearch",
-            "com.embabel.agent.search.TypeRetrievalOperations",
-            "com.embabel.agent.search.VectorSearch",
-        )
+        /** Each entity class by its new name, with the names it had before. */
+        private val entityClasses: Map<String, List<String>> = linkedMapOf(
+            "com.embabel.agent.entity.filter.EntityPropertyFilter" to
+                listOf("com.embabel.agent.rag.filter.InMemoryPropertyFilter", "com.embabel.agent.entity.filter.InMemoryPropertyFilter"),
+            "com.embabel.agent.entity.filter.MatchesEntityFilterKt" to listOf("com.embabel.agent.rag.filter.EntityFilterKt"),
+        ) + listOf(
+            "model.NamedEntity",
+            "model.NamedEntity\$Companion",
+            "model.NamedEntityData",
+            "model.NamedEntityData\$Companion",
+            "model.NamedEntityInvocationHandler",
+            "model.Relationship",
+            "model.RelationshipDirection",
+            "model.RelationshipKt",
+            "model.RelationshipNavigator",
+            "model.SimpleNamedEntityData",
+            "service.NamedEntityDataRepository",
+            "service.NativeFinder",
+            "service.NativeFinder\$Companion",
+            "service.NoOpNativeFinder",
+            "service.RelationshipData",
+            "service.support.ChainedNativeFinder",
+            "service.support.InMemoryNamedEntityDataRepository",
+        ).associate { "com.embabel.agent.entity.$it" to listOf("com.embabel.agent.rag.$it") }
 
         @JvmStatic
-        fun entityClassNames(): List<String> = listOf(
-            "com.embabel.agent.entity.filter.InMemoryPropertyFilter",
-            "com.embabel.agent.entity.filter.MatchesEntityFilterKt",
-            "com.embabel.agent.entity.model.NamedEntity",
-            "com.embabel.agent.entity.model.NamedEntity\$Companion",
-            "com.embabel.agent.entity.model.NamedEntityData",
-            "com.embabel.agent.entity.model.NamedEntityData\$Companion",
-            "com.embabel.agent.entity.model.NamedEntityInvocationHandler",
-            "com.embabel.agent.entity.model.Relationship",
-            "com.embabel.agent.entity.model.RelationshipDirection",
-            "com.embabel.agent.entity.model.RelationshipKt",
-            "com.embabel.agent.entity.model.RelationshipNavigator",
-            "com.embabel.agent.entity.model.SimpleNamedEntityData",
-            "com.embabel.agent.entity.service.NamedEntityDataRepository",
-            "com.embabel.agent.entity.service.NativeFinder",
-            "com.embabel.agent.entity.service.NativeFinder\$Companion",
-            "com.embabel.agent.entity.service.NoOpNativeFinder",
-            "com.embabel.agent.entity.service.RelationshipData",
-            "com.embabel.agent.entity.service.support.ChainedNativeFinder",
-            "com.embabel.agent.entity.service.support.InMemoryNamedEntityDataRepository",
-        )
+        fun dataClassNames(): List<String> = dataClasses.keys.toList()
+
+        @JvmStatic
+        fun oldDataClassNames(): List<Arguments> =
+            dataClasses.flatMap { (name, oldNames) -> oldNames.map { Arguments.of(name, it) } }
+
+        @JvmStatic
+        fun entityClassNames(): List<String> = entityClasses.keys.toList()
+
+        @JvmStatic
+        fun oldEntityClassNames(): List<Arguments> =
+            entityClasses.flatMap { (name, oldNames) -> oldNames.map { Arguments.of(name, it) } }
     }
 }

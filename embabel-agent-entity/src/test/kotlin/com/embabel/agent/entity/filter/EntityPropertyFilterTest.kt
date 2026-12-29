@@ -16,9 +16,9 @@
 package com.embabel.agent.entity.filter
 
 import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
 import com.embabel.agent.entity.model.SimpleNamedEntityData
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.filter.PropertyFilter
 import com.embabel.common.core.types.SimilarityResult
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Nested
@@ -44,7 +44,7 @@ internal class FilterTestNote(
     override fun infoString(verbose: Boolean?, indent: Int): String = id
 }
 
-class InMemoryPropertyFilterTest {
+class EntityPropertyFilterTest {
 
     private val ada = SimpleNamedEntityData(
         id = "p1",
@@ -68,12 +68,12 @@ class InMemoryPropertyFilterTest {
             val map = mapOf<String, Any?>("source" to "wiki")
             val other = mapOf<String, Any?>("source" to "notes")
 
-            assertTrue(InMemoryPropertyFilter.matches(filter, map))
-            assertFalse(InMemoryPropertyFilter.matches(filter, other))
-            assertTrue(InMemoryPropertyFilter.matchesMetadata(filter, map))
-            assertFalse(InMemoryPropertyFilter.matchesMetadata(filter, other))
-            assertTrue(InMemoryPropertyFilter.matchesProperties(filter, map))
-            assertFalse(InMemoryPropertyFilter.matchesProperties(filter, other))
+            assertTrue(EntityPropertyFilter.matches(filter, map))
+            assertFalse(EntityPropertyFilter.matches(filter, other))
+            assertTrue(EntityPropertyFilter.matchesMetadata(filter, map))
+            assertFalse(EntityPropertyFilter.matchesMetadata(filter, other))
+            assertTrue(EntityPropertyFilter.matchesProperties(filter, map))
+            assertFalse(EntityPropertyFilter.matchesProperties(filter, other))
         }
     }
 
@@ -82,28 +82,28 @@ class InMemoryPropertyFilterTest {
 
         @Test
         fun `an entity is matched on its properties, not its metadata`() {
-            assertTrue(InMemoryPropertyFilter.matchesObject(PropertyFilter.gt("age", 30), ada))
-            assertFalse(InMemoryPropertyFilter.matchesObject(PropertyFilter.eq("source", "wiki"), ada))
+            assertTrue(EntityPropertyFilter.matchesObject(PropertyFilter.gt("age", 30), ada))
+            assertFalse(EntityPropertyFilter.matchesObject(PropertyFilter.eq("source", "wiki"), ada))
         }
 
         @Test
         fun `an entity is matched on its labels by a label filter`() {
-            assertTrue(InMemoryPropertyFilter.matchesObject(EntityFilter.hasAnyLabel("Person", "Place"), ada))
-            assertFalse(InMemoryPropertyFilter.matchesObject(EntityFilter.hasAnyLabel("Place"), ada))
+            assertTrue(EntityPropertyFilter.matchesObject(LabelFilter.hasAnyLabel("Person", "Place"), ada))
+            assertFalse(EntityPropertyFilter.matchesObject(LabelFilter.hasAnyLabel("Place"), ada))
         }
 
         @Test
         fun `a non-entity is matched on its properties by reflection`() {
-            assertTrue(InMemoryPropertyFilter.matchesObject(PropertyFilter.eq("topic", "graphs"), note))
-            assertTrue(InMemoryPropertyFilter.matchesObject(PropertyFilter.gte("pages", 12), note))
-            assertFalse(InMemoryPropertyFilter.matchesObject(PropertyFilter.lt("pages", 12), note))
+            assertTrue(EntityPropertyFilter.matchesObject(PropertyFilter.eq("topic", "graphs"), note))
+            assertTrue(EntityPropertyFilter.matchesObject(PropertyFilter.gte("pages", 12), note))
+            assertFalse(EntityPropertyFilter.matchesObject(PropertyFilter.lt("pages", 12), note))
         }
 
         @Test
         fun `a property whose getter fails reads as null and does not hide the others`() {
-            assertFalse(InMemoryPropertyFilter.matchesObject(PropertyFilter.eq("broken", "x"), note))
+            assertFalse(EntityPropertyFilter.matchesObject(PropertyFilter.eq("broken", "x"), note))
             assertTrue(
-                InMemoryPropertyFilter.matchesObject(
+                EntityPropertyFilter.matchesObject(
                     PropertyFilter.eq("topic", "graphs") and PropertyFilter.ne("broken", "x"),
                     note,
                 )
@@ -112,7 +112,7 @@ class InMemoryPropertyFilterTest {
 
         @Test
         fun `a label filter leaves a non-entity in`() {
-            assertTrue(InMemoryPropertyFilter.matchesObject(EntityFilter.hasAnyLabel("Place"), note))
+            assertTrue(EntityPropertyFilter.matchesObject(LabelFilter.hasAnyLabel("Place"), note))
         }
     }
 
@@ -123,17 +123,17 @@ class InMemoryPropertyFilterTest {
         fun `filterByMetadata keeps results whose metadata match, and all of them without a filter`() {
             val all = results<Retrievable>(ada, note)
 
-            assertEquals(listOf("p1"), InMemoryPropertyFilter.filterByMetadata(all, PropertyFilter.eq("source", "wiki")).map { it.match.id })
-            assertSame(all, InMemoryPropertyFilter.filterByMetadata(all, null))
+            assertEquals(listOf("p1"), EntityPropertyFilter.filterByMetadata(all, PropertyFilter.eq("source", "wiki")).map { it.match.id })
+            assertSame(all, EntityPropertyFilter.filterByMetadata(all, null))
         }
 
         @Test
         fun `filterByProperties keeps results whose properties match, and all of them without a filter`() {
             val all = results<Retrievable>(ada, note)
 
-            assertEquals(listOf("n1"), InMemoryPropertyFilter.filterByProperties(all, PropertyFilter.eq("topic", "graphs")).map { it.match.id })
-            assertEquals(listOf("p1"), InMemoryPropertyFilter.filterByProperties(all, PropertyFilter.eq("age", 36)).map { it.match.id })
-            assertSame(all, InMemoryPropertyFilter.filterByProperties(all, null))
+            assertEquals(listOf("n1"), EntityPropertyFilter.filterByProperties(all, PropertyFilter.eq("topic", "graphs")).map { it.match.id })
+            assertEquals(listOf("p1"), EntityPropertyFilter.filterByProperties(all, PropertyFilter.eq("age", 36)).map { it.match.id })
+            assertSame(all, EntityPropertyFilter.filterByProperties(all, null))
         }
 
         @Test
@@ -142,16 +142,16 @@ class InMemoryPropertyFilterTest {
 
             assertEquals(
                 listOf("n1"),
-                InMemoryPropertyFilter.filterResults(all, PropertyFilter.eq("source", "notes"), null).map { it.match.id },
+                EntityPropertyFilter.filterResults(all, PropertyFilter.eq("source", "notes"), null).map { it.match.id },
             )
             assertEquals(
                 listOf("p1", "n1"),
-                InMemoryPropertyFilter.filterResults(all, null, EntityFilter.hasAnyLabel("Person")).map { it.match.id },
+                EntityPropertyFilter.filterResults(all, null, LabelFilter.hasAnyLabel("Person")).map { it.match.id },
             )
             assertTrue(
-                InMemoryPropertyFilter.filterResults(all, PropertyFilter.eq("source", "wiki"), EntityFilter.hasAnyLabel("Place")).isEmpty()
+                EntityPropertyFilter.filterResults(all, PropertyFilter.eq("source", "wiki"), LabelFilter.hasAnyLabel("Place")).isEmpty()
             )
-            assertEquals(all, InMemoryPropertyFilter.filterResults(all, null, null))
+            assertEquals(all, EntityPropertyFilter.filterResults(all, null, null))
         }
 
         @Test
@@ -160,7 +160,7 @@ class InMemoryPropertyFilterTest {
 
             assertEquals(
                 listOf("p1"),
-                InMemoryPropertyFilter.filterResults(all, null, null, entitiesOnly = true).map { it.match.id },
+                EntityPropertyFilter.filterResults(all, null, null, entitiesOnly = true).map { it.match.id },
             )
         }
     }

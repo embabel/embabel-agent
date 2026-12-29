@@ -16,10 +16,10 @@
 package com.embabel.agent.rag.filter
 
 import com.embabel.agent.data.Retrievable
-import com.embabel.agent.entity.filter.InMemoryPropertyFilter
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.entity.filter.EntityPropertyFilter
 import com.embabel.agent.entity.model.SimpleNamedEntityData
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.filter.PropertyFilter
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.SimpleSimilaritySearchResult
@@ -28,12 +28,12 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
 /**
- * Covers the entity-aware and reflection-based matching paths of [InMemoryPropertyFilter].
+ * Covers the entity-aware and reflection-based matching paths of [EntityPropertyFilter].
  * Generic map matching and the metadata `filterResults` path are exercised in [PropertyFilterTest];
- * this focuses on [InMemoryPropertyFilter.matchesEntity], [InMemoryPropertyFilter.matchesObject],
+ * this focuses on [EntityPropertyFilter.matchesEntity], [EntityPropertyFilter.matchesObject],
  * and the per-family filter helpers.
  */
-class InMemoryPropertyFilterTest {
+class EntityPropertyFilterTest {
 
     private fun entity(
         id: String = "e1",
@@ -59,16 +59,16 @@ class InMemoryPropertyFilterTest {
         fun `matches delegates to the generic property filter`() {
             val filter = PropertyFilter.Eq("owner", "alice")
 
-            assertTrue(InMemoryPropertyFilter.matches(filter, mapOf("owner" to "alice")))
-            assertFalse(InMemoryPropertyFilter.matches(filter, mapOf("owner" to "bob")))
+            assertTrue(EntityPropertyFilter.matches(filter, mapOf("owner" to "alice")))
+            assertFalse(EntityPropertyFilter.matches(filter, mapOf("owner" to "bob")))
         }
 
         @Test
         fun `matchesProperties delegates to the generic property filter`() {
             val filter = PropertyFilter.Eq("owner", "alice")
 
-            assertTrue(InMemoryPropertyFilter.matchesProperties(filter, mapOf("owner" to "alice")))
-            assertFalse(InMemoryPropertyFilter.matchesProperties(filter, mapOf("owner" to "bob")))
+            assertTrue(EntityPropertyFilter.matchesProperties(filter, mapOf("owner" to "alice")))
+            assertFalse(EntityPropertyFilter.matchesProperties(filter, mapOf("owner" to "bob")))
         }
     }
 
@@ -79,23 +79,23 @@ class InMemoryPropertyFilterTest {
         fun `HasAnyLabel matches when the entity carries one of the labels`() {
             val entity = entity(labels = setOf("Person", "Customer"))
 
-            assertTrue(InMemoryPropertyFilter.matchesEntity(EntityFilter.hasAnyLabel("Customer"), entity))
-            assertTrue(InMemoryPropertyFilter.matchesEntity(EntityFilter.hasAnyLabel("Company", "Person"), entity))
+            assertTrue(EntityPropertyFilter.matchesEntity(LabelFilter.hasAnyLabel("Customer"), entity))
+            assertTrue(EntityPropertyFilter.matchesEntity(LabelFilter.hasAnyLabel("Company", "Person"), entity))
         }
 
         @Test
         fun `HasAnyLabel does not match when no label overlaps`() {
             val entity = entity(labels = setOf("Person"))
 
-            assertFalse(InMemoryPropertyFilter.matchesEntity(EntityFilter.hasAnyLabel("Company"), entity))
+            assertFalse(EntityPropertyFilter.matchesEntity(LabelFilter.hasAnyLabel("Company"), entity))
         }
 
         @Test
         fun `a non-label filter is evaluated against the entity properties`() {
             val entity = entity(properties = mapOf("owner" to "alice"))
 
-            assertTrue(InMemoryPropertyFilter.matchesEntity(PropertyFilter.Eq("owner", "alice"), entity))
-            assertFalse(InMemoryPropertyFilter.matchesEntity(PropertyFilter.Eq("owner", "bob"), entity))
+            assertTrue(EntityPropertyFilter.matchesEntity(PropertyFilter.Eq("owner", "alice"), entity))
+            assertFalse(EntityPropertyFilter.matchesEntity(PropertyFilter.Eq("owner", "bob"), entity))
         }
     }
 
@@ -106,15 +106,15 @@ class InMemoryPropertyFilterTest {
         fun `entities are routed through entity matching`() {
             val entity = entity(labels = setOf("Person"), properties = mapOf("owner" to "alice"))
 
-            assertTrue(InMemoryPropertyFilter.matchesObject(EntityFilter.hasAnyLabel("Person"), entity))
-            assertTrue(InMemoryPropertyFilter.matchesObject(PropertyFilter.Eq("owner", "alice"), entity))
-            assertFalse(InMemoryPropertyFilter.matchesObject(EntityFilter.hasAnyLabel("Company"), entity))
+            assertTrue(EntityPropertyFilter.matchesObject(LabelFilter.hasAnyLabel("Person"), entity))
+            assertTrue(EntityPropertyFilter.matchesObject(PropertyFilter.Eq("owner", "alice"), entity))
+            assertFalse(EntityPropertyFilter.matchesObject(LabelFilter.hasAnyLabel("Company"), entity))
         }
 
         @Test
         fun `an entity filter does not exclude a non-entity object`() {
             assertTrue(
-                InMemoryPropertyFilter.matchesObject(EntityFilter.hasAnyLabel("Person"), PlainDocument("alice", "active"))
+                EntityPropertyFilter.matchesObject(LabelFilter.hasAnyLabel("Person"), PlainDocument("alice", "active"))
             )
         }
 
@@ -122,9 +122,9 @@ class InMemoryPropertyFilterTest {
         fun `plain objects are matched by reflecting over their properties`() {
             val document = PlainDocument(owner = "alice", status = "active")
 
-            assertTrue(InMemoryPropertyFilter.matchesObject(PropertyFilter.Eq("owner", "alice"), document))
-            assertTrue(InMemoryPropertyFilter.matchesObject(PropertyFilter.Eq("status", "active"), document))
-            assertFalse(InMemoryPropertyFilter.matchesObject(PropertyFilter.Eq("owner", "bob"), document))
+            assertTrue(EntityPropertyFilter.matchesObject(PropertyFilter.Eq("owner", "alice"), document))
+            assertTrue(EntityPropertyFilter.matchesObject(PropertyFilter.Eq("status", "active"), document))
+            assertFalse(EntityPropertyFilter.matchesObject(PropertyFilter.Eq("owner", "bob"), document))
         }
     }
 
@@ -138,7 +138,7 @@ class InMemoryPropertyFilterTest {
                 SimpleSimilaritySearchResult(match = chunk("2", mapOf("owner" to "bob")), score = 0.8),
             )
 
-            assertEquals(results, InMemoryPropertyFilter.filterByMetadata(results, null))
+            assertEquals(results, EntityPropertyFilter.filterByMetadata(results, null))
         }
 
         @Test
@@ -148,7 +148,7 @@ class InMemoryPropertyFilterTest {
                 SimpleSimilaritySearchResult(match = chunk("2", mapOf("owner" to "bob")), score = 0.8),
             )
 
-            val filtered = InMemoryPropertyFilter.filterByMetadata(results, PropertyFilter.Eq("owner", "alice"))
+            val filtered = EntityPropertyFilter.filterByMetadata(results, PropertyFilter.Eq("owner", "alice"))
 
             assertEquals(1, filtered.size)
             assertEquals("1", filtered.single().match.id)
@@ -166,7 +166,7 @@ class InMemoryPropertyFilterTest {
             )
 
             // A null filter is a pass-through: every result is retained, unchanged and in order.
-            assertEquals(results, InMemoryPropertyFilter.filterByProperties(results, null))
+            assertEquals(results, EntityPropertyFilter.filterByProperties(results, null))
         }
 
         @Test
@@ -176,7 +176,7 @@ class InMemoryPropertyFilterTest {
                 SimpleSimilaritySearchResult(match = entity("2", properties = mapOf("owner" to "bob")), score = 0.8),
             )
 
-            val filtered = InMemoryPropertyFilter.filterByProperties(results, PropertyFilter.Eq("owner", "alice"))
+            val filtered = EntityPropertyFilter.filterByProperties(results, PropertyFilter.Eq("owner", "alice"))
 
             assertEquals(1, filtered.size)
             assertEquals("1", filtered.single().match.id)
@@ -193,10 +193,10 @@ class InMemoryPropertyFilterTest {
                 SimpleSimilaritySearchResult(match = entity("2", labels = setOf("Company")), score = 0.8),
             )
 
-            val filtered = InMemoryPropertyFilter.filterResults(
+            val filtered = EntityPropertyFilter.filterResults(
                 results,
                 metadataFilter = null,
-                entityFilter = EntityFilter.hasAnyLabel("Person"),
+                entityFilter = LabelFilter.hasAnyLabel("Person"),
             )
 
             assertEquals(1, filtered.size)
@@ -212,10 +212,10 @@ class InMemoryPropertyFilterTest {
                 SimpleSimilaritySearchResult(match = chunk("2"), score = 0.6),
             )
 
-            val filtered = InMemoryPropertyFilter.filterResults(
+            val filtered = EntityPropertyFilter.filterResults(
                 results,
                 metadataFilter = null,
-                entityFilter = EntityFilter.hasAnyLabel("Person"),
+                entityFilter = LabelFilter.hasAnyLabel("Person"),
             )
 
             assertEquals(listOf("1", "person", "2"), filtered.map { it.match.id })
@@ -229,10 +229,10 @@ class InMemoryPropertyFilterTest {
                 SimpleSimilaritySearchResult(match = entity("company", labels = setOf("Company")), score = 0.7),
             )
 
-            val filtered = InMemoryPropertyFilter.filterResults(
+            val filtered = EntityPropertyFilter.filterResults(
                 results,
                 metadataFilter = null,
-                entityFilter = EntityFilter.hasAnyLabel("Person"),
+                entityFilter = LabelFilter.hasAnyLabel("Person"),
                 entitiesOnly = true,
             )
 
@@ -256,10 +256,10 @@ class InMemoryPropertyFilterTest {
                 ),
             )
 
-            val filtered = InMemoryPropertyFilter.filterResults(
+            val filtered = EntityPropertyFilter.filterResults(
                 results,
                 metadataFilter = PropertyFilter.Eq("region", "us"),
-                entityFilter = EntityFilter.hasAnyLabel("Person"),
+                entityFilter = LabelFilter.hasAnyLabel("Person"),
             )
 
             assertEquals(1, filtered.size)
@@ -270,7 +270,7 @@ class InMemoryPropertyFilterTest {
 
 /**
  * A plain object (not a [com.embabel.agent.entity.model.NamedEntityData]) used to exercise the
- * reflection-based branch of [InMemoryPropertyFilter.matchesObject]. Declared at top level so its
+ * reflection-based branch of [EntityPropertyFilter.matchesObject]. Declared at top level so its
  * properties are reachable via reflection.
  */
 internal data class PlainDocument(val owner: String, val status: String)

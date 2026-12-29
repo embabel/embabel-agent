@@ -16,7 +16,7 @@
 package com.embabel.agent.data
 
 /**
- * Identifier for any [Retrievable] (Chunk, NamedEntity, etc.).
+ * Identifier for any [Retrievable] (a chunk, an entity, etc.).
  * Ensures that ids don't need to be globally unique by namespacing them with a type/label.
  *
  * @param id The unique identifier within its type.
@@ -28,9 +28,6 @@ data class RetrievableIdentifier(
 ) {
 
     companion object {
-
-        fun forChunk(id: String) =
-            RetrievableIdentifier(id = id, type = "Chunk")
 
         fun forUser(id: String) =
             RetrievableIdentifier(id = id, type = "User")

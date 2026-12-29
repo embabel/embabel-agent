@@ -23,36 +23,6 @@ import org.junit.jupiter.api.Test
 class RetrievableIdentifierCompanionTest {
 
     @Test
-    fun `forChunk should create identifier with Chunk type`() {
-        // Arrange & Act
-        val identifier = RetrievableIdentifier.forChunk("chunk-123")
-
-        // Assert
-        assertEquals("chunk-123", identifier.id)
-        assertEquals("Chunk", identifier.type)
-    }
-
-    @Test
-    fun `forChunk should handle empty id`() {
-        // Arrange & Act
-        val identifier = RetrievableIdentifier.forChunk("")
-
-        // Assert
-        assertEquals("", identifier.id)
-        assertEquals("Chunk", identifier.type)
-    }
-
-    @Test
-    fun `forChunk should handle special characters in id`() {
-        // Arrange & Act
-        val identifier = RetrievableIdentifier.forChunk("chunk-123-@#$")
-
-        // Assert
-        assertEquals("chunk-123-@#$", identifier.id)
-        assertEquals("Chunk", identifier.type)
-    }
-
-    @Test
     fun `forUser should create identifier with User type`() {
         // Arrange & Act
         val identifier = RetrievableIdentifier.forUser("user-456")
@@ -159,17 +129,6 @@ class RetrievableIdentifierCompanionTest {
     }
 
     @Test
-    fun `forChunk should create distinct instances`() {
-        // Arrange & Act
-        val id1 = RetrievableIdentifier.forChunk("chunk-1")
-        val id2 = RetrievableIdentifier.forChunk("chunk-2")
-
-        // Assert
-        assertNotEquals(id1, id2)
-        assertNotSame(id1, id2)
-    }
-
-    @Test
     fun `forUser should create distinct instances`() {
         // Arrange & Act
         val id1 = RetrievableIdentifier.forUser("user-1")
@@ -178,19 +137,6 @@ class RetrievableIdentifierCompanionTest {
         // Assert
         assertNotEquals(id1, id2)
         assertNotSame(id1, id2)
-    }
-
-    @Test
-    fun `forChunk and forUser should have different types`() {
-        // Arrange & Act
-        val chunkId = RetrievableIdentifier.forChunk("id-123")
-        val userId = RetrievableIdentifier.forUser("id-123")
-
-        // Assert
-        assertEquals("id-123", chunkId.id)
-        assertEquals("id-123", userId.id)
-        assertNotEquals(chunkId.type, userId.type)
-        assertNotEquals(chunkId, userId)
     }
 
     @Test
@@ -211,7 +157,6 @@ class RetrievableIdentifierCompanionTest {
     @Test
     fun `companion methods should return RetrievableIdentifier instances`() {
         // Arrange & Act
-        val chunk = RetrievableIdentifier.forChunk("test")
         val user = RetrievableIdentifier.forUser("test")
         val retrievable = mockk<Retrievable>()
         every { retrievable.id } returns "test"
@@ -219,7 +164,6 @@ class RetrievableIdentifierCompanionTest {
         val from = RetrievableIdentifier.from(retrievable)
 
         // Assert
-        assertTrue(chunk is RetrievableIdentifier)
         assertTrue(user is RetrievableIdentifier)
         assertTrue(from is RetrievableIdentifier)
     }

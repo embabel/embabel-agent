@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.search
+package com.embabel.agent.data.search
 
 import com.embabel.agent.data.Retrievable
 import com.embabel.common.core.types.SimilarityResult
@@ -54,10 +54,10 @@ class TextQueryModeTest {
 
     @Test
     @DisplayName("a store that declares nothing still describes its syntax to the model")
-    fun `luceneSyntaxNotes defaults to empty rather than failing`() {
+    fun `querySyntaxNotes defaults to empty rather than failing`() {
         // The tool description is composed from this. A minimal implementation must not be the
         // reason the search tool cannot be built.
-        assertEquals("", (object : Bare() {}).luceneSyntaxNotes)
+        assertEquals("", (object : Bare() {}).querySyntaxNotes)
     }
 
     @Test

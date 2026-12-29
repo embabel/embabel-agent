@@ -22,6 +22,7 @@
     </properties>
 
     <modules>
+        <module>embabel-agent-data</module>
         <module>embabel-agent-api</module>
         <module>embabel-agent-systemone</module>
         <module>embabel-agent-typesafe</module>

@@ -17,11 +17,21 @@ package com.embabel.agent.rag.compat
 
 import com.embabel.agent.core.DataDictionary
 import com.embabel.agent.data.Datum
-import com.embabel.agent.data.Embeddable
-import com.embabel.agent.data.Embedded
 import com.embabel.agent.data.Retrievable
 import com.embabel.agent.data.RetrievableIdentifier
-import com.embabel.agent.entity.filter.InMemoryPropertyFilter
+import com.embabel.agent.data.embedding.Embeddable
+import com.embabel.agent.data.embedding.Embedded
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.search.CoreSearchOperations
+import com.embabel.agent.data.search.FilteringTextSearch
+import com.embabel.agent.data.search.FilteringVectorSearch
+import com.embabel.agent.data.search.FinderOperations
+import com.embabel.agent.data.search.SearchOperations
+import com.embabel.agent.data.search.TextQueryMode
+import com.embabel.agent.data.search.TextSearch
+import com.embabel.agent.data.search.TypeRetrievalOperations
+import com.embabel.agent.data.search.VectorSearch
+import com.embabel.agent.entity.filter.EntityPropertyFilter
 import com.embabel.agent.entity.filter.matchesEntityFilter
 import com.embabel.agent.entity.model.NamedEntity
 import com.embabel.agent.entity.model.NamedEntityData
@@ -36,18 +46,8 @@ import com.embabel.agent.entity.service.NativeFinder
 import com.embabel.agent.entity.service.RelationshipData
 import com.embabel.agent.entity.service.support.ChainedNativeFinder
 import com.embabel.agent.entity.service.support.InMemoryNamedEntityDataRepository
-import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.ContentElement
-import com.embabel.agent.search.CoreSearchOperations
-import com.embabel.agent.search.FilteringTextSearch
-import com.embabel.agent.search.FilteringVectorSearch
-import com.embabel.agent.search.FinderOperations
-import com.embabel.agent.search.SearchOperations
-import com.embabel.agent.search.TextQueryMode
-import com.embabel.agent.search.TextSearch
-import com.embabel.agent.search.TypeRetrievalOperations
-import com.embabel.agent.search.VectorSearch
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -66,8 +66,8 @@ interface CompatPerson : NamedEntity {
 }
 
 /**
- * Code in rag-core and its users reaches the fundamental types by their com.embabel.agent.{data,
- * search,filter} names in embabel-agent-api, and the entity types by their com.embabel.agent.entity
+ * Code in rag-core and its users reaches the fundamental types by their com.embabel.agent.data
+ * names in embabel-agent-data, and the entity types by their com.embabel.agent.entity
  * names. This file compiles only if every one of them is there.
  */
 class MovedEntityTypesTest {
@@ -114,12 +114,12 @@ class MovedEntityTypesTest {
         }
 
         @Test
-        fun `entity filters, top-level functions and companion members resolve`() {
+        fun `label filters, top-level functions and companion members resolve`() {
             val data = entity("p1", "Ada", "CompatPerson")
-            val filter: EntityFilter = EntityFilter.HasAnyLabel("CompatPerson")
+            val filter: LabelFilter = LabelFilter.HasAnyLabel("CompatPerson")
 
             assertTrue(data.matchesEntityFilter(filter))
-            assertTrue(InMemoryPropertyFilter.matchesEntity(filter, data))
+            assertTrue(EntityPropertyFilter.matchesEntity(filter, data))
             assertTrue(ENTITY_LABEL in data.labels())
             assertEquals("HAS_EMPLOYER", deriveRelationshipName("getEmployer"))
         }
@@ -137,6 +137,7 @@ class MovedEntityTypesTest {
             assertNotNull(Embedded::class.java)
             assertNotEquals(Retrievable::class.java.protectionDomain.codeSource, Chunk::class.java.protectionDomain.codeSource)
             assertNull(NativeFinder.NONE.findById("x", CompatPerson::class.java))
+            assertEquals(RetrievableIdentifier("c1", "Chunk"), Chunk.identifier("c1"))
         }
     }
 }

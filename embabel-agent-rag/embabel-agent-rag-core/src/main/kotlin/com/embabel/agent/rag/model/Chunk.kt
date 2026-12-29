@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.rag.model
 
+import com.embabel.agent.data.RetrievableIdentifier
 import com.embabel.common.util.indent
 import java.util.*
 
@@ -135,6 +136,13 @@ interface Chunk : Source, HierarchicalContentElement {
         )
 
     companion object {
+
+        /**
+         * Identifier of the chunk with the given id: its type is "Chunk".
+         */
+        @JvmStatic
+        fun identifier(id: String): RetrievableIdentifier =
+            RetrievableIdentifier(id = id, type = "Chunk")
 
         operator fun invoke(
             id: String,

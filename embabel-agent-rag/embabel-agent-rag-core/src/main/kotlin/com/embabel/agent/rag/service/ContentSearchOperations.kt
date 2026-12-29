@@ -16,11 +16,11 @@
 package com.embabel.agent.rag.service
 
 import com.embabel.agent.data.Retrievable
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.filter.PropertyFilter
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.data.search.SearchOperations
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.ContentElement
-import com.embabel.agent.search.SearchOperations
 import com.embabel.common.core.types.SimilarityResult
 
 interface RegexSearchOperations : SearchOperations {
@@ -51,7 +51,7 @@ interface FilteringRegexSearch : RegexSearchOperations {
      * @param topK maximum number of results to return
      * @param clazz the type of Retrievable to search for
      * @param metadataFilter filter on metadata properties (e.g., source, ingestion date)
-     * @param entityFilter filter on object properties (e.g., entity fields) and labels
+     * @param labelFilter filter on the labels of the results
      * @return matching results
      */
     fun <T : Retrievable> regexSearchWithFilter(
@@ -59,7 +59,7 @@ interface FilteringRegexSearch : RegexSearchOperations {
         topK: Int,
         clazz: Class<T>,
         metadataFilter: PropertyFilter? = null,
-        entityFilter: EntityFilter? = null,
+        labelFilter: LabelFilter? = null,
     ): List<SimilarityResult<T>>
 }
 

@@ -15,8 +15,8 @@
  */
 package com.embabel.agent.rag.filter
 
-import com.embabel.agent.entity.filter.InMemoryPropertyFilter
-import com.embabel.agent.filter.PropertyFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.entity.filter.EntityPropertyFilter
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.common.core.types.SimpleSimilaritySearchResult
 import org.junit.jupiter.api.Assertions.*
@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test
 
 /**
  * RAG-specific PropertyFilter tests.
- * Generic matching, DSL, and operator tests are in embabel-agent-api PropertyFilterTest.
+ * Generic matching, DSL, and operator tests are in embabel-agent-data PropertyFilterTest.
  */
 class PropertyFilterTest {
 
@@ -39,7 +39,7 @@ class PropertyFilterTest {
                 createResult("2", mapOf("owner" to "bob"))
             )
 
-            val filtered = InMemoryPropertyFilter.filterResults(results, null, null)
+            val filtered = EntityPropertyFilter.filterResults(results, null, null)
 
             assertEquals(2, filtered.size)
         }
@@ -53,7 +53,7 @@ class PropertyFilterTest {
             )
             val filter = PropertyFilter.Eq("owner", "alice")
 
-            val filtered = InMemoryPropertyFilter.filterResults(results, filter, null)
+            val filtered = EntityPropertyFilter.filterResults(results, filter, null)
 
             assertEquals(2, filtered.size)
             assertTrue(filtered.all { it.match.id == "1" || it.match.id == "3" })
@@ -68,7 +68,7 @@ class PropertyFilterTest {
             )
             val filter = PropertyFilter.Eq("owner", "alice")
 
-            val filtered = InMemoryPropertyFilter.filterResults(results, filter, null)
+            val filtered = EntityPropertyFilter.filterResults(results, filter, null)
 
             assertEquals(2, filtered.size)
             assertEquals("1", filtered[0].match.id)

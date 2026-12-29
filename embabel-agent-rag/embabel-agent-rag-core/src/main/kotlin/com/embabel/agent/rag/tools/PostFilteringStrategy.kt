@@ -17,8 +17,8 @@ package com.embabel.agent.rag.tools
 
 import com.embabel.agent.data.Datum
 import com.embabel.agent.data.Retrievable
-import com.embabel.agent.entity.filter.InMemoryPropertyFilter
-import com.embabel.agent.filter.PropertyFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.entity.filter.EntityPropertyFilter
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 
@@ -113,7 +113,7 @@ internal object PostFilteringSearch {
             request.similarityThreshold,
             inflatedTopK
         )
-        return InMemoryPropertyFilter.filterResults(search(inflatedRequest), metadataFilter, entityFilter, entitiesOnly)
+        return EntityPropertyFilter.filterResults(search(inflatedRequest), metadataFilter, entityFilter, entitiesOnly)
             .take(request.topK)
     }
 
@@ -136,7 +136,7 @@ internal object PostFilteringSearch {
         search: (Int) -> List<SimilarityResult<T>>,
     ): List<SimilarityResult<T>> where T : Datum, T : Retrievable {
         val inflatedTopK = inflationStrategy.inflate(topK)
-        return InMemoryPropertyFilter.filterResults(search(inflatedTopK), metadataFilter, entityFilter, entitiesOnly)
+        return EntityPropertyFilter.filterResults(search(inflatedTopK), metadataFilter, entityFilter, entitiesOnly)
             .take(topK)
     }
 }

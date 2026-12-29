@@ -16,8 +16,8 @@
 package com.embabel.agent.rag.service
 
 import com.embabel.agent.data.Retrievable
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.filter.PropertyFilter
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.common.core.types.SimilarityResult
 import org.junit.jupiter.api.Assertions.*
@@ -38,9 +38,9 @@ private class RecordingSearch : FilteringRegexSearch, SectionReader {
         topK: Int,
         clazz: Class<T>,
         metadataFilter: PropertyFilter?,
-        entityFilter: EntityFilter?,
+        labelFilter: LabelFilter?,
     ): List<SimilarityResult<T>> {
-        calls += listOf(regex.pattern, topK, clazz, metadataFilter, entityFilter)
+        calls += listOf(regex.pattern, topK, clazz, metadataFilter, labelFilter)
         return emptyList()
     }
 

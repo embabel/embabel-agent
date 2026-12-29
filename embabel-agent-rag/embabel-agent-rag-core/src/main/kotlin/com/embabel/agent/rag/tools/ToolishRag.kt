@@ -21,20 +21,20 @@ import com.embabel.agent.api.reference.prefixedTools
 import com.embabel.agent.api.tool.DelegatingTool
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.progressive.UnfoldingTool
-import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.filter.EntityFilter
-import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.data.Retrievable
-import com.embabel.agent.search.FinderOperations
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.data.search.FinderOperations
+import com.embabel.agent.data.search.SearchOperations
+import com.embabel.agent.data.search.TextSearch
+import com.embabel.agent.data.search.VectorSearch
+import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.service.RegexSearchOperations
 import com.embabel.agent.rag.service.ResultExpander
 import com.embabel.agent.rag.service.RetrievableResultsFormatter
-import com.embabel.agent.search.SearchOperations
 import com.embabel.agent.rag.service.SectionReader
 import com.embabel.agent.rag.service.SimilarityResults
 import com.embabel.agent.rag.service.SimpleRetrievableResultsFormatter
-import com.embabel.agent.search.TextSearch
-import com.embabel.agent.search.VectorSearch
 import com.embabel.common.ai.prompt.PromptContributor
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
@@ -85,8 +85,7 @@ fun interface ResultsListener {
  * @param metadataFilter optional filter applied to [com.embabel.agent.data.Datum.metadata].
  * Useful for multi-tenant scenarios where searches should be scoped to a specific owner.
  * The filter is applied transparently - the LLM does not see or control it.
- * @param entityFilter optional filter applied to object properties
- * (e.g., [com.embabel.agent.entity.model.NamedEntityData.properties] or typed entity fields).
+ * @param entityFilter optional filter applied to the labels of the results.
  * The filter is applied transparently - the LLM does not see or control it.
  * @param entitiesOnly whether searches should exclude non-entity results such as chunks.
  */
@@ -101,7 +100,7 @@ data class ToolishRag @JvmOverloads constructor(
     val hints: List<PromptContributor> = listOf(),
     val listener: ResultsListener? = null,
     val metadataFilter: PropertyFilter? = null,
-    val entityFilter: EntityFilter? = null,
+    val entityFilter: LabelFilter? = null,
     val maxZoomOutChars: Int = ResultExpanderTools.DEFAULT_MAX_ZOOM_OUT_CHARS,
     val maxReadSectionChars: Int = SectionReadingTools.DEFAULT_MAX_READ_SECTION_CHARS,
     /**
@@ -174,7 +173,7 @@ data class ToolishRag @JvmOverloads constructor(
                         textSearch = searchOperations,
                         searchFor = textSearchFor,
                         metadataFilter = metadataFilter,
-                        entityFilter = entityFilter,
+                        labelFilter = entityFilter,
                         resultsListener = listener,
                         searchDefaults = searchDefaults,
                         resultExpander = searchOperations as? ResultExpander,
@@ -197,7 +196,7 @@ data class ToolishRag @JvmOverloads constructor(
                     RegexSearchTools(
                         regexSearch = searchOperations,
                         metadataFilter = metadataFilter,
-                        entityFilter = entityFilter,
+                        labelFilter = entityFilter,
                         resultsListener = listener,
                         entitiesOnly = entitiesOnly,
                         formatter = formatter,
@@ -274,11 +273,11 @@ data class ToolishRag @JvmOverloads constructor(
         copy(metadataFilter = filter)
 
     /**
-     * Set an entity filter to apply to all searches.
-     * Filters on object properties (e.g., entity fields) and labels rather than metadata.
+     * Set a label filter to apply to all searches.
+     * Filters on labels rather than metadata.
      * The filter is applied transparently - the LLM does not see or control it.
      */
-    fun withEntityFilter(filter: EntityFilter): ToolishRag =
+    fun withEntityFilter(filter: LabelFilter): ToolishRag =
         copy(entityFilter = filter)
 
     /**
