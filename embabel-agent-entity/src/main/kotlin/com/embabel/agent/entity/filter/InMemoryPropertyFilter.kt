@@ -15,12 +15,12 @@
  */
 package com.embabel.agent.entity.filter
 
+import com.embabel.agent.data.Datum
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.entity.model.NamedEntityData
+import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.filter.InMemoryPropertyFilter as GenericPropertyFilter
 import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.filter.EntityFilter
-import com.embabel.agent.rag.model.Datum
-import com.embabel.agent.rag.model.Retrievable
 import com.embabel.common.core.types.SimilarityResult
 import kotlin.reflect.full.memberProperties
 

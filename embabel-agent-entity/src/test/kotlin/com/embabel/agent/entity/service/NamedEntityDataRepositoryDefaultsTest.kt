@@ -17,6 +17,8 @@ package com.embabel.agent.entity.service
 
 import com.embabel.agent.core.DataDictionary
 import com.embabel.agent.core.JvmType
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.RetrievableIdentifier
 import com.embabel.agent.entity.model.NamedEntity
 import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.entity.model.RelationshipDirection
@@ -24,11 +26,9 @@ import com.embabel.agent.entity.model.SimpleNamedEntityData
 import com.embabel.agent.entity.model.TestPerson
 import com.embabel.agent.entity.model.TestPersonWithAge
 import com.embabel.agent.entity.service.support.InMemoryNamedEntityDataRepository
+import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.filter.EntityFilter
-import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.service.FinderOperations
-import com.embabel.agent.rag.service.RetrievableIdentifier
+import com.embabel.agent.search.FinderOperations
 import com.embabel.common.ai.model.EmbeddingService
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 import io.mockk.every

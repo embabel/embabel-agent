@@ -16,9 +16,9 @@
 package com.embabel.agent.entity.service;
 
 import com.embabel.agent.core.DataDictionary;
+import com.embabel.agent.data.RetrievableIdentifier;
 import com.embabel.agent.entity.model.*;
 import com.embabel.agent.entity.service.support.InMemoryNamedEntityDataRepository;
-import com.embabel.agent.rag.service.RetrievableIdentifier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 

@@ -15,7 +15,7 @@
  */
 package com.embabel.agent.entity.model
 
-import com.embabel.agent.rag.service.RetrievableIdentifier
+import com.embabel.agent.data.RetrievableIdentifier
 
 /**
  * Provides relationship navigation capability for [NamedEntityInvocationHandler].

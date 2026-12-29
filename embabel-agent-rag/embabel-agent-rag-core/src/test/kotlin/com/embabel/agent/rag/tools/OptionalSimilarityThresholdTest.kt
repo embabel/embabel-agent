@@ -17,9 +17,9 @@ package com.embabel.agent.rag.tools
 
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.service.CoreSearchOperations
-import com.embabel.agent.rag.service.TextSearch
-import com.embabel.agent.rag.service.VectorSearch
+import com.embabel.agent.search.CoreSearchOperations
+import com.embabel.agent.search.TextSearch
+import com.embabel.agent.search.VectorSearch
 import com.embabel.common.core.types.SimpleSimilaritySearchResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 import io.mockk.every

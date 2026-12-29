@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.rag.model
 
+import com.embabel.agent.data.Retrievable
 import com.embabel.common.util.indent
 import java.util.*
 

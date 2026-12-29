@@ -16,6 +16,7 @@
 package com.embabel.agent.rag.lucene
 
 import com.embabel.agent.api.common.primitive.KeywordExtractor
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.rag.ingestion.ChunkTransformer
 import com.embabel.agent.rag.ingestion.ContentChunker
 import com.embabel.agent.rag.ingestion.ContentChunker.Companion.CONTAINER_SECTION_ID
@@ -31,8 +32,6 @@ import com.embabel.agent.rag.model.MaterializedDocument
 import com.embabel.agent.rag.model.NavigableContainerSection
 import com.embabel.agent.rag.model.NavigableDocument
 import com.embabel.agent.rag.model.NavigableSection
-import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.service.CoreSearchOperations
 import com.embabel.agent.rag.service.RagRequest
 import com.embabel.agent.rag.service.ResultExpander
 import com.embabel.agent.rag.service.support.Bm25Normalization
@@ -40,6 +39,7 @@ import com.embabel.agent.rag.service.support.RagFacetResults
 import com.embabel.agent.rag.service.support.VectorMath
 import com.embabel.agent.rag.store.AbstractChunkingContentElementRepository
 import com.embabel.agent.rag.store.DocumentDeletionResult
+import com.embabel.agent.search.CoreSearchOperations
 import com.embabel.common.ai.model.EmbeddingService
 import com.embabel.common.core.types.HasInfoString
 import com.embabel.common.core.types.SimilarityResult

@@ -15,7 +15,7 @@
  */
 package com.embabel.agent.rag.service.support
 
-import com.embabel.agent.rag.model.Retrievable
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.rag.service.RetrievableResultsFormatter
 import com.embabel.agent.rag.service.SimilarityResults
 import com.embabel.common.ai.model.TokenCountEstimator

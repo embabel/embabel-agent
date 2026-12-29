@@ -50,7 +50,7 @@ val excluded = !eq("status", "deleted")
 Filters entities that have at least one of the specified labels:
 
 ```kotlin
-import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.rag.filter.PropertyFilter.Companion.eq
 import com.embabel.agent.rag.filter.PropertyFilter.Companion.gte
 
@@ -103,7 +103,7 @@ val results = repository.textSearch(
 ### With ToolishRag
 
 ```kotlin
-import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.filter.EntityFilter
 
 val rag = ToolishRag(
     name = "people-search",

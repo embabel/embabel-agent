@@ -15,10 +15,10 @@
  */
 package com.embabel.agent.rag.store
 
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.rag.ingestion.RetrievableEnhancer
 import com.embabel.agent.rag.model.ContentRoot
 import com.embabel.agent.rag.model.NavigableDocument
-import com.embabel.agent.rag.model.Retrievable
 
 /**
  * Result of successfully deleting the content root with the given uri

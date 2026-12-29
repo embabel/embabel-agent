@@ -13,9 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.rag.service
+package com.embabel.agent.data
 
-import com.embabel.agent.rag.model.Retrievable
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.*

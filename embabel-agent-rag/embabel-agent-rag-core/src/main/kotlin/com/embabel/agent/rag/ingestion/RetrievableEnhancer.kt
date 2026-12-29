@@ -15,7 +15,7 @@
  */
 package com.embabel.agent.rag.ingestion
 
-import com.embabel.agent.rag.model.Retrievable
+import com.embabel.agent.data.Retrievable
 
 /**
  * Allow enhancement of retrievable objects when they are stored,

@@ -15,6 +15,8 @@
  */
 package com.embabel.agent.rag.model
 
+import com.embabel.agent.data.Datum
+
 /**
  * Supertype for all content elements.
  */

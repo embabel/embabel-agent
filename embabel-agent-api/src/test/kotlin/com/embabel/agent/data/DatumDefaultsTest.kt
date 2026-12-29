@@ -13,9 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.rag.model
+package com.embabel.agent.data
 
-import com.embabel.agent.entity.model.TestPerson
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -35,13 +34,6 @@ class DatumDefaultsTest {
             mapOf("id" to "c1", "uri" to "https://example.com/a", "page" to 3),
             paragraph.propertiesToPersist(),
         )
-    }
-
-    @Test
-    fun `propertiesToPersist of a NamedEntity keeps its null uri`() {
-        val person = TestPerson(id = "p1", name = "Ada", description = "A person")
-
-        assertEquals(mapOf("id" to "p1", "uri" to null), person.propertiesToPersist())
     }
 
     @Test

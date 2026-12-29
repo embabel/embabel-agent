@@ -17,7 +17,7 @@ package com.embabel.agent.entity.model
 
 import com.embabel.agent.core.DataDictionary
 import com.embabel.agent.core.JvmType
-import com.embabel.agent.rag.model.Retrievable
+import com.embabel.agent.data.Retrievable
 import com.embabel.common.core.types.NamedAndDescribed
 import com.embabel.common.util.indent
 import org.slf4j.LoggerFactory

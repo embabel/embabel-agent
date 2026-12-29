@@ -15,8 +15,8 @@
  */
 package com.embabel.agent.rag.service.support
 
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.model.Retrievable
 import com.embabel.agent.rag.service.RagRequest
 import org.junit.jupiter.api.*
 import org.junit.jupiter.api.Assertions.*

@@ -15,11 +15,11 @@
  */
 package com.embabel.agent.rag.service.support
 
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.ChunkStructure
-import com.embabel.agent.rag.model.Retrievable
 import com.embabel.agent.rag.service.RegexSearchOperations
-import com.embabel.agent.rag.service.TextSearch
+import com.embabel.agent.search.TextSearch
 import com.embabel.agent.tools.file.FileTools
 import com.embabel.agent.tools.file.globMatcher
 import com.embabel.common.core.types.SimilarityResult

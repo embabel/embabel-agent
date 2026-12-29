@@ -15,10 +15,11 @@
  */
 package com.embabel.agent.rag.compat
 
+import com.embabel.agent.core.JvmType
+import com.embabel.agent.data.Datum
 import com.embabel.agent.entity.model.NamedEntity
 import com.embabel.agent.rag.model.Chunk
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -29,18 +30,23 @@ import java.net.URL
 import java.util.jar.JarFile
 
 /**
- * Where each class that left rag-core for embabel-agent-entity now loads from, on a classpath that
- * asks only for rag-core. The fundamental types keep the names that jars compiled against rag-core
- * 1.5.6 and earlier use. The entity types live under com.embabel.agent.entity. ContentElement is
- * back in rag-core. Each class loads from exactly one place.
+ * Where each class that left rag-core now loads from, on a classpath that asks only for rag-core.
+ * The fundamental types are in embabel-agent-api under com.embabel.agent.{data,search,filter}, the
+ * entity types in embabel-agent-entity under com.embabel.agent.entity, and ContentElement is in
+ * rag-core. Each class loads from exactly one place, and none loads by its 1.5.x name.
  */
 class MovedEntityClassesLoadTest {
 
     @ParameterizedTest
     @MethodSource("fundamentalClassNames")
-    fun `fundamental class loads by its original name from embabel-agent-entity`(name: String) {
-        assertLoadsOnceFrom(entityCodeSource, name)
-        assertNotEquals(ragCoreCodeSource, entityCodeSource)
+    fun `fundamental class loads by its new name from embabel-agent-api`(name: String) {
+        assertLoadsOnceFrom(apiCodeSource, name)
+    }
+
+    @ParameterizedTest
+    @MethodSource("fundamentalClassNames")
+    fun `fundamental class no longer loads by its rag name`(name: String) {
+        assertNotLoadable(oldFundamentalName(name))
     }
 
     @ParameterizedTest
@@ -52,19 +58,26 @@ class MovedEntityClassesLoadTest {
     @ParameterizedTest
     @MethodSource("entityClassNames")
     fun `entity class no longer loads by its rag name`(name: String) {
-        val ragName = name.replace("com.embabel.agent.entity.", "com.embabel.agent.rag.")
-
-        assertThrows(ClassNotFoundException::class.java) { Class.forName(ragName, false, javaClass.classLoader) }
+        assertNotLoadable(name.replace("com.embabel.agent.entity.", "com.embabel.agent.rag."))
     }
 
     @Test
-    fun `embabel-agent-entity holds no rag class but the fundamental ones`() {
-        val fundamentals = fundamentalClassNames().map { it.substringBefore('$') }.toSet()
-        val ragClasses = classNamesIn(entityCodeSource.toURI().let(::File))
-            .filter { it.startsWith("com.embabel.agent.rag.") }
+    fun `embabel-agent-entity holds no rag class`() {
+        val classes = classNamesIn(entityCodeSource)
 
-        assertTrue(ragClasses.isNotEmpty())
-        assertEquals(emptyList<String>(), ragClasses.filter { it.substringBefore('$') !in fundamentals })
+        assertTrue(classes.isNotEmpty())
+        assertEquals(emptyList<String>(), classes.filter { it.startsWith("com.embabel.agent.rag.") })
+    }
+
+    @Test
+    fun `embabel-agent-api names no rag or entity class`() {
+        val references = classFilesIn(apiCodeSource)
+            .flatMap { (name, bytes) ->
+                val text = String(bytes, Charsets.ISO_8859_1)
+                upwardPrefixes.filter { it in text }.map { "$name -> $it" }
+            }
+
+        assertEquals(listOf("${JvmType::class.java.name} -> com.embabel.agent.entity"), references)
     }
 
     @Test
@@ -80,41 +93,72 @@ class MovedEntityClassesLoadTest {
         assertEquals(1, loader.getResources(name.replace('.', '/') + ".class").toList().size)
     }
 
-    private fun classNamesIn(root: File): List<String> {
-        val paths = if (root.isDirectory) {
-            root.walk().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.toList()
+    private fun assertNotLoadable(name: String) {
+        assertThrows(ClassNotFoundException::class.java) { Class.forName(name, false, javaClass.classLoader) }
+    }
+
+    private fun classNamesIn(codeSource: URL): List<String> = classFilesIn(codeSource).map { it.first }
+
+    private fun classFilesIn(codeSource: URL): List<Pair<String, ByteArray>> {
+        val root = File(codeSource.toURI())
+        val files = if (root.isDirectory) {
+            root.walk().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath to it.readBytes() }.toList()
         } else {
-            JarFile(root).use { jar -> jar.entries().toList().map { it.name } }
+            JarFile(root).use { jar ->
+                jar.entries().toList().filter { !it.isDirectory }.map { it.name to jar.getInputStream(it).readBytes() }
+            }
         }
-        return paths.filter { it.endsWith(".class") }.map { it.removeSuffix(".class").replace('/', '.') }
+        return files.filter { it.first.endsWith(".class") }
+            .map { it.first.removeSuffix(".class").replace('/', '.') to it.second }
     }
 
     companion object {
+
+        private val apiCodeSource = Datum::class.java.protectionDomain.codeSource.location
 
         private val entityCodeSource = NamedEntity::class.java.protectionDomain.codeSource.location
 
         private val ragCoreCodeSource = Chunk::class.java.protectionDomain.codeSource.location
 
+        /**
+         * How a class file names a rag or entity class: internal names in its constant pool, or
+         * dotted names in its string constants.
+         */
+        private val upwardPrefixes = listOf(
+            "com/embabel/agent/rag",
+            "com/embabel/agent/entity",
+            "com.embabel.agent.rag",
+            "com.embabel.agent.entity",
+        )
+
+        private fun oldFundamentalName(name: String): String = when {
+            name.startsWith("com.embabel.agent.filter.") -> name.replace("com.embabel.agent.filter.", "com.embabel.agent.rag.filter.")
+            name.startsWith("com.embabel.agent.search.") -> name.replace("com.embabel.agent.search.", "com.embabel.agent.rag.service.")
+            name.startsWith("com.embabel.agent.data.RetrievableIdentifier") ->
+                name.replace("com.embabel.agent.data.", "com.embabel.agent.rag.service.")
+            else -> name.replace("com.embabel.agent.data.", "com.embabel.agent.rag.model.")
+        }
+
         @JvmStatic
         fun fundamentalClassNames(): List<String> = listOf(
-            "com.embabel.agent.rag.filter.EntityFilter",
-            "com.embabel.agent.rag.filter.EntityFilter\$Companion",
-            "com.embabel.agent.rag.filter.EntityFilter\$HasAnyLabel",
-            "com.embabel.agent.rag.model.Datum",
-            "com.embabel.agent.rag.model.Embeddable",
-            "com.embabel.agent.rag.model.Embedded",
-            "com.embabel.agent.rag.model.Retrievable",
-            "com.embabel.agent.rag.service.CoreSearchOperations",
-            "com.embabel.agent.rag.service.FilteringTextSearch",
-            "com.embabel.agent.rag.service.FilteringVectorSearch",
-            "com.embabel.agent.rag.service.FinderOperations",
-            "com.embabel.agent.rag.service.RetrievableIdentifier",
-            "com.embabel.agent.rag.service.RetrievableIdentifier\$Companion",
-            "com.embabel.agent.rag.service.SearchOperations",
-            "com.embabel.agent.rag.service.TextQueryMode",
-            "com.embabel.agent.rag.service.TextSearch",
-            "com.embabel.agent.rag.service.TypeRetrievalOperations",
-            "com.embabel.agent.rag.service.VectorSearch",
+            "com.embabel.agent.data.Datum",
+            "com.embabel.agent.data.Embeddable",
+            "com.embabel.agent.data.Embedded",
+            "com.embabel.agent.data.Retrievable",
+            "com.embabel.agent.data.RetrievableIdentifier",
+            "com.embabel.agent.data.RetrievableIdentifier\$Companion",
+            "com.embabel.agent.filter.EntityFilter",
+            "com.embabel.agent.filter.EntityFilter\$Companion",
+            "com.embabel.agent.filter.EntityFilter\$HasAnyLabel",
+            "com.embabel.agent.search.CoreSearchOperations",
+            "com.embabel.agent.search.FilteringTextSearch",
+            "com.embabel.agent.search.FilteringVectorSearch",
+            "com.embabel.agent.search.FinderOperations",
+            "com.embabel.agent.search.SearchOperations",
+            "com.embabel.agent.search.TextQueryMode",
+            "com.embabel.agent.search.TextSearch",
+            "com.embabel.agent.search.TypeRetrievalOperations",
+            "com.embabel.agent.search.VectorSearch",
         )
 
         @JvmStatic

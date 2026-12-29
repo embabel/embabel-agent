@@ -16,8 +16,8 @@
 package com.embabel.agent.entity.filter
 
 import com.embabel.agent.entity.model.NamedEntityData
+import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.filter.EntityFilter
 
 /**
  * Extension function to check if a NamedEntityData matches a [PropertyFilter],

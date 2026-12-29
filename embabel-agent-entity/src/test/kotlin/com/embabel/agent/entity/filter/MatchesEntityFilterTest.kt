@@ -16,8 +16,8 @@
 package com.embabel.agent.entity.filter
 
 import com.embabel.agent.entity.model.SimpleNamedEntityData
+import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.filter.EntityFilter
 import org.junit.jupiter.api.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

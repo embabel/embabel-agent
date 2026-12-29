@@ -17,8 +17,8 @@ package com.embabel.agent.entity.model
 
 import com.embabel.agent.core.DynamicType
 import com.embabel.agent.core.JvmType
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.entity.model.NamedEntityData.Companion.ENTITY_LABEL
-import com.embabel.agent.rag.model.Retrievable
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested

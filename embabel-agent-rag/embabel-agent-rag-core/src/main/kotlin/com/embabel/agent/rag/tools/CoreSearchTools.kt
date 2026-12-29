@@ -15,15 +15,21 @@
  */
 package com.embabel.agent.rag.tools
 
+import com.embabel.agent.search.FilteringTextSearch
+import com.embabel.agent.search.FilteringVectorSearch
+import com.embabel.agent.search.FinderOperations
+import com.embabel.agent.search.TextSearch
+import com.embabel.agent.search.TypeRetrievalOperations
+import com.embabel.agent.search.VectorSearch
 import com.embabel.agent.api.annotation.LlmTool
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.filter.PropertyFilter
 import tools.jackson.module.kotlin.jacksonObjectMapper
-import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.entity.model.NamedEntityData
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.model.Embeddable
-import com.embabel.agent.rag.model.Retrievable
+import com.embabel.agent.data.Embeddable
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.rag.service.*
 import com.embabel.agent.rag.service.support.Bm25Normalization
 import com.embabel.common.core.types.SimilarityResult

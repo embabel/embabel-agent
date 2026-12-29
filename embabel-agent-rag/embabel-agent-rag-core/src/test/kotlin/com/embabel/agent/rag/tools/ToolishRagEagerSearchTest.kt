@@ -15,14 +15,14 @@
  */
 package com.embabel.agent.rag.tools
 
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.filter.EntityFilter
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.service.FilteringVectorSearch
 import com.embabel.agent.rag.service.ResultExpander
-import com.embabel.agent.rag.service.SearchOperations
-import com.embabel.agent.rag.service.VectorSearch
+import com.embabel.agent.search.FilteringVectorSearch
+import com.embabel.agent.search.SearchOperations
+import com.embabel.agent.search.VectorSearch
 import com.embabel.common.core.types.SimpleSimilaritySearchResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 import io.mockk.every

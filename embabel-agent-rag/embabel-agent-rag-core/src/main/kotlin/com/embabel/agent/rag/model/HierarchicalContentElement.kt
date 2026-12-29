@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.rag.model
 
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.domain.library.HasContent
 import java.time.Instant
 

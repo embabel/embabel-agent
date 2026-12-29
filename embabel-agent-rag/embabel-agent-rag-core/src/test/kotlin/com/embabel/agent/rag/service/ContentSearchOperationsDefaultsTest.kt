@@ -15,10 +15,10 @@
  */
 package com.embabel.agent.rag.service
 
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.filter.EntityFilter
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.model.Retrievable
 import com.embabel.common.core.types.SimilarityResult
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test

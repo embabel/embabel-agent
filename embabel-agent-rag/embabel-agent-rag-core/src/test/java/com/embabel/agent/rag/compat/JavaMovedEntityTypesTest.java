@@ -16,6 +16,11 @@
 package com.embabel.agent.rag.compat;
 
 import com.embabel.agent.core.DataDictionary;
+import com.embabel.agent.data.Datum;
+import com.embabel.agent.data.Embeddable;
+import com.embabel.agent.data.Embedded;
+import com.embabel.agent.data.Retrievable;
+import com.embabel.agent.data.RetrievableIdentifier;
 import com.embabel.agent.entity.filter.InMemoryPropertyFilter;
 import com.embabel.agent.entity.filter.MatchesEntityFilterKt;
 import com.embabel.agent.entity.model.NamedEntity;
@@ -30,23 +35,18 @@ import com.embabel.agent.entity.service.NativeFinder;
 import com.embabel.agent.entity.service.RelationshipData;
 import com.embabel.agent.entity.service.support.ChainedNativeFinder;
 import com.embabel.agent.entity.service.support.InMemoryNamedEntityDataRepository;
-import com.embabel.agent.rag.filter.EntityFilter;
+import com.embabel.agent.filter.EntityFilter;
 import com.embabel.agent.rag.model.Chunk;
 import com.embabel.agent.rag.model.ContentElement;
-import com.embabel.agent.rag.model.Datum;
-import com.embabel.agent.rag.model.Embeddable;
-import com.embabel.agent.rag.model.Embedded;
-import com.embabel.agent.rag.model.Retrievable;
-import com.embabel.agent.rag.service.CoreSearchOperations;
-import com.embabel.agent.rag.service.FilteringTextSearch;
-import com.embabel.agent.rag.service.FilteringVectorSearch;
-import com.embabel.agent.rag.service.FinderOperations;
-import com.embabel.agent.rag.service.RetrievableIdentifier;
-import com.embabel.agent.rag.service.SearchOperations;
-import com.embabel.agent.rag.service.TextQueryMode;
-import com.embabel.agent.rag.service.TextSearch;
-import com.embabel.agent.rag.service.TypeRetrievalOperations;
-import com.embabel.agent.rag.service.VectorSearch;
+import com.embabel.agent.search.CoreSearchOperations;
+import com.embabel.agent.search.FilteringTextSearch;
+import com.embabel.agent.search.FilteringVectorSearch;
+import com.embabel.agent.search.FinderOperations;
+import com.embabel.agent.search.SearchOperations;
+import com.embabel.agent.search.TextQueryMode;
+import com.embabel.agent.search.TextSearch;
+import com.embabel.agent.search.TypeRetrievalOperations;
+import com.embabel.agent.search.VectorSearch;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -59,9 +59,9 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Java code reaches the fundamental types that moved to embabel-agent-entity by their original
- * names, and the entity types by their com.embabel.agent.entity names. This file compiles only if
- * every one of them is there.
+ * Java code reaches the fundamental types by their com.embabel.agent.{data,search,filter} names in
+ * embabel-agent-api, and the entity types by their com.embabel.agent.entity names. This file
+ * compiles only if every one of them is there.
  */
 class JavaMovedEntityTypesTest {
 

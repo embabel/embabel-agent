@@ -15,8 +15,8 @@
  */
 package com.embabel.agent.rag.service.support
 
-import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.service.CoreSearchOperations
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.search.CoreSearchOperations
 import com.embabel.chat.Asset
 import com.embabel.chat.AssetView
 import com.embabel.common.ai.model.EmbeddingService

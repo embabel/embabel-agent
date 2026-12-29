@@ -22,19 +22,19 @@ import com.embabel.agent.api.tool.DelegatingTool
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.progressive.UnfoldingTool
 import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.filter.EntityFilter
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.service.FinderOperations
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.search.FinderOperations
 import com.embabel.agent.rag.service.RegexSearchOperations
 import com.embabel.agent.rag.service.ResultExpander
 import com.embabel.agent.rag.service.RetrievableResultsFormatter
-import com.embabel.agent.rag.service.SearchOperations
+import com.embabel.agent.search.SearchOperations
 import com.embabel.agent.rag.service.SectionReader
 import com.embabel.agent.rag.service.SimilarityResults
 import com.embabel.agent.rag.service.SimpleRetrievableResultsFormatter
-import com.embabel.agent.rag.service.TextSearch
-import com.embabel.agent.rag.service.VectorSearch
+import com.embabel.agent.search.TextSearch
+import com.embabel.agent.search.VectorSearch
 import com.embabel.common.ai.prompt.PromptContributor
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
@@ -82,7 +82,7 @@ fun interface ResultsListener {
  * Defaults to Chunk
  * @param hints list of hints to provide to the LLM
  * @param listener optional listener to receive raw structured results as they are retrieved
- * @param metadataFilter optional filter applied to [com.embabel.agent.rag.model.Datum.metadata].
+ * @param metadataFilter optional filter applied to [com.embabel.agent.data.Datum.metadata].
  * Useful for multi-tenant scenarios where searches should be scoped to a specific owner.
  * The filter is applied transparently - the LLM does not see or control it.
  * @param entityFilter optional filter applied to object properties

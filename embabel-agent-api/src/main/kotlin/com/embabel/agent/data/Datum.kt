@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.rag.model
+package com.embabel.agent.data
 
 import io.swagger.v3.oas.annotations.media.Schema
 

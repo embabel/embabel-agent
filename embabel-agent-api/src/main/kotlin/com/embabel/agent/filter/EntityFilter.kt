@@ -13,13 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.rag.filter
-
-import com.embabel.agent.entity.model.NamedEntityData
-import com.embabel.agent.filter.ObjectFilter
+package com.embabel.agent.filter
 
 /**
- * Filter expression for entity-based filtering in RAG searches.
+ * Filter expression on the labels of a [com.embabel.agent.data.Datum], used by the filtering search contracts.
  *
  * Extends [ObjectFilter] to participate in the shared filter type hierarchy
  * while maintaining its own sealed hierarchy for exhaustive matching.
@@ -37,7 +34,7 @@ sealed interface EntityFilter : ObjectFilter {
     /**
      * Filter entities that have at least one of the specified labels.
      *
-     * Labels are matched case-sensitively against [NamedEntityData.labels].
+     * Labels are matched case-sensitively against [com.embabel.agent.data.Datum.labels].
      */
     data class HasAnyLabel(val labels: Set<String>) : EntityFilter {
         constructor(vararg labels: String) : this(labels.toSet())

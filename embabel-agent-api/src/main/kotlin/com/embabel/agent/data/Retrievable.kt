@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package com.embabel.agent.rag.model
+package com.embabel.agent.data
 
 import com.embabel.agent.api.common.Embedding
 import com.embabel.common.core.types.HasInfoString

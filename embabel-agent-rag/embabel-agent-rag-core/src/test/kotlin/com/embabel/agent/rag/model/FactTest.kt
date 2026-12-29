@@ -15,6 +15,7 @@
  */
 package com.embabel.agent.rag.model
 
+import com.embabel.agent.data.Retrievable
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 

@@ -15,7 +15,7 @@
  */
 package com.embabel.agent.rag.store
 
-import com.embabel.agent.rag.model.Retrievable
+import com.embabel.agent.data.Retrievable
 import com.embabel.common.ai.model.EmbeddingService
 import org.slf4j.Logger
 

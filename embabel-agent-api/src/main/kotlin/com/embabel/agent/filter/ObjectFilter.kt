@@ -24,6 +24,6 @@ package com.embabel.agent.filter
  * by `when` expressions on [PropertyFilter] in agent-api.
  *
  * Known subtypes:
- * - `EntityFilter` (in RAG module): Sealed hierarchy for entity-specific filtering (e.g., label matching)
+ * - [EntityFilter]: sealed hierarchy for label filtering (e.g., [EntityFilter.HasAnyLabel])
  */
 interface ObjectFilter : PropertyFilter
