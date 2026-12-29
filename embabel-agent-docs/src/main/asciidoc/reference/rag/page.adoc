@@ -225,7 +225,7 @@ Kotlin::
 @Bean
 fun namedEntityDataRepository(modelProvider: ModelProvider): NamedEntityDataRepository {
     val embeddingService = modelProvider.getEmbeddingService(
-        DefaultModelSelectionCriteria.INSTANCE
+        DefaultModelSelectionCriteria
     )
     return InMemoryNamedEntityDataRepository(
         DataDictionary.fromClasses("people", Person::class.java),
