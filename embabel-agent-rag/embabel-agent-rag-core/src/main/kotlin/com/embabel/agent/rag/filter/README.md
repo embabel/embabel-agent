@@ -116,9 +116,12 @@ val rag = ToolishRag(
 
 ## In-Memory Filtering
 
-When search backends don't support native filtering, `InMemoryPropertyFilter` provides fallback filtering:
+When search backends don't support native filtering, `InMemoryPropertyFilter` (in `embabel-agent-entity`) provides
+fallback filtering:
 
 ```kotlin
+import com.embabel.agent.entity.filter.InMemoryPropertyFilter
+
 // Filter results in memory
 val filtered = InMemoryPropertyFilter.filterResults(
     results,
