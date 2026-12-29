@@ -12,6 +12,13 @@
     <description>Entity model and entity-resolution SPI (NamedEntity, NamedEntityDataRepository), under their original package names</description>
     <url>https://github.com/embabel/embabel-agent</url>
 
+    <scm>
+        <url>https://github.com/embabel/embabel-agent</url>
+        <connection>scm:git:https://github.com/embabel/embabel-agent.git</connection>
+        <developerConnection>scm:git:https://github.com/embabel/embabel-agent.git</developerConnection>
+        <tag>HEAD</tag>
+    </scm>
+
     <dependencies>
         <dependency>
             <groupId>com.embabel.agent</groupId>
