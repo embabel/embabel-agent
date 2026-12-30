@@ -15,8 +15,8 @@
  */
 package com.embabel.agent.rag.pipeline
 
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.model.Retrievable
 import com.embabel.agent.rag.service.RagRequest
 import com.embabel.agent.rag.service.RagResponse
 import com.embabel.common.core.types.SimpleSimilaritySearchResult

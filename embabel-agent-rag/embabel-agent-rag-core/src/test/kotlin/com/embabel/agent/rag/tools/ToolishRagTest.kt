@@ -19,12 +19,19 @@ import com.embabel.agent.api.reference.prefixedTools
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolObject
 import com.embabel.agent.core.support.safelyGetToolsFrom
-import com.embabel.agent.filter.PropertyFilter
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.data.search.CoreSearchOperations
+import com.embabel.agent.data.search.FilteringTextSearch
+import com.embabel.agent.data.search.FinderOperations
+import com.embabel.agent.data.search.TextSearch
+import com.embabel.agent.data.search.TypeRetrievalOperations
+import com.embabel.agent.data.search.VectorSearch
+import com.embabel.agent.entity.model.NamedEntityData.Companion.ENTITY_LABEL
+import com.embabel.agent.entity.model.SimpleNamedEntityData
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.ContentElement
-import com.embabel.agent.rag.model.NamedEntityData.Companion.ENTITY_LABEL
-import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.model.SimpleNamedEntityData
 import com.embabel.agent.rag.service.*
 import com.embabel.common.core.types.SimpleSimilaritySearchResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
@@ -237,7 +244,7 @@ class ToolishRagTest {
         @Test
         fun `should add textSearch tool when searchOperations is TextSearch`() {
             val textSearch = mockk<TextSearch>()
-            every { textSearch.luceneSyntaxNotes } returns ""
+            every { textSearch.querySyntaxNotes } returns ""
 
             val toolishRag = ToolishRag(
                 name = "test-rag",
@@ -254,7 +261,7 @@ class ToolishRagTest {
         @Test
         fun `should add both tools when searchOperations is CoreSearchOperations`() {
             val coreSearch = mockk<CoreSearchOperations>()
-            every { coreSearch.luceneSyntaxNotes } returns ""
+            every { coreSearch.querySyntaxNotes } returns ""
 
             val toolishRag = ToolishRag(
                 name = "test-rag",
@@ -289,8 +296,8 @@ class ToolishRagTest {
         fun `multiple ToolishRag instances should have unique namespaced tools`() {
             val coreSearch1 = mockk<CoreSearchOperations>()
             val coreSearch2 = mockk<CoreSearchOperations>()
-            every { coreSearch1.luceneSyntaxNotes } returns ""
-            every { coreSearch2.luceneSyntaxNotes } returns ""
+            every { coreSearch1.querySyntaxNotes } returns ""
+            every { coreSearch2.querySyntaxNotes } returns ""
 
             val rag1 = ToolishRag(
                 name = "books",
@@ -363,10 +370,10 @@ class ToolishRagTest {
             // emitted both in `notes()` AND in the hardcoded `@LlmTool` description
             // on `textSearch`, with the two free to disagree. Single source of truth
             // is now the tool's own description (composed from the store's
-            // `luceneSyntaxNotes`); `notes()` no longer mentions them.
+            // `querySyntaxNotes`); `notes()` no longer mentions them.
             val textSearch = mockk<TextSearch>()
             val support = "basic +, -, and quotes for phrases"
-            every { textSearch.luceneSyntaxNotes } returns support
+            every { textSearch.querySyntaxNotes } returns support
 
             val toolishRag = ToolishRag(
                 name = "test-rag",
@@ -529,7 +536,7 @@ class ToolishRagTest {
                 request,
                 Retrievable::class.java,
                 metadataFilter = null,
-                entityFilter = null,
+                labelFilter = null,
                 entitiesOnly = true,
             )
 
@@ -696,7 +703,7 @@ class ToolishRagTest {
 
             // Arrange
             val textSearch = mockk<TextSearch>()
-            every { textSearch.luceneSyntaxNotes } returns ""
+            every { textSearch.querySyntaxNotes } returns ""
             every {
                 textSearch.textSearch(any<TextSimilaritySearchRequest>(), Chunk::class.java)
             } returns listOf(SimpleSimilaritySearchResult(match = createChunk("chunk1", "Content"), score = 0.85))
@@ -1003,7 +1010,7 @@ class ToolishRagTest {
 
             val listener = ResultsListener { event -> capturedEvent = event }
             val tools =
-                RegexSearchTools(regexSearch, metadataFilter = null, entityFilter = null, resultsListener = listener)
+                RegexSearchTools(regexSearch, metadataFilter = null, labelFilter = null, resultsListener = listener)
             tools.regexSearch("E\\d{3}", 10)
 
             assertTrue(capturedEvent != null)
@@ -1058,8 +1065,8 @@ class ToolishRagTest {
             } returns listOf(SimpleSimilaritySearchResult(match = chunk, score = 0.85))
 
             // Required since #1298 fix: textSearch tool's description is composed
-            // from the store's luceneSyntaxNotes at first definition access.
-            every { coreSearch.luceneSyntaxNotes } returns "test syntax"
+            // from the store's querySyntaxNotes at first definition access.
+            every { coreSearch.querySyntaxNotes } returns "test syntax"
 
             val toolishRag = ToolishRag(
                 name = "integration-test",
@@ -1204,6 +1211,22 @@ class ToolishRagTest {
 
             assertEquals(50_000, updated.maxZoomOutChars)
             assertEquals(ResultExpanderTools.DEFAULT_MAX_ZOOM_OUT_CHARS, original.maxZoomOutChars)
+        }
+
+        @Test
+        fun `withLabelFilter returns new instance with updated labelFilter`() {
+            val vectorSearch = mockk<VectorSearch>()
+            val original = ToolishRag(name = "test", description = "Test", searchOperations = vectorSearch)
+            val metadataFilter = PropertyFilter.eq("ownerId", "alice")
+            val labelFilter = LabelFilter.hasAnyLabel("Person")
+
+            val updated = original
+                .withMetadataFilter(metadataFilter)
+                .withLabelFilter(labelFilter)
+
+            assertEquals(labelFilter, updated.labelFilter)
+            assertEquals(metadataFilter, updated.metadataFilter)
+            assertNull(original.labelFilter)
         }
     }
 
@@ -1565,7 +1588,7 @@ class ToolishRagTest {
         @Test
         fun `tools returns flat list of namespaced inner tools`() {
             val coreSearch = mockk<CoreSearchOperations>()
-            every { coreSearch.luceneSyntaxNotes } returns ""
+            every { coreSearch.querySyntaxNotes } returns ""
 
             val toolishRag = ToolishRag(
                 name = "test-rag",
@@ -1584,7 +1607,7 @@ class ToolishRagTest {
         @Test
         fun `Tool interface wraps inner tools in MatryoshkaTool`() {
             val coreSearch = mockk<CoreSearchOperations>()
-            every { coreSearch.luceneSyntaxNotes } returns ""
+            every { coreSearch.querySyntaxNotes } returns ""
 
             val toolishRag = ToolishRag(
                 name = "test-rag",
@@ -1600,7 +1623,7 @@ class ToolishRagTest {
         @Test
         fun `call delegates to MatryoshkaTool`() {
             val coreSearch = mockk<CoreSearchOperations>()
-            every { coreSearch.luceneSyntaxNotes } returns ""
+            every { coreSearch.querySyntaxNotes } returns ""
             val chunk = Chunk(id = "chunk1", text = "Test content", parentId = "parent", metadata = emptyMap())
 
             every {
@@ -1657,21 +1680,21 @@ class ToolishRagTest {
      * Issue [embabel/embabel-agent#1298](https://github.com/embabel/embabel-agent/issues/1298):
      * `textSearch`'s tool description used to be hardcoded ("+term required, * wildcard,
      * ~ fuzzy", etc.) regardless of what the backing store actually supported. Stores
-     * could override `luceneSyntaxNotes` to describe their real capabilities (e.g.
+     * could override `querySyntaxNotes` to describe their real capabilities (e.g.
      * `PgVectorStore` → "PostgreSQL substring matching only", `DirectoryTextSearch` →
      * "Not supported"), but the LLM saw the hardcoded description AND those notes,
      * potentially in conflict.
      *
      * Fix: build the textSearch tool dynamically with the description composed from
-     * the store's `luceneSyntaxNotes` at construction time. Single source of truth.
+     * the store's `querySyntaxNotes` at construction time. Single source of truth.
      */
     @Nested
     inner class TextSearchDynamicDescription {
 
         @Test
-        fun `tool description includes the store's luceneSyntaxNotes verbatim`() {
+        fun `tool description includes the store's querySyntaxNotes verbatim`() {
             val textSearch = mockk<TextSearch>()
-            every { textSearch.luceneSyntaxNotes } returns "PostgreSQL substring matching only"
+            every { textSearch.querySyntaxNotes } returns "PostgreSQL substring matching only"
 
             val rag = ToolishRag(
                 name = "pg-store",
@@ -1682,16 +1705,16 @@ class ToolishRagTest {
 
             assertTrue(
                 textTool.definition.description.contains("PostgreSQL substring matching only"),
-                "tool description must include the store's luceneSyntaxNotes; was: ${textTool.definition.description}",
+                "tool description must include the store's querySyntaxNotes; was: ${textTool.definition.description}",
             )
         }
 
         @Test
         fun `description varies when stores report different syntax`() {
             val luceneStore = mockk<TextSearch>()
-            every { luceneStore.luceneSyntaxNotes } returns "Full Lucene syntax supported"
+            every { luceneStore.querySyntaxNotes } returns "Full Lucene syntax supported"
             val substringStore = mockk<TextSearch>()
-            every { substringStore.luceneSyntaxNotes } returns "Substring matching only — no operators"
+            every { substringStore.querySyntaxNotes } returns "Substring matching only — no operators"
 
             val luceneRag = ToolishRag("lucene", "lucene", searchOperations = luceneStore)
             val substringRag = ToolishRag("substring", "substring", searchOperations = substringStore)
@@ -1712,7 +1735,7 @@ class ToolishRagTest {
         @Test
         fun `description omits the syntax line entirely when store reports nothing`() {
             val textSearch = mockk<TextSearch>()
-            every { textSearch.luceneSyntaxNotes } returns ""
+            every { textSearch.querySyntaxNotes } returns ""
 
             val rag = ToolishRag("blank", "blank", searchOperations = textSearch)
             val textTool = rag.tools().first { it.definition.name == "textSearch" }
@@ -1730,7 +1753,7 @@ class ToolishRagTest {
         @Test
         fun `query parameter description also reflects the store's syntax`() {
             val textSearch = mockk<TextSearch>()
-            every { textSearch.luceneSyntaxNotes } returns "PostgreSQL `LIKE` patterns with %"
+            every { textSearch.querySyntaxNotes } returns "PostgreSQL `LIKE` patterns with %"
 
             val rag = ToolishRag("pg", "pg", searchOperations = textSearch)
             val textTool = rag.tools().first { it.definition.name == "textSearch" }
@@ -1746,7 +1769,7 @@ class ToolishRagTest {
         fun `notes does not contain the syntax notes (single source of truth is the tool description)`() {
             val textSearch = mockk<TextSearch>()
             val syntax = "Some-very-distinctive-token-only-this-test-uses"
-            every { textSearch.luceneSyntaxNotes } returns syntax
+            every { textSearch.querySyntaxNotes } returns syntax
 
             val rag = ToolishRag("test", "test", searchOperations = textSearch)
 

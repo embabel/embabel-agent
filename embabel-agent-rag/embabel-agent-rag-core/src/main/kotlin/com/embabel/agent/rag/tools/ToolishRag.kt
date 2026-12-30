@@ -21,20 +21,20 @@ import com.embabel.agent.api.reference.prefixedTools
 import com.embabel.agent.api.tool.DelegatingTool
 import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.progressive.UnfoldingTool
-import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.data.search.FinderOperations
+import com.embabel.agent.data.search.SearchOperations
+import com.embabel.agent.data.search.TextSearch
+import com.embabel.agent.data.search.VectorSearch
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.service.FinderOperations
 import com.embabel.agent.rag.service.RegexSearchOperations
 import com.embabel.agent.rag.service.ResultExpander
 import com.embabel.agent.rag.service.RetrievableResultsFormatter
-import com.embabel.agent.rag.service.SearchOperations
 import com.embabel.agent.rag.service.SectionReader
 import com.embabel.agent.rag.service.SimilarityResults
 import com.embabel.agent.rag.service.SimpleRetrievableResultsFormatter
-import com.embabel.agent.rag.service.TextSearch
-import com.embabel.agent.rag.service.VectorSearch
 import com.embabel.common.ai.prompt.PromptContributor
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
@@ -82,11 +82,13 @@ fun interface ResultsListener {
  * Defaults to Chunk
  * @param hints list of hints to provide to the LLM
  * @param listener optional listener to receive raw structured results as they are retrieved
- * @param metadataFilter optional filter applied to [com.embabel.agent.rag.model.Datum.metadata].
+ * @param metadataFilter optional filter applied to [com.embabel.agent.data.Datum.metadata].
  * Useful for multi-tenant scenarios where searches should be scoped to a specific owner.
  * The filter is applied transparently - the LLM does not see or control it.
- * @param entityFilter optional filter applied to object properties
- * (e.g., [com.embabel.agent.rag.model.NamedEntityData.properties] or typed entity fields).
+ * @param labelFilter optional filter applied to the labels of the results.
+ * Named for its [LabelFilter] type, a filter on labels that is not tied to entities: it was `entityFilter` in 1.5.x.
+ * Applied in memory it tests the labels of entities only, so non-entity results such as chunks pass through unless
+ * [entitiesOnly] is set.
  * The filter is applied transparently - the LLM does not see or control it.
  * @param entitiesOnly whether searches should exclude non-entity results such as chunks.
  */
@@ -101,7 +103,7 @@ data class ToolishRag @JvmOverloads constructor(
     val hints: List<PromptContributor> = listOf(),
     val listener: ResultsListener? = null,
     val metadataFilter: PropertyFilter? = null,
-    val entityFilter: EntityFilter? = null,
+    val labelFilter: LabelFilter? = null,
     val maxZoomOutChars: Int = ResultExpanderTools.DEFAULT_MAX_ZOOM_OUT_CHARS,
     val maxReadSectionChars: Int = SectionReadingTools.DEFAULT_MAX_READ_SECTION_CHARS,
     /**
@@ -174,7 +176,7 @@ data class ToolishRag @JvmOverloads constructor(
                         textSearch = searchOperations,
                         searchFor = textSearchFor,
                         metadataFilter = metadataFilter,
-                        entityFilter = entityFilter,
+                        labelFilter = labelFilter,
                         resultsListener = listener,
                         searchDefaults = searchDefaults,
                         resultExpander = searchOperations as? ResultExpander,
@@ -197,7 +199,7 @@ data class ToolishRag @JvmOverloads constructor(
                     RegexSearchTools(
                         regexSearch = searchOperations,
                         metadataFilter = metadataFilter,
-                        entityFilter = entityFilter,
+                        labelFilter = labelFilter,
                         resultsListener = listener,
                         entitiesOnly = entitiesOnly,
                         formatter = formatter,
@@ -215,7 +217,7 @@ data class ToolishRag @JvmOverloads constructor(
         vectorSearch,
         vectorSearchFor,
         metadataFilter,
-        entityFilter,
+        labelFilter,
         listener,
         searchDefaults,
         searchOperations as? ResultExpander,
@@ -274,12 +276,15 @@ data class ToolishRag @JvmOverloads constructor(
         copy(metadataFilter = filter)
 
     /**
-     * Set an entity filter to apply to all searches.
-     * Filters on object properties (e.g., entity fields) and labels rather than metadata.
+     * Set a label filter to apply to all searches.
+     * Filters on labels rather than metadata.
      * The filter is applied transparently - the LLM does not see or control it.
+     * Named for its [LabelFilter] type, a filter on labels that is not tied to entities: it was `withEntityFilter`
+     * in 1.5.x. Applied in memory it tests the labels of entities only; non-entity results such as chunks pass
+     * through unless [entitiesOnly] is set.
      */
-    fun withEntityFilter(filter: EntityFilter): ToolishRag =
-        copy(entityFilter = filter)
+    fun withLabelFilter(filter: LabelFilter): ToolishRag =
+        copy(labelFilter = filter)
 
     /**
      * Limit search results to named entities.

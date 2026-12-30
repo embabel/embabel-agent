@@ -16,7 +16,7 @@
 package com.embabel.agent.rag.tools
 
 import com.embabel.agent.api.tool.Tool
-import com.embabel.agent.rag.model.Retrievable
+import com.embabel.agent.data.Retrievable
 
 /**
  * Tool retrieved by a RAG request

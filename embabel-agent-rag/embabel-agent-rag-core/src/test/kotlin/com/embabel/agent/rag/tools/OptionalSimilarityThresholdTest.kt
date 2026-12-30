@@ -16,10 +16,10 @@
 package com.embabel.agent.rag.tools
 
 import com.embabel.agent.api.tool.Tool
+import com.embabel.agent.data.search.CoreSearchOperations
+import com.embabel.agent.data.search.TextSearch
+import com.embabel.agent.data.search.VectorSearch
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.service.CoreSearchOperations
-import com.embabel.agent.rag.service.TextSearch
-import com.embabel.agent.rag.service.VectorSearch
 import com.embabel.common.core.types.SimpleSimilaritySearchResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 import io.mockk.every
@@ -94,7 +94,7 @@ class OptionalSimilarityThresholdTest {
 
         private fun toolsReturningOneChunk(defaults: SearchDefaults): TextSearchTools {
             val textSearch = mockk<TextSearch>()
-            every { textSearch.luceneSyntaxNotes } returns "Full Lucene syntax supported"
+            every { textSearch.querySyntaxNotes } returns "Full Lucene syntax supported"
             every {
                 textSearch.textSearch(any<TextSimilaritySearchRequest>(), Chunk::class.java)
             } returns listOf(SimpleSimilaritySearchResult(match = chunk("c1", "content"), score = 0.7))
@@ -145,7 +145,7 @@ class OptionalSimilarityThresholdTest {
         @Test
         fun `ToolishRag propagates its search defaults to the search tools`() {
             val searchOperations = mockk<CoreSearchOperations>()
-            every { searchOperations.luceneSyntaxNotes } returns ""
+            every { searchOperations.querySyntaxNotes } returns ""
             every {
                 searchOperations.vectorSearch(any<TextSimilaritySearchRequest>(), Chunk::class.java)
             } returns emptyList()

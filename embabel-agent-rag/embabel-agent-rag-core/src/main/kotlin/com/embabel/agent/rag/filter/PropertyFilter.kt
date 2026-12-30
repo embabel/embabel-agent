@@ -17,30 +17,31 @@
 
 package com.embabel.agent.rag.filter
 
-import com.embabel.agent.rag.model.Datum
-import com.embabel.agent.rag.model.NamedEntityData
+import com.embabel.agent.data.Datum
+import com.embabel.agent.entity.filter.EntityPropertyFilter
+import com.embabel.agent.entity.model.NamedEntityData
 
 /**
- * Backward-compatible typealias. Use [com.embabel.agent.filter.PropertyFilter] directly.
+ * Backward-compatible typealias. Use [com.embabel.agent.data.filter.PropertyFilter] directly.
  */
 @Deprecated(
-    "Moved to com.embabel.agent.filter.PropertyFilter",
-    ReplaceWith("PropertyFilter", "com.embabel.agent.filter.PropertyFilter"),
+    "Moved to com.embabel.agent.data.filter.PropertyFilter",
+    ReplaceWith("PropertyFilter", "com.embabel.agent.data.filter.PropertyFilter"),
 )
-typealias PropertyFilter = com.embabel.agent.filter.PropertyFilter
+typealias PropertyFilter = com.embabel.agent.data.filter.PropertyFilter
 
 /**
  * Extension function to check if a Datum matches a metadata filter.
  */
-fun Datum.matchesMetadataFilter(filter: com.embabel.agent.filter.PropertyFilter?): Boolean {
+fun Datum.matchesMetadataFilter(filter: com.embabel.agent.data.filter.PropertyFilter?): Boolean {
     if (filter == null) return true
-    return InMemoryPropertyFilter.matchesMetadata(filter, metadata)
+    return EntityPropertyFilter.matchesMetadata(filter, metadata)
 }
 
 /**
  * Extension function to check if a NamedEntityData matches a property filter.
  */
-fun NamedEntityData.matchesPropertyFilter(filter: com.embabel.agent.filter.PropertyFilter?): Boolean {
+fun NamedEntityData.matchesPropertyFilter(filter: com.embabel.agent.data.filter.PropertyFilter?): Boolean {
     if (filter == null) return true
-    return InMemoryPropertyFilter.matchesProperties(filter, properties)
+    return EntityPropertyFilter.matchesProperties(filter, properties)
 }

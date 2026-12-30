@@ -15,10 +15,10 @@
  */
 package com.embabel.agent.rag.tools
 
-import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.filter.InMemoryPropertyFilter
-import com.embabel.agent.rag.model.Datum
-import com.embabel.agent.rag.model.Retrievable
+import com.embabel.agent.data.Datum
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.entity.filter.EntityPropertyFilter
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 
@@ -94,7 +94,8 @@ internal object PostFilteringSearch {
      *
      * @param request the original search request
      * @param metadataFilter filter on metadata properties
-     * @param entityFilter filter on object properties and labels
+     * @param entityFilter filter on the entity's properties (and labels, when it holds a
+     * [com.embabel.agent.data.filter.LabelFilter]); a [PropertyFilter], so not renamed to `labelFilter`
      * @param inflationStrategy strategy for inflating topK
      * @param search function that performs the actual search with the inflated request
      * @return filtered results, limited to original topK
@@ -113,7 +114,7 @@ internal object PostFilteringSearch {
             request.similarityThreshold,
             inflatedTopK
         )
-        return InMemoryPropertyFilter.filterResults(search(inflatedRequest), metadataFilter, entityFilter, entitiesOnly)
+        return EntityPropertyFilter.filterResults(search(inflatedRequest), metadataFilter, entityFilter, entitiesOnly)
             .take(request.topK)
     }
 
@@ -122,7 +123,8 @@ internal object PostFilteringSearch {
      *
      * @param topK the original topK requested
      * @param metadataFilter filter on metadata properties
-     * @param entityFilter filter on object properties and labels
+     * @param entityFilter filter on the entity's properties (and labels, when it holds a
+     * [com.embabel.agent.data.filter.LabelFilter]); a [PropertyFilter], so not renamed to `labelFilter`
      * @param inflationStrategy strategy for inflating topK
      * @param search function that performs the actual search with the inflated topK
      * @return filtered results, limited to original topK
@@ -136,7 +138,7 @@ internal object PostFilteringSearch {
         search: (Int) -> List<SimilarityResult<T>>,
     ): List<SimilarityResult<T>> where T : Datum, T : Retrievable {
         val inflatedTopK = inflationStrategy.inflate(topK)
-        return InMemoryPropertyFilter.filterResults(search(inflatedTopK), metadataFilter, entityFilter, entitiesOnly)
+        return EntityPropertyFilter.filterResults(search(inflatedTopK), metadataFilter, entityFilter, entitiesOnly)
             .take(topK)
     }
 }

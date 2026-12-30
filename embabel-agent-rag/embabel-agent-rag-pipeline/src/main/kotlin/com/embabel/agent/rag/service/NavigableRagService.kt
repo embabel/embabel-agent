@@ -15,7 +15,7 @@
  */
 package com.embabel.agent.rag.service
 
-import com.embabel.agent.rag.model.Retrievable
+import com.embabel.agent.data.Retrievable
 sealed interface ExplorationRequest
 
 data class DepthExplorationRequest(

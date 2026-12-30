@@ -10,7 +10,7 @@ PropertyFilter (sealed interface)
 ├── In, Nin                    - List membership filters
 ├── Contains                   - Substring match filter
 ├── And, Or, Not              - Logical combinators
-└── EntityFilter (sealed interface, extends PropertyFilter)
+└── LabelFilter (sealed interface, extends PropertyFilter)
     └── HasAnyLabel           - Label-based entity filtering
 ```
 
@@ -23,7 +23,7 @@ PropertyFilter (sealed interface)
 ### Usage
 
 ```kotlin
-import com.embabel.agent.rag.filter.PropertyFilter.Companion.*
+import com.embabel.agent.data.filter.PropertyFilter.Companion.*
 
 // Simple equality
 val ownerFilter = eq("owner", "alice")
@@ -41,45 +41,45 @@ val combined = (eq("owner", "alice") and gte("score", 0.8)) or eq("role", "admin
 val excluded = !eq("status", "deleted")
 ```
 
-## EntityFilter
+## LabelFilter
 
-`EntityFilter` extends `PropertyFilter` to add entity-specific filtering, particularly label-based filtering.
+`LabelFilter` (in `embabel-agent-data`, `com.embabel.agent.data.filter`) extends `PropertyFilter` to filter on the labels of a `Datum`.
 
 ### HasAnyLabel
 
 Filters entities that have at least one of the specified labels:
 
 ```kotlin
-import com.embabel.agent.rag.filter.EntityFilter
-import com.embabel.agent.rag.filter.PropertyFilter.Companion.eq
-import com.embabel.agent.rag.filter.PropertyFilter.Companion.gte
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter.Companion.eq
+import com.embabel.agent.data.filter.PropertyFilter.Companion.gte
 
 // Filter by single label
-val personFilter = EntityFilter.hasAnyLabel("Person")
+val personFilter = LabelFilter.hasAnyLabel("Person")
 
 // Filter by multiple labels (OR semantics - entity must have ANY of these labels)
-val entityFilter = EntityFilter.hasAnyLabel("Person", "Organization")
+val labelFilter = LabelFilter.hasAnyLabel("Person", "Organization")
 
 // Combine HasAnyLabel with property filters using fluent API
-val simpleCombo = EntityFilter.hasAnyLabel("Person") and eq("status", "active")
+val simpleCombo = LabelFilter.hasAnyLabel("Person") and eq("status", "active")
 
 // Multiple conditions
-val complexFilter = EntityFilter.hasAnyLabel("Person") and
+val complexFilter = LabelFilter.hasAnyLabel("Person") and
     eq("status", "active") and
     gte("score", 0.8)
 
 // OR combinations
-val orFilter = EntityFilter.hasAnyLabel("Person") or eq("fallback", true)
+val orFilter = LabelFilter.hasAnyLabel("Person") or eq("fallback", true)
 
 // With negation
-val notDeleted = EntityFilter.hasAnyLabel("Person") and !eq("status", "deleted")
+val notDeleted = LabelFilter.hasAnyLabel("Person") and !eq("status", "deleted")
 
 // Complex grouping
-val accessFilter = (EntityFilter.hasAnyLabel("Person", "Employee") and eq("active", true)) or
+val accessFilter = (LabelFilter.hasAnyLabel("Person", "Employee") and eq("active", true)) or
     eq("role", "admin")
 ```
 
-Since `EntityFilter` extends `PropertyFilter`, all filter types share the same `and`, `or`, `not` operators and can be freely combined.
+Since `LabelFilter` extends `PropertyFilter`, all filter types share the same `and`, `or`, `not` operators and can be freely combined.
 
 ## Using Filters in Searches
 
@@ -90,56 +90,59 @@ Since `EntityFilter` extends `PropertyFilter`, all filter types share the same `
 val results = repository.vectorSearch(
     request = TextSimilaritySearchRequest("query", 0.7, 10),
     metadataFilter = PropertyFilter.eq("source", "news"),
-    entityFilter = EntityFilter.hasAnyLabel("Person")
+    labelFilter = LabelFilter.hasAnyLabel("Person")
 )
 
 // Text search with entity filtering
 val results = repository.textSearch(
     request = TextSimilaritySearchRequest("John", 0.5, 10),
-    entityFilter = EntityFilter.hasAnyLabel("Person", "Employee")
+    labelFilter = LabelFilter.hasAnyLabel("Person", "Employee")
 )
 ```
 
 ### With ToolishRag
 
 ```kotlin
-import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.data.filter.LabelFilter
 
 val rag = ToolishRag(
     name = "people-search",
     description = "Search for people",
     searchOperations = repository,
     metadataFilter = PropertyFilter.eq("tenant", tenantId),
-    entityFilter = EntityFilter.hasAnyLabel("Person")
+    labelFilter = LabelFilter.hasAnyLabel("Person")
 )
 ```
 
 ## In-Memory Filtering
 
-When search backends don't support native filtering, `InMemoryPropertyFilter` provides fallback filtering:
+When search backends don't support native filtering, `EntityPropertyFilter` (in `embabel-agent-entity`) provides
+fallback filtering:
 
 ```kotlin
+import com.embabel.agent.entity.filter.EntityPropertyFilter
+
 // Filter results in memory
-val filtered = InMemoryPropertyFilter.filterResults(
+val filtered = EntityPropertyFilter.filterResults(
     results,
     metadataFilter = PropertyFilter.eq("source", "news"),
-    entityFilter = EntityFilter.hasAnyLabel("Person")
+    entityFilter = LabelFilter.hasAnyLabel("Person")
 )
 ```
 
-Entity filters apply only to `NamedEntityData`. Non-entity results such as chunks pass through unchanged, which allows
+Label filters apply only to `NamedEntityData`. Non-entity results such as chunks pass through unchanged, which allows
 the same filter to be used for searches that return both chunks and entities.
 
 ## Entity-only results
 
-Set `entitiesOnly` with an entity filter when a mixed search should exclude chunks:
+Set `entitiesOnly` with a label filter when a mixed search should exclude chunks:
 
 ```kotlin
 val rag = ToolishRag(
     name = "people-search",
     description = "Search for people",
     searchOperations = repository,
-    entityFilter = EntityFilter.hasAnyLabel("Person"),
+    labelFilter = LabelFilter.hasAnyLabel("Person"),
     entitiesOnly = true,
 )
 ```
@@ -153,4 +156,4 @@ Some backends support native filter translation:
 - **Spring AI**: `PropertyFilter.toSpringAiExpression()` translates to Spring AI filter expressions
 - **Neo4j**: Backends can translate to Cypher WHERE clauses
 
-Note: `EntityFilter.HasAnyLabel` is typically handled via in-memory filtering as most vector stores don't have native label support.
+Note: `LabelFilter.HasAnyLabel` is typically handled via in-memory filtering as most vector stores don't have native label support.

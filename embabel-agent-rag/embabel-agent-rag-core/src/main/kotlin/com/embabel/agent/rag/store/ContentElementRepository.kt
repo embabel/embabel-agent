@@ -15,8 +15,8 @@
  */
 package com.embabel.agent.rag.store
 
-import com.embabel.agent.filter.InMemoryPropertyFilter
-import com.embabel.agent.filter.PropertyFilter
+import com.embabel.agent.data.filter.InMemoryPropertyFilter
+import com.embabel.agent.data.filter.PropertyFilter
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.ContentElement
 import com.embabel.agent.rag.model.HierarchicalContentElement

@@ -245,7 +245,7 @@ data class JvmType @JsonCreator constructor(
 
         // Check for @Relationship annotation - use reflection to avoid hard dependency
         val relationshipAnnotation = method.annotations.find {
-            it.annotationClass.qualifiedName == "com.embabel.agent.rag.model.Relationship"
+            it.annotationClass.qualifiedName == "com.embabel.agent.entity.model.Relationship"
         }
         val relationshipName = relationshipAnnotation?.let { ann ->
             try {

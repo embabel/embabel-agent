@@ -15,12 +15,12 @@
  */
 package com.embabel.agent.rag.tools
 
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.search.VectorSearch
 import com.embabel.agent.rag.model.Chunk
 import com.embabel.agent.rag.model.ChunkStructure
-import com.embabel.agent.rag.model.Retrievable
 import com.embabel.agent.rag.service.SectionReader
 import com.embabel.agent.rag.service.SectionSummary
-import com.embabel.agent.rag.service.VectorSearch
 import com.embabel.common.core.types.SimilarityResult
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals

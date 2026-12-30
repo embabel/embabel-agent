@@ -15,7 +15,7 @@
  */
 package com.embabel.agent.rag.service.support
 
-import com.embabel.agent.rag.model.Retrievable
+import com.embabel.agent.data.Retrievable
 import com.embabel.agent.rag.service.RagRequest
 import com.embabel.agent.rag.service.RagResponse
 import com.embabel.agent.rag.service.RagService

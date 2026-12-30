@@ -16,6 +16,8 @@
 package com.embabel.agent.rag.lucene
 
 import com.embabel.agent.api.common.primitive.KeywordExtractor
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.search.CoreSearchOperations
 import com.embabel.agent.rag.ingestion.ChunkTransformer
 import com.embabel.agent.rag.ingestion.ContentChunker
 import com.embabel.agent.rag.ingestion.ContentChunker.Companion.CONTAINER_SECTION_ID
@@ -31,8 +33,6 @@ import com.embabel.agent.rag.model.MaterializedDocument
 import com.embabel.agent.rag.model.NavigableContainerSection
 import com.embabel.agent.rag.model.NavigableDocument
 import com.embabel.agent.rag.model.NavigableSection
-import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.service.CoreSearchOperations
 import com.embabel.agent.rag.service.RagRequest
 import com.embabel.agent.rag.service.ResultExpander
 import com.embabel.agent.rag.service.support.Bm25Normalization
@@ -112,7 +112,7 @@ class LuceneSearchOperations @JvmOverloads constructor(
     private var indexWriter = IndexWriter(directory, indexWriterConfig)
     private val queryParser = QueryParser("content", analyzer)
 
-    override val luceneSyntaxNotes: String = "Full support"
+    override val querySyntaxNotes: String = "Full support"
 
     companion object {
         /** Public alias for keyword field name */

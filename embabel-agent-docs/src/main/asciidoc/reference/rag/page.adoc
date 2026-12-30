@@ -125,7 +125,7 @@ The `embabel-agent-rag-tika` module provides Apache Tika integration for parsing
 Embabel Agent uses a hierarchical content model that goes beyond traditional flat chunk storage:
 
 ....
-Datum (sealed interface)
+Datum (interface)
 │   Core: id, uri, metadata, labels()
 │
 ├── ContentElement ─────────────────────────────────────┐
@@ -161,7 +161,7 @@ Datum (sealed interface)
 
 **Key Design Points:**
 
-* `Datum` is the root sealed interface for all data objects
+* `Datum` is the root interface for all data objects
 * `ContentElement` branch contains structural content (documents, sections) that is NOT embedded
 * `Retrievable` branch contains searchable content with embeddings (chunks, entities)
 * `NamedEntity` is the domain contract for typed entities
@@ -191,6 +191,159 @@ Each chunk:
 - Has a `uri`: `metadata["url"]` if the application set it, otherwise the URL of the leaf section the chunk comes from, otherwise, for a chunk that combines several leaf sections, the URL of the section that contains them. Search results shown to the LLM include this URL, so the LLM can link to the section it quotes
 
 This hierarchical model enables advanced RAG capabilities like "zoom out" to parent sections or expansion to adjacent chunks.
+
+===== Named Entities
+
+A named entity is a domain object, such as a person or a product, that has an id, a name and a description, and can be linked to other entities by relationships.
+An application declares its entity types as subtypes of `NamedEntity`, and stores them through a `NamedEntityDataRepository`.
+
+The entity types live in the `embabel-agent-entity` module, under `com.embabel.agent.entity`:
+
+[cols="2,3"]
+|===
+| Package | Types
+
+| `com.embabel.agent.entity.model`
+| `NamedEntity`, `NamedEntityData`, `SimpleNamedEntityData`, `Relationship`, `RelationshipDirection`, `deriveRelationshipName`, `RelationshipNavigator`
+
+| `com.embabel.agent.entity.service`
+| `NamedEntityDataRepository`, `RelationshipData`, `NativeFinder`
+
+| `com.embabel.agent.entity.service.support`
+| `InMemoryNamedEntityDataRepository`, `ChainedNativeFinder`
+
+| `com.embabel.agent.entity.filter`
+| `EntityPropertyFilter`, `matchesEntityFilter`
+|===
+
+The fundamental types they extend are in the `embabel-agent-data` module, which depends only on `embabel-common-core` and knows nothing of agents, entities or RAG:
+
+[cols="2,3"]
+|===
+| Package | Types
+
+| `com.embabel.agent.data`
+| `Datum`, `Retrievable`, `RetrievableIdentifier`
+
+| `com.embabel.agent.data.embedding`
+| `Embedding`, `Embeddable`, `Embedded`
+
+| `com.embabel.agent.data.search`
+| `SearchOperations`, `TypeRetrievalOperations`, `FinderOperations`, `VectorSearch`, `FilteringVectorSearch`, `TextSearch`, `FilteringTextSearch`, `CoreSearchOperations`, `TextQueryMode`
+
+| `com.embabel.agent.data.filter`
+| `PropertyFilter`, `ObjectFilter`, `InMemoryPropertyFilter`, `LabelFilter` (with `LabelFilter.HasAnyLabel`)
+|===
+
+`ContentElement`, `Chunk` and the rest of the document model stay in `embabel-agent-rag-core`, under `com.embabel.agent.rag.model`, and extend the fundamental types.
+`embabel-agent-entity` depends on `embabel-agent-data` and on `embabel-agent-api`.
+`embabel-agent-api` depends on `embabel-agent-data` too, and `com.embabel.agent.api.common.Embedding` stays reachable there, as an alias of `com.embabel.agent.data.embedding.Embedding`.
+`embabel-agent-rag-core` depends on `embabel-agent-entity`, so a RAG application gets both.
+Code that needs only entities can depend on `embabel-agent-entity` alone.
+
+[NOTE]
+====
+*Migrating from 1.5.x:* this is a breaking change for any application that imports these types.
+The entity types and the fundamental types moved out of `com.embabel.agent.rag`, the filters out of `com.embabel.agent.filter`, and the old names are gone: there are no aliases, except `com.embabel.agent.api.common.Embedding` and the deprecated `com.embabel.agent.rag.filter.PropertyFilter`.
+Update each import, and rebuild code compiled against the old names.
+Two types are also renamed and nine members renamed or moved; each is marked _renamed_ or _moved_ below.
+
+The fundamental types, now in `embabel-agent-data`:
+
+* `com.embabel.agent.rag.model.Datum` -> `com.embabel.agent.data.Datum`
+* `com.embabel.agent.rag.model.Retrievable` -> `com.embabel.agent.data.Retrievable`
+* `com.embabel.agent.rag.service.RetrievableIdentifier` -> `com.embabel.agent.data.RetrievableIdentifier`
+* `com.embabel.agent.api.common.Embedding` -> `com.embabel.agent.data.embedding.Embedding` (the old name still works: it is an alias of the new one)
+* `com.embabel.agent.rag.model.Embeddable` -> `com.embabel.agent.data.embedding.Embeddable`
+* `com.embabel.agent.rag.model.Embedded` -> `com.embabel.agent.data.embedding.Embedded`
+* `com.embabel.agent.rag.service.SearchOperations` -> `com.embabel.agent.data.search.SearchOperations`
+* `com.embabel.agent.rag.service.TypeRetrievalOperations` -> `com.embabel.agent.data.search.TypeRetrievalOperations`
+* `com.embabel.agent.rag.service.FinderOperations` -> `com.embabel.agent.data.search.FinderOperations`
+* `com.embabel.agent.rag.service.VectorSearch` -> `com.embabel.agent.data.search.VectorSearch`
+* `com.embabel.agent.rag.service.FilteringVectorSearch` -> `com.embabel.agent.data.search.FilteringVectorSearch`
+* `com.embabel.agent.rag.service.TextSearch` -> `com.embabel.agent.data.search.TextSearch`
+* `com.embabel.agent.rag.service.FilteringTextSearch` -> `com.embabel.agent.data.search.FilteringTextSearch`
+* `com.embabel.agent.rag.service.CoreSearchOperations` -> `com.embabel.agent.data.search.CoreSearchOperations`
+* `com.embabel.agent.rag.service.TextQueryMode` -> `com.embabel.agent.data.search.TextQueryMode`
+* `com.embabel.agent.filter.PropertyFilter` -> `com.embabel.agent.data.filter.PropertyFilter`
+* `com.embabel.agent.filter.ObjectFilter` -> `com.embabel.agent.data.filter.ObjectFilter`
+* `com.embabel.agent.filter.InMemoryPropertyFilter` -> `com.embabel.agent.data.filter.InMemoryPropertyFilter`
+* `com.embabel.agent.rag.filter.EntityFilter` -> `com.embabel.agent.data.filter.LabelFilter` (_renamed_), and `EntityFilter.HasAnyLabel` -> `LabelFilter.HasAnyLabel`
+
+Renamed members of the fundamental types:
+
+* `FilteringVectorSearch.vectorSearchWithFilter(..., entityFilter)` -> `vectorSearchWithFilter(..., labelFilter)` (_renamed_ parameter; it matters to callers that pass it by name and to overrides)
+* `FilteringTextSearch.textSearchWithFilter(..., entityFilter)` -> `textSearchWithFilter(..., labelFilter)` (_renamed_ parameter)
+* `TextSearch.luceneSyntaxNotes` -> `TextSearch.querySyntaxNotes` (_renamed_; it describes whatever syntax the store's query mode accepts, not only Lucene's)
+* `RetrievableIdentifier.forChunk(id)` -> `Chunk.identifier(id)`, in `com.embabel.agent.rag.model` (_moved_ to rag-core: a chunk is a RAG type)
+
+The same parameter is _renamed_ to `labelFilter` wherever it is a `LabelFilter`: `FilteringRegexSearch.regexSearchWithFilter` and the `vectorSearch` and `textSearch` overloads of `NamedEntityDataRepository`.
+So is the filter of `ToolishRag`:
+
+* `ToolishRag.entityFilter` -> `ToolishRag.labelFilter`, and `withEntityFilter(filter)` -> `withLabelFilter(filter)` (_renamed_: the filter is a `LabelFilter`, a filter on labels that is not tied to entities, and the imports above break callers of this release anyway, so the new name costs them no extra migration)
+
+The `entityFilter` parameter of `EntityPropertyFilter.filterResults` keeps its name: it is a `PropertyFilter` on the entity's properties.
+
+`ContentElement`, `Chunk` and the other document types keep their `com.embabel.agent.rag.model` imports, and so do the rest of the `com.embabel.agent.rag.service` types (`RagRequest`, `RegexSearchOperations`, `ResultExpander` and so on).
+
+The entity types, in `embabel-agent-entity`:
+
+* `com.embabel.agent.rag.model.NamedEntity` -> `com.embabel.agent.entity.model.NamedEntity`
+* `com.embabel.agent.rag.model.NamedEntityData` -> `com.embabel.agent.entity.model.NamedEntityData`
+* `com.embabel.agent.rag.model.SimpleNamedEntityData` -> `com.embabel.agent.entity.model.SimpleNamedEntityData`
+* `com.embabel.agent.rag.model.Relationship` -> `com.embabel.agent.entity.model.Relationship`
+* `com.embabel.agent.rag.model.RelationshipDirection` -> `com.embabel.agent.entity.model.RelationshipDirection`
+* `com.embabel.agent.rag.model.deriveRelationshipName` -> `com.embabel.agent.entity.model.deriveRelationshipName`
+* `com.embabel.agent.rag.model.RelationshipNavigator` -> `com.embabel.agent.entity.model.RelationshipNavigator`
+* `com.embabel.agent.rag.service.NamedEntityDataRepository` -> `com.embabel.agent.entity.service.NamedEntityDataRepository`
+* `com.embabel.agent.rag.service.RelationshipData` -> `com.embabel.agent.entity.service.RelationshipData`
+* `com.embabel.agent.rag.service.NativeFinder` -> `com.embabel.agent.entity.service.NativeFinder`
+* `com.embabel.agent.rag.service.support.InMemoryNamedEntityDataRepository` -> `com.embabel.agent.entity.service.support.InMemoryNamedEntityDataRepository`
+* `com.embabel.agent.rag.service.support.ChainedNativeFinder` -> `com.embabel.agent.entity.service.support.ChainedNativeFinder`
+* `com.embabel.agent.rag.filter.InMemoryPropertyFilter` -> `com.embabel.agent.entity.filter.EntityPropertyFilter` (_renamed_, so that it no longer shares a name with `com.embabel.agent.data.filter.InMemoryPropertyFilter`)
+* `com.embabel.agent.rag.filter.matchesEntityFilter` -> `com.embabel.agent.entity.filter.matchesEntityFilter`
+
+From Java, `EntityFilterKt.matchesEntityFilter` is now `MatchesEntityFilterKt.matchesEntityFilter`, and `com.embabel.agent.rag.filter.InMemoryPropertyFilter.INSTANCE` is `EntityPropertyFilter`, whose methods are static, so `EntityPropertyFilter.filterResults(...)` needs no `INSTANCE`.
+The factories of `PropertyFilter` and `LabelFilter` are static too, so Java calls `PropertyFilter.eq(...)` and `LabelFilter.hasAnyLabel(...)`.
+`NamedEntity.dataDictionaryFromPackages` finds types by package, so a scan of `com.embabel.agent.rag` no longer finds `SimpleNamedEntityData`; scan `com.embabel.agent.entity.model` for it.
+====
+
+The platform doesn't register a `NamedEntityDataRepository`.
+An application that wants one defines it, as it does a Lucene store.
+`InMemoryNamedEntityDataRepository` keeps entities in memory over a `DataDictionary` of the application's entity types; given an `EmbeddingService`, it also embeds them for vector search:
+
+[tabs]
+====
+Java::
++
+[source,java]
+----
+@Bean
+NamedEntityDataRepository namedEntityDataRepository(ModelProvider modelProvider) {
+    var embeddingService = modelProvider.getEmbeddingService(
+            DefaultModelSelectionCriteria.INSTANCE);
+    return new InMemoryNamedEntityDataRepository(
+            DataDictionary.fromClasses("people", Person.class),
+            embeddingService);
+}
+----
+
+Kotlin::
++
+[source,kotlin]
+----
+@Bean
+fun namedEntityDataRepository(modelProvider: ModelProvider): NamedEntityDataRepository {
+    val embeddingService = modelProvider.getEmbeddingService(
+        DefaultModelSelectionCriteria
+    )
+    return InMemoryNamedEntityDataRepository(
+        DataDictionary.fromClasses("people", Person::class.java),
+        embeddingService,
+    )
+}
+----
+====
 
 ==== SearchOperations
 
@@ -632,7 +785,7 @@ With filtering, a single `ToolishRag` instance can be scoped per-request to the 
 Embabel Agent provides two filter interfaces for RAG searches:
 
 * **`PropertyFilter`**: Filters on map-based properties (metadata, entity properties)
-* **`EntityFilter`**: Extends `PropertyFilter` to add entity-specific filtering, particularly label-based filtering
+* **`LabelFilter`**: Extends `PropertyFilter` to add filtering on the labels of a `Datum`
 
 ====== PropertyFilter
 
@@ -683,9 +836,9 @@ The `PropertyFilter` sealed class hierarchy provides type-safe filter expression
 |`PropertyFilter.not(filter)`
 |===
 
-====== EntityFilter
+====== LabelFilter
 
-`EntityFilter` extends `PropertyFilter` to add entity-specific filtering. Currently, it adds label-based filtering via `HasAnyLabel`:
+`LabelFilter` extends `PropertyFilter` to filter on labels, via `HasAnyLabel`:
 
 [cols="1,2,2"]
 |===
@@ -693,7 +846,7 @@ The `PropertyFilter` sealed class hierarchy provides type-safe filter expression
 
 |`HasAnyLabel`
 |Matches entities with any of the specified labels
-|`EntityFilter.hasAnyLabel("Person", "Organization")`
+|`LabelFilter.hasAnyLabel("Person", "Organization")`
 |===
 
 `HasAnyLabel` is particularly useful for:
@@ -707,36 +860,36 @@ Java::
 +
 [source,java]
 ----
-import com.embabel.agent.rag.filter.EntityFilter;
-import com.embabel.agent.filter.PropertyFilter;
+import com.embabel.agent.data.filter.LabelFilter;
+import com.embabel.agent.data.filter.PropertyFilter;
 
 // Filter by single label
-EntityFilter personFilter = EntityFilter.hasAnyLabel("Person");
+LabelFilter personFilter = LabelFilter.hasAnyLabel("Person");
 
 // Filter by multiple labels (OR semantics - entity must have ANY of these labels)
-EntityFilter entityFilter = EntityFilter.hasAnyLabel("Person", "Organization");
+LabelFilter labelFilter = LabelFilter.hasAnyLabel("Person", "Organization");
 
 // Combine HasAnyLabel with property filters using fluent API
-PropertyFilter simpleCombo = EntityFilter.hasAnyLabel("Person")
+PropertyFilter simpleCombo = LabelFilter.hasAnyLabel("Person")
     .and(PropertyFilter.eq("status", "active"));
 
 // Multiple conditions
-PropertyFilter complexFilter = EntityFilter.hasAnyLabel("Person")
+PropertyFilter complexFilter = LabelFilter.hasAnyLabel("Person")
     .and(PropertyFilter.eq("status", "active"))
     .and(PropertyFilter.gte("score", 0.8));
 
 // OR combinations
-PropertyFilter orFilter = EntityFilter.hasAnyLabel("Person")
+PropertyFilter orFilter = LabelFilter.hasAnyLabel("Person")
     .or(PropertyFilter.eq("fallback", true));
 
 // With negation
-PropertyFilter notDeleted = EntityFilter.hasAnyLabel("Person")
+PropertyFilter notDeleted = LabelFilter.hasAnyLabel("Person")
     .and(PropertyFilter.not(PropertyFilter.eq("status", "deleted")));
 
 // Complex grouping
 PropertyFilter accessFilter = PropertyFilter.or(
     PropertyFilter.and(
-        EntityFilter.hasAnyLabel("Person", "Employee"),
+        LabelFilter.hasAnyLabel("Person", "Employee"),
         PropertyFilter.eq("active", true)
     ),
     PropertyFilter.eq("role", "admin")
@@ -747,52 +900,52 @@ Kotlin::
 +
 [source,kotlin]
 ----
-import com.embabel.agent.rag.filter.EntityFilter
-import com.embabel.agent.filter.PropertyFilter.Companion.eq
-import com.embabel.agent.filter.PropertyFilter.Companion.gte
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.PropertyFilter.Companion.eq
+import com.embabel.agent.data.filter.PropertyFilter.Companion.gte
 
 // Filter by single label
-val personFilter = EntityFilter.hasAnyLabel("Person")
+val personFilter = LabelFilter.hasAnyLabel("Person")
 
 // Filter by multiple labels (OR semantics - entity must have ANY of these labels)
-val entityFilter = EntityFilter.hasAnyLabel("Person", "Organization")
+val labelFilter = LabelFilter.hasAnyLabel("Person", "Organization")
 
 // Combine HasAnyLabel with property filters using fluent API
-val simpleCombo = EntityFilter.hasAnyLabel("Person") and eq("status", "active")
+val simpleCombo = LabelFilter.hasAnyLabel("Person") and eq("status", "active")
 
 // Multiple conditions
-val complexFilter = EntityFilter.hasAnyLabel("Person") and
+val complexFilter = LabelFilter.hasAnyLabel("Person") and
     eq("status", "active") and
     gte("score", 0.8)
 
 // OR combinations
-val orFilter = EntityFilter.hasAnyLabel("Person") or eq("fallback", true)
+val orFilter = LabelFilter.hasAnyLabel("Person") or eq("fallback", true)
 
 // With negation
-val notDeleted = EntityFilter.hasAnyLabel("Person") and !eq("status", "deleted")
+val notDeleted = LabelFilter.hasAnyLabel("Person") and !eq("status", "deleted")
 
 // Complex grouping
-val accessFilter = (EntityFilter.hasAnyLabel("Person", "Employee") and eq("active", true)) or
+val accessFilter = (LabelFilter.hasAnyLabel("Person", "Employee") and eq("active", true)) or
     eq("role", "admin")
 ----
 ====
 
-Since `EntityFilter` extends `PropertyFilter`, all filter types share the same `and`, `or`, `not` operators and can be freely combined.
+Since `LabelFilter` extends `PropertyFilter`, all filter types share the same `and`, `or`, `not` operators and can be freely combined.
 
 ====== Entity-only results
 
-An entity filter leaves non-entity results such as chunks unchanged. To select only matching entities from a mixed
+A label filter leaves non-entity results such as chunks unchanged. To select only matching entities from a mixed
 result set, set `entitiesOnly` on `ToolishRag`:
 
 [source,kotlin]
 ----
-import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.data.filter.LabelFilter
 
 val rag = ToolishRag(
     name = "people-search",
     description = "Search for people",
     searchOperations = repository,
-    entityFilter = EntityFilter.hasAnyLabel("Person"),
+    labelFilter = LabelFilter.hasAnyLabel("Person"),
     entitiesOnly = true,
 )
 ----
@@ -800,7 +953,7 @@ val rag = ToolishRag(
 Result selection is applied before the final `topK`. When native selection is unavailable, the search requests an
 inflated candidate set and applies the selector in memory.
 
-NOTE: `EntityFilter.HasAnyLabel` is typically handled via in-memory filtering as most vector stores don't have native label support. When using Neo4j backends, labels can be translated to native Cypher label predicates for optimal performance.
+NOTE: `LabelFilter.HasAnyLabel` is typically handled via in-memory filtering as most vector stores don't have native label support. When using Neo4j backends, labels can be translated to native Cypher label predicates for optimal performance.
 
 [IMPORTANT]
 ====
@@ -825,7 +978,7 @@ Java::
 +
 [source,java]
 ----
-import com.embabel.agent.filter.PropertyFilter;
+import com.embabel.agent.data.filter.PropertyFilter;
 
 // Simple filter with not operator
 PropertyFilter notDeleted = PropertyFilter.not(PropertyFilter.eq("status", "deleted"));
@@ -850,9 +1003,9 @@ Kotlin::
 +
 [source,kotlin]
 ----
-import com.embabel.agent.filter.PropertyFilter.Companion.eq
-import com.embabel.agent.filter.PropertyFilter.Companion.gte
-import com.embabel.agent.filter.PropertyFilter.Companion.ne
+import com.embabel.agent.data.filter.PropertyFilter.Companion.eq
+import com.embabel.agent.data.filter.PropertyFilter.Companion.gte
+import com.embabel.agent.data.filter.PropertyFilter.Companion.ne
 
 // Simple filter with not operator
 val notDeleted = !eq("status", "deleted")
@@ -866,12 +1019,12 @@ val accessFilter = (eq("owner", userId) and ne("status", "deleted")) or
 ----
 ====
 
-====== Metadata vs Entity Filters
+====== Metadata vs Label Filters
 
 `ToolishRag` accepts two separate filter parameters:
 
 - **`metadataFilter`**: A `PropertyFilter` that filters on the `metadata` map of `Datum` objects. Metadata is typically ingestion-time information like source URI, ingestion date, owner ID, etc.
-- **`entityFilter`**: An `EntityFilter` that filters on entity properties and labels. For `NamedEntityData`, this filters on the `properties` map and `labels()`. For typed entities, reflection is used to access top-level fields.
+- **`labelFilter`**: A `LabelFilter` that filters results by their labels. For `NamedEntityData`, this matches `labels()`. Results that are not entities, such as chunks, pass through unchanged unless `entitiesOnly` is set. A `LabelFilter` matches labels only: a property condition combined with it (`LabelFilter.hasAnyLabel("Person") and PropertyFilter.eq("status", "active")`) is a `PropertyFilter`, which `withLabelFilter` does not accept.
 
 [tabs]
 ====
@@ -882,13 +1035,13 @@ Java::
 // Filter on metadata (e.g., which user owns the document)
 PropertyFilter metadataFilter = PropertyFilter.eq("ownerId", currentUserId);
 
-// Filter on entity labels and properties
-EntityFilter entityFilter = EntityFilter.hasAnyLabel("Person");
+// Filter on labels
+LabelFilter labelFilter = LabelFilter.hasAnyLabel("Person");
 
 // Apply both filters
 ToolishRag scopedRag = toolishRag
     .withMetadataFilter(metadataFilter)
-    .withEntityFilter(entityFilter);
+    .withLabelFilter(labelFilter);
 ----
 
 Kotlin::
@@ -898,17 +1051,17 @@ Kotlin::
 // Filter on metadata (e.g., which user owns the document)
 val metadataFilter = PropertyFilter.eq("ownerId", currentUserId)
 
-// Filter on entity labels and properties (combine label filtering with property filtering)
-val entityFilter = EntityFilter.hasAnyLabel("Person") and PropertyFilter.eq("status", "active")
+// Filter on labels (any of them matches)
+val labelFilter = LabelFilter.hasAnyLabel("Person", "Organization")
 
 // Apply both filters
 val scopedRag = toolishRag
     .withMetadataFilter(metadataFilter)
-    .withEntityFilter(entityFilter)
+    .withLabelFilter(labelFilter)
 ----
 ====
 
-In most cases, you'll use metadata filters for access control and entity filters for type-based and business logic filtering.
+In most cases, you'll use metadata filters for access control and label filters for type-based filtering.
 
 ===== Neo4j Cypher Filtering
 
@@ -927,7 +1080,7 @@ PropertyFilter filter = PropertyFilter.and(
 );
 
 // In DrivineNamedEntityDataRepository:
-List<SimilarityResult<T>> results = repository.vectorSearch(request, filter);
+List<SimilarityResult<NamedEntityData>> results = repository.vectorSearch(request, filter, null);
 // Generates: WHERE (e.owner = $_filter_0) AND (e.confidenceScore >= $_filter_1) AND ...
 ----
 
@@ -1094,7 +1247,7 @@ Filters are applied at different levels depending on the backend:
 - **Lucene**: Both filter types are applied as post-filters with inflated `topK` to compensate for filtered-out results
 - **Custom stores**: Can implement `FilteringVectorSearch` / `FilteringTextSearch` for native translation, or fall back to in-memory filtering
 
-The `InMemoryPropertyFilter` utility class provides fallback filtering for any store implementation:
+The `EntityPropertyFilter` utility class, in `com.embabel.agent.entity.filter`, provides fallback filtering for any store implementation:
 
 [tabs]
 ====
@@ -1104,7 +1257,7 @@ Java::
 ----
 // In your SearchOperations implementation
 List<SimilarityResult<T>> results = performSearch(request);
-return InMemoryPropertyFilter.filterResults(results, metadataFilter, entityFilter);
+return EntityPropertyFilter.filterResults(results, metadataFilter, labelFilter);
 ----
 
 Kotlin::
@@ -1113,11 +1266,11 @@ Kotlin::
 ----
 // In your SearchOperations implementation
 val results = performSearch(request)
-return InMemoryPropertyFilter.filterResults(results, metadataFilter, entityFilter)
+return EntityPropertyFilter.filterResults(results, metadataFilter, labelFilter)
 ----
 ====
 
-For `EntityFilter.HasAnyLabel`, the in-memory filter checks if the entity has any of the specified labels via `NamedEntityData.labels()`.
+For `LabelFilter.HasAnyLabel`, the in-memory filter checks if the entity has any of the specified labels via `NamedEntityData.labels()`.
 Non-entity results such as chunks pass through unchanged, so an entity filter can be used with searches that return both chunks and entities.
 Set `entitiesOnly` in addition to the entity filter when non-entity results should be excluded.
 
@@ -1618,7 +1771,7 @@ public class MyFullTextStore implements VectorSearch, TextSearch {
     }
 
     @Override
-    public String getLuceneSyntaxNotes() {
+    public String getQuerySyntaxNotes() {
         return "Full Lucene syntax supported";
     }
 }
@@ -1654,7 +1807,7 @@ class MyFullTextStore : VectorSearch, TextSearch {
         // Implement full-text search
     }
 
-    override val luceneSyntaxNotes: String = "Full Lucene syntax supported"
+    override val querySyntaxNotes: String = "Full Lucene syntax supported"
 }
 ----
 ====

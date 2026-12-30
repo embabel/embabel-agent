@@ -15,12 +15,12 @@
  */
 package com.embabel.agent.rag.service.spring
 
-import com.embabel.agent.filter.ObjectFilter
-import com.embabel.agent.filter.PropertyFilter
-import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.filter.LabelFilter
+import com.embabel.agent.data.filter.ObjectFilter
+import com.embabel.agent.data.filter.PropertyFilter
+import com.embabel.agent.data.search.FilteringVectorSearch
 import com.embabel.agent.rag.model.Chunk
-import com.embabel.agent.rag.model.Retrievable
-import com.embabel.agent.rag.service.FilteringVectorSearch
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 import com.embabel.common.core.types.ZeroToOne
@@ -50,7 +50,7 @@ class SpringVectorStoreVectorSearch(
         request: TextSimilaritySearchRequest,
         clazz: Class<T>,
         metadataFilter: PropertyFilter?,
-        entityFilter: EntityFilter?,
+        labelFilter: LabelFilter?,
     ): List<SimilarityResult<T>> = executeSearch(request, metadataFilter?.toSpringAiExpression())
 
     @Suppress("UNCHECKED_CAST")

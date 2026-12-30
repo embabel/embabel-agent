@@ -30,7 +30,13 @@ The following are modules intended for direct use (versus supporting infrastruct
 | `embabel-agent-api`
 | This repo
 | Core API
-| Main programming interface for building agents
+| Main programming interface for building agents. Depends on `embabel-agent-data`; `com.embabel.agent.api.common.Embedding` stays reachable here as an alias of `com.embabel.agent.data.embedding.Embedding`
+| Stable
+
+| `embabel-agent-data`
+| This repo
+| Core data, search and filter types
+| The fundamental types for working with data, under `com.embabel.agent.data`: `Datum`, `Retrievable` and `RetrievableIdentifier`; `Embedding`, `Embeddable` and `Embedded` in `.embedding`; the `SearchOperations` contracts in `.search`; `PropertyFilter`, `ObjectFilter`, `InMemoryPropertyFilter` and `LabelFilter` in `.filter`. It depends only on `embabel-common-core`.
 | Stable
 
 | `embabel-agent-domain`
@@ -124,7 +130,13 @@ The following are modules intended for direct use (versus supporting infrastruct
 | `embabel-agent-rag-core`
 | This repo
 | Core RAG abstractions
-| Base interfaces for RAG, encompassing programming model (`ToolishRag`), storage abstractions (`SearchOperations`) and document model.
+| Base interfaces for RAG, encompassing programming model (`ToolishRag`), storage abstractions (`ContentElementRepository` and the content search contracts, such as `RegexSearchOperations`) and document model. The `SearchOperations` contracts it builds on are in `embabel-agent-data`.
+| Stable
+
+| `embabel-agent-entity`
+| This repo
+| Entity model and entity repository SPI
+| `NamedEntity`, `NamedEntityData`, `NamedEntityDataRepository` and the rest of the entity SPI, under `com.embabel.agent.entity`. It depends on `embabel-agent-data`, whose fundamental types it extends, and on `embabel-agent-api`. `embabel-agent-rag-core` depends on it.
 | Stable
 
 | `embabel-agent-rag-lucene`
