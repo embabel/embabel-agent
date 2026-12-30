@@ -130,7 +130,7 @@ The following are modules intended for direct use (versus supporting infrastruct
 | `embabel-agent-rag-core`
 | This repo
 | Core RAG abstractions
-| Base interfaces for RAG, encompassing programming model (`ToolishRag`), storage abstractions (`SearchOperations`) and document model.
+| Base interfaces for RAG, encompassing programming model (`ToolishRag`), storage abstractions (`ContentElementRepository` and the content search contracts, such as `RegexSearchOperations`) and document model. The `SearchOperations` contracts it builds on are in `embabel-agent-data`.
 | Stable
 
 | `embabel-agent-entity`

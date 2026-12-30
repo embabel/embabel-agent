@@ -243,7 +243,7 @@ Code that needs only entities can depend on `embabel-agent-entity` alone.
 *Migrating from 1.5.x:* this is a breaking change for any application that imports these types.
 The entity types and the fundamental types moved out of `com.embabel.agent.rag`, the filters out of `com.embabel.agent.filter`, and the old names are gone: there are no aliases, except `com.embabel.agent.api.common.Embedding` and the deprecated `com.embabel.agent.rag.filter.PropertyFilter`.
 Update each import, and rebuild code compiled against the old names.
-Two types are also renamed and six members renamed or moved; each is marked _renamed_ or _moved_ below.
+Two types are also renamed and nine members renamed or moved; each is marked _renamed_ or _moved_ below.
 
 The fundamental types, now in `embabel-agent-data`:
 
@@ -274,7 +274,7 @@ Renamed members of the fundamental types:
 * `TextSearch.luceneSyntaxNotes` -> `TextSearch.querySyntaxNotes` (_renamed_; it describes whatever syntax the store's query mode accepts, not only Lucene's)
 * `RetrievableIdentifier.forChunk(id)` -> `Chunk.identifier(id)`, in `com.embabel.agent.rag.model` (_moved_ to rag-core: a chunk is a RAG type)
 
-The same parameter is renamed to `labelFilter` wherever it is a `LabelFilter`: `RegexSearchOperations.regexSearchWithFilter` and the `vectorSearch` and `textSearch` overloads of `NamedEntityDataRepository`.
+The same parameter is _renamed_ to `labelFilter` wherever it is a `LabelFilter`: `FilteringRegexSearch.regexSearchWithFilter` and the `vectorSearch` and `textSearch` overloads of `NamedEntityDataRepository`.
 So is the filter of `ToolishRag`:
 
 * `ToolishRag.entityFilter` -> `ToolishRag.labelFilter`, and `withEntityFilter(filter)` -> `withLabelFilter(filter)` (_renamed_: the filter is a `LabelFilter`, which filters any `Datum` by its labels, not only entities, and the imports above break callers of this release anyway, so the new name costs them no extra migration)

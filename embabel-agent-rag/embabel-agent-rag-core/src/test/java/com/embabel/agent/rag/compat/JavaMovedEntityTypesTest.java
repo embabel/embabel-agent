@@ -140,7 +140,7 @@ class JavaMovedEntityTypesTest {
         LabelFilter filter = new LabelFilter.HasAnyLabel("JEmployee");
 
         assertTrue(MatchesEntityFilterKt.matchesEntityFilter(data, filter));
-        assertTrue(EntityPropertyFilter.INSTANCE.matchesEntity(filter, data));
+        assertTrue(EntityPropertyFilter.matchesEntity(filter, data));
         assertTrue(data.labels().contains(NamedEntityData.ENTITY_LABEL));
         assertEquals("HAS_EMPLOYER", RelationshipKt.deriveRelationshipName("getEmployer"));
         assertNotNull(new ChainedNativeFinder(NativeFinder.NONE));
