@@ -28,6 +28,7 @@ import com.embabel.agent.api.event.observation.InternalObservabilityApi
 import com.embabel.agent.api.event.observation.NoOpAgentInstrumentation
 import com.embabel.agent.core.AgentPlatform
 import com.embabel.agent.core.AgentProcessRepository
+import com.embabel.agent.core.PlanChecker
 import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.internal.LlmOperations
 import com.embabel.agent.spi.OperationScheduler
@@ -101,6 +102,20 @@ data class SpringContextPlatformServices(
     }
 
     override fun decisionServices(): DecisionServiceRegistry = decisionServiceRegistry
+
+    /**
+     * The checkers of the context's [PlanCheckerRegistry], else none. Resolved on first use,
+     * like [decisionServiceRegistry].
+     */
+    private val planCheckers: List<PlanChecker> by lazy {
+        applicationContext
+            ?.getBeanProvider<PlanCheckerRegistry>()
+            ?.getIfAvailable()
+            ?.planCheckers
+            ?: emptyList()
+    }
+
+    override fun planCheckers(): List<PlanChecker> = planCheckers
 
     override fun withEventListener(agenticEventListener: AgenticEventListener): PlatformServices {
         return copy(

@@ -25,6 +25,7 @@ import com.embabel.agent.api.event.observation.InternalObservabilityApi
 import com.embabel.agent.api.event.observation.NoOpAgentInstrumentation
 import com.embabel.agent.core.AgentPlatform
 import com.embabel.agent.core.AgentProcessRepository
+import com.embabel.agent.core.PlanChecker
 import com.embabel.agent.core.expression.LogicalExpressionParser
 import com.embabel.agent.core.internal.LlmOperations
 import com.embabel.agent.spi.OperationScheduler
@@ -97,6 +98,12 @@ interface PlatformServices {
      */
     @ApiStatus.Experimental
     fun decisionServices(): DecisionServiceRegistry = DecisionServiceRegistry.empty()
+
+    /**
+     * Returns the checkers that every plan must pass before its next action runs, in the order they run.
+     * The default body returns none.
+     */
+    fun planCheckers(): List<PlanChecker> = emptyList()
 
     /**
      * Get the conversation factory provider for resolving conversation factories by type.

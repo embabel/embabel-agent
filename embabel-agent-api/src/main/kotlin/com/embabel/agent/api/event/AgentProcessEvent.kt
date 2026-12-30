@@ -21,6 +21,7 @@ import com.embabel.agent.core.ActionStatus
 import com.embabel.agent.core.AgentProcess
 import com.embabel.agent.core.AgentProcessStatusReport
 import com.embabel.agent.core.InProcess
+import com.embabel.agent.core.PlanChecker
 import com.embabel.agent.core.ToolGroupMetadata
 import com.embabel.agent.core.support.LlmInteraction
 import com.embabel.chat.Message
@@ -79,6 +80,21 @@ class AgentProcessPlanFormulatedEvent(
     val worldState: WorldState,
     val plan: Plan,
 ) : AbstractAgentProcessEvent(agentProcess)
+
+/**
+ * A [PlanChecker] vetoed the plan, so the process terminated before any action of the plan ran.
+ */
+class PlanVetoedEvent(
+    agentProcess: AgentProcess,
+    val worldState: WorldState,
+    val plan: Plan,
+    val reason: String,
+    @JsonIgnore
+    val checker: PlanChecker,
+) : AbstractAgentProcessEvent(agentProcess) {
+
+    override fun toString(): String = "Plan for goal ${plan.goal.name} vetoed by ${checker.javaClass.simpleName} - $reason"
+}
 
 /**
  * The agent process has transitioned to a new state.
@@ -231,9 +247,12 @@ class AgentProcessFailedEvent(
  * Emitted when a process transitions to TERMINATED, for observability and cache invalidation.
  * Extends [AgentProcessFinishedEvent] because termination ends the process without implying
  * successful completion or the result required by [AgentProcessCompletedEvent].
+ * @param reason why the process was terminated, when the terminating path knows it (for example
+ * a plan veto or an early-termination policy); null when no reason is available.
  */
-class AgentProcessTerminatedEvent(
+class AgentProcessTerminatedEvent @JvmOverloads constructor(
     agentProcess: AgentProcess,
+    val reason: String? = null,
 ) : AgentProcessFinishedEvent(agentProcess)
 
 class AgentProcessWaitingEvent(

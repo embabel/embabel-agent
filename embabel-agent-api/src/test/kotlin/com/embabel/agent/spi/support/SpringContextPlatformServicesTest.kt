@@ -35,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.springframework.context.ApplicationContext
+import org.springframework.context.support.GenericApplicationContext
 
 /**
  * Tests for [SpringContextPlatformServices].
@@ -231,6 +232,35 @@ class SpringContextPlatformServicesTest {
             assertThat(services.objectMapper).isSameAs(mockObjectMapper)
             assertThat(services.outputChannel).isSameAs(mockOutputChannel)
             assertThat(services.templateRenderer).isSameAs(mockTemplateRenderer)
+        }
+    }
+
+    @Nested
+    inner class PlanCheckerTests {
+
+        @Test
+        fun `plan checkers come from the registry in the context`() {
+            val registry = PlanCheckerRegistry("com.embabel.agent.spi.support.planchecks", failOnError = false)
+            val context = GenericApplicationContext().apply {
+                beanFactory.registerSingleton("planCheckerRegistry", registry)
+                refresh()
+            }
+
+            assertThat(createServices(applicationContext = context).planCheckers())
+                .containsExactlyElementsOf(registry.planCheckers)
+                .isNotEmpty()
+        }
+
+        @Test
+        fun `no plan checkers when the context has no registry`() {
+            val context = GenericApplicationContext().apply { refresh() }
+
+            assertThat(createServices(applicationContext = context).planCheckers()).isEmpty()
+        }
+
+        @Test
+        fun `no plan checkers without an application context`() {
+            assertThat(createServices(applicationContext = null).planCheckers()).isEmpty()
         }
     }
 }

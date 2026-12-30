@@ -84,6 +84,57 @@ return "Prerequisites validated";
 ----
 ====
 
+===== Vetoing a Plan
+
+A `PlanChecker` sees every plan a process formulates, before the plan's next action runs.
+Returning `PlanVerdict.veto(reason)` terminates the process: the status becomes `TERMINATED`, no action of the plan runs,
+and a `PlanVetoedEvent` with the reason is published.
+No exception is thrown.
+
+Plan checkers are plain classes with a no-arg constructor; they don't need to be Spring beans.
+List the packages to scan for them:
+
+[source,properties]
+----
+embabel.agent.plan-checkers.packages=com.example.checks
+embabel.agent.plan-checkers.fail-on-error=false
+----
+
+With no packages set, nothing is scanned.
+Checkers run in `@Order` order, then by class name, and the first veto wins.
+A checker class that cannot be instantiated is logged and skipped, or fails startup when `fail-on-error` is `true`.
+
+[tabs]
+====
+Kotlin::
++
+[source,kotlin]
+----
+class NoRefundPlanChecker : PlanChecker {
+
+    override fun check(process: AgentProcess, plan: Plan, worldState: WorldState): PlanVerdict =
+        if (plan.actions.any { it.name == "issueRefund" }) PlanVerdict.veto("Refunds need a human")
+        else PlanVerdict.allow()
+}
+----
+
+Java::
++
+[source,java]
+----
+public class JavaNoRefundPlanChecker implements PlanChecker {
+
+    @Override
+    public PlanVerdict check(AgentProcess process, Plan plan, WorldState worldState) {
+        if (plan.getActions().stream().anyMatch(action -> action.getName().equals("issueRefund"))) {
+            return PlanVerdict.veto("Refunds need a human");
+        }
+        return PlanVerdict.allow();
+    }
+}
+----
+====
+
 ==== Action Termination
 
 Action termination stops only the current action. The agent continues with the next planned action.
