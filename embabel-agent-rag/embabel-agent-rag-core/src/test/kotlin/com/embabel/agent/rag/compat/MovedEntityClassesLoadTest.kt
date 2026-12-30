@@ -78,6 +78,16 @@ class MovedEntityClassesLoadTest {
     }
 
     @Test
+    fun `embabel-agent-data names no other embabel-agent package, not even in a string`() {
+        val outsideData = Regex("com[./]embabel[./]agent[./](?!data[./])")
+        val references = classFilesIn(dataCodeSource).flatMap { (name, bytes) ->
+            outsideData.findAll(String(bytes, Charsets.ISO_8859_1)).map { "$name -> ${it.value}" }.toList()
+        }
+
+        assertEquals(emptyList<String>(), references)
+    }
+
+    @Test
     fun `embabel-agent-entity holds and names no rag class`() {
         val ragCore = classNamesIn(ragCoreCodeSource)
         val references = classFilesIn(entityCodeSource).flatMap { (name, bytes) ->
@@ -86,6 +96,17 @@ class MovedEntityClassesLoadTest {
 
         assertTrue(classNamesIn(entityCodeSource).isNotEmpty())
         assertEquals(emptyList<String>(), classNamesIn(entityCodeSource).filter { it.startsWith("com.embabel.agent.rag.") })
+        assertEquals(emptyList<String>(), references)
+    }
+
+    @Test
+    fun `embabel-agent-entity names no rag package, not even in a string`() {
+        val ragPrefixes = upwardPrefixes.filter { "rag" in it }
+        val references = classFilesIn(entityCodeSource).flatMap { (name, bytes) ->
+            val text = String(bytes, Charsets.ISO_8859_1)
+            ragPrefixes.filter { it in text }.map { "$name -> $it" }
+        }
+
         assertEquals(emptyList<String>(), references)
     }
 
