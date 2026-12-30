@@ -300,7 +300,8 @@ The entity types, in `embabel-agent-entity`:
 * `com.embabel.agent.rag.filter.InMemoryPropertyFilter` -> `com.embabel.agent.entity.filter.EntityPropertyFilter` (_renamed_, so that it no longer shares a name with `com.embabel.agent.data.filter.InMemoryPropertyFilter`)
 * `com.embabel.agent.rag.filter.matchesEntityFilter` -> `com.embabel.agent.entity.filter.matchesEntityFilter`
 
-From Java, `EntityFilterKt.matchesEntityFilter` is now `MatchesEntityFilterKt.matchesEntityFilter`, and `InMemoryPropertyFilter.INSTANCE` of rag-core is `EntityPropertyFilter.INSTANCE`.
+From Java, `EntityFilterKt.matchesEntityFilter` is now `MatchesEntityFilterKt.matchesEntityFilter`, and `InMemoryPropertyFilter.INSTANCE` of rag-core is `EntityPropertyFilter`, whose methods are static, so `EntityPropertyFilter.filterResults(...)` needs no `INSTANCE`.
+The factories of `PropertyFilter` and `LabelFilter` are static too, so Java calls `PropertyFilter.eq(...)` and `LabelFilter.hasAnyLabel(...)`.
 `NamedEntity.dataDictionaryFromPackages` finds types by package, so a scan of `com.embabel.agent.rag` no longer finds `SimpleNamedEntityData`; scan `com.embabel.agent.entity.model` for it.
 ====
 
@@ -1076,7 +1077,7 @@ PropertyFilter filter = PropertyFilter.and(
 );
 
 // In DrivineNamedEntityDataRepository:
-List<SimilarityResult<T>> results = repository.vectorSearch(request, filter);
+List<SimilarityResult<NamedEntityData>> results = repository.vectorSearch(request, filter, null);
 // Generates: WHERE (e.owner = $_filter_0) AND (e.confidenceScore >= $_filter_1) AND ...
 ----
 
@@ -1767,7 +1768,7 @@ public class MyFullTextStore implements VectorSearch, TextSearch {
     }
 
     @Override
-    public String getLuceneSyntaxNotes() {
+    public String getQuerySyntaxNotes() {
         return "Full Lucene syntax supported";
     }
 }

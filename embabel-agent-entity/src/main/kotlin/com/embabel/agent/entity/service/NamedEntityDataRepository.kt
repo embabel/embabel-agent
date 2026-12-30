@@ -153,7 +153,7 @@ interface NamedEntityDataRepository : CoreSearchOperations, FinderOperations, Fi
     ): List<SimilarityResult<NamedEntityData>>
 
     /**
-     * Notes on how much Lucene syntax is supported by this implementation
+     * Notes on the query syntax this implementation supports under [queryMode],
      * to help LLMs and users craft effective queries.
      */
     override val querySyntaxNotes: String
