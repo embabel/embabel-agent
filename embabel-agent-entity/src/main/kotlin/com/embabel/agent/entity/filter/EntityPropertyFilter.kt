@@ -40,18 +40,21 @@ object EntityPropertyFilter {
      * Test if a property map matches the filter.
      * Delegates to the generic [GenericPropertyFilter].
      */
+    @JvmStatic
     fun matches(filter: PropertyFilter, properties: Map<String, Any?>): Boolean =
         GenericPropertyFilter.matches(filter, properties)
 
     /**
      * Test if a Datum matches a metadata filter.
      */
+    @JvmStatic
     fun matchesMetadata(filter: PropertyFilter, metadata: Map<String, Any?>): Boolean =
         GenericPropertyFilter.matches(filter, metadata)
 
     /**
      * Test if properties match a property filter.
      */
+    @JvmStatic
     fun matchesProperties(filter: PropertyFilter, properties: Map<String, Any?>): Boolean =
         GenericPropertyFilter.matches(filter, properties)
 
@@ -60,6 +63,7 @@ object EntityPropertyFilter {
      * Supports both [PropertyFilter] leaf types and [LabelFilter]. Label filters leave
      * non-[NamedEntityData] targets unchanged because they are outside the filter's scope.
      */
+    @JvmStatic
     fun matchesObject(filter: PropertyFilter, target: Any): Boolean {
         if (target is NamedEntityData) {
             return matchesEntity(filter, target)
@@ -76,6 +80,7 @@ object EntityPropertyFilter {
      * Test if a [NamedEntityData] matches a [PropertyFilter], including support for
      * [LabelFilter.HasAnyLabel] label-based filtering.
      */
+    @JvmStatic
     fun matchesEntity(filter: PropertyFilter, entity: NamedEntityData): Boolean = when (filter) {
         is LabelFilter.HasAnyLabel -> entity.labels().any { it in filter.labels }
         else -> GenericPropertyFilter.matches(filter, entity.properties)
@@ -84,6 +89,7 @@ object EntityPropertyFilter {
     /**
      * Filter results using a metadata filter on [Datum.metadata].
      */
+    @JvmStatic
     fun <T : Datum> filterByMetadata(
         results: List<SimilarityResult<T>>,
         filter: PropertyFilter?,
@@ -97,6 +103,7 @@ object EntityPropertyFilter {
      * For [NamedEntityData], filters on properties and labels.
      * For other types, uses reflection.
      */
+    @JvmStatic
     fun <T : Retrievable> filterByProperties(
         results: List<SimilarityResult<T>>,
         filter: PropertyFilter?,
@@ -112,6 +119,8 @@ object EntityPropertyFilter {
      * @param entityFilter filter on the entity's properties (and labels, when it holds a [LabelFilter]);
      * a [PropertyFilter], so not renamed to `labelFilter`
      */
+    @JvmStatic
+    @JvmOverloads
     fun <T> filterResults(
         results: List<SimilarityResult<T>>,
         metadataFilter: PropertyFilter?,
