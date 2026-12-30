@@ -45,16 +45,19 @@ sealed interface LabelFilter : ObjectFilter {
         /**
          * Create a filter that matches data with any of the specified labels.
          */
+        @JvmStatic
         fun hasAnyLabel(vararg labels: String): HasAnyLabel = HasAnyLabel(labels.toSet())
 
         /**
          * Create a filter that matches data with any of the specified labels.
          */
+        @JvmStatic
         fun hasAnyLabel(labels: Set<String>): HasAnyLabel = HasAnyLabel(labels)
 
         /**
          * Create a filter that matches data with any of the specified labels.
          */
+        @JvmStatic
         fun hasAnyLabel(labels: Collection<String>): HasAnyLabel = HasAnyLabel(labels.toSet())
     }
 }

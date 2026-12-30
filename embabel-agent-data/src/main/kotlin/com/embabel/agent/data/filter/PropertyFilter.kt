@@ -161,25 +161,45 @@ sealed interface PropertyFilter {
         /**
          * DSL builder for creating filters
          */
+        @JvmStatic
         fun eq(key: String, value: Any) = Eq(key, value)
+        @JvmStatic
         fun ne(key: String, value: Any) = Ne(key, value)
+        @JvmStatic
         fun gt(key: String, value: Number) = Gt(key, value)
+        @JvmStatic
         fun gte(key: String, value: Number) = Gte(key, value)
+        @JvmStatic
         fun lt(key: String, value: Number) = Lt(key, value)
+        @JvmStatic
         fun lte(key: String, value: Number) = Lte(key, value)
+        @JvmStatic
         fun `in`(key: String, values: List<Any>) = In(key, values)
+        @JvmStatic
         fun `in`(key: String, vararg values: Any) = In(key, values.toList())
+        @JvmStatic
         fun nin(key: String, values: List<Any>) = Nin(key, values)
+        @JvmStatic
         fun nin(key: String, vararg values: Any) = Nin(key, values.toList())
+        @JvmStatic
         fun contains(key: String, value: String) = Contains(key, value)
+        @JvmStatic
         fun containsIgnoreCase(key: String, value: String) = ContainsIgnoreCase(key, value)
+        @JvmStatic
         fun eqIgnoreCase(key: String, value: String) = EqIgnoreCase(key, value)
+        @JvmStatic
         fun startsWith(key: String, value: String) = StartsWith(key, value)
+        @JvmStatic
         fun endsWith(key: String, value: String) = EndsWith(key, value)
+        @JvmStatic
         fun like(key: String, pattern: String) = Like(key, pattern)
+        @JvmStatic
         fun hasElement(key: String, value: Any) = HasElement(key, value)
+        @JvmStatic
         fun and(vararg filters: PropertyFilter) = And(filters.toList())
+        @JvmStatic
         fun or(vararg filters: PropertyFilter) = Or(filters.toList())
+        @JvmStatic
         fun not(filter: PropertyFilter) = Not(filter)
     }
 }
