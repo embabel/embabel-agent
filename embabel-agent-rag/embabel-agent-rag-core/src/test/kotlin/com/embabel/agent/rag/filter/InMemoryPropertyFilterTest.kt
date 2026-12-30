@@ -95,6 +95,90 @@ class InMemoryPropertyFilterTest {
             assertTrue(InMemoryPropertyFilter.matchesEntity(PropertyFilter.Eq("owner", "alice"), entity))
             assertFalse(InMemoryPropertyFilter.matchesEntity(PropertyFilter.Eq("owner", "bob"), entity))
         }
+
+        @Test
+        fun `a label test combined with a property test matches when both parts hold`() {
+            val entity = entity(labels = setOf("Person"), properties = mapOf("status" to "active"))
+            val filter = EntityFilter.hasAnyLabel("Person") and PropertyFilter.Eq("status", "active")
+
+            assertTrue(InMemoryPropertyFilter.matchesEntity(filter, entity))
+        }
+
+        @Test
+        fun `a label test combined with a property test fails when the label part fails`() {
+            val entity = entity(labels = setOf("Company"), properties = mapOf("status" to "active"))
+            val filter = EntityFilter.hasAnyLabel("Person") and PropertyFilter.Eq("status", "active")
+
+            assertFalse(InMemoryPropertyFilter.matchesEntity(filter, entity))
+        }
+
+        @Test
+        fun `a label test combined with a property test fails when the property part fails`() {
+            val entity = entity(labels = setOf("Person"), properties = mapOf("status" to "inactive"))
+            val filter = EntityFilter.hasAnyLabel("Person") and PropertyFilter.Eq("status", "active")
+
+            assertFalse(InMemoryPropertyFilter.matchesEntity(filter, entity))
+        }
+
+        @Test
+        fun `an Or over a label test and a property test matches when either part holds`() {
+            val filter = EntityFilter.hasAnyLabel("Person") or PropertyFilter.Eq("role", "admin")
+
+            assertTrue(
+                InMemoryPropertyFilter.matchesEntity(filter, entity(labels = setOf("Person"), properties = emptyMap()))
+            )
+            assertTrue(
+                InMemoryPropertyFilter.matchesEntity(
+                    filter,
+                    entity(labels = setOf("Company"), properties = mapOf("role" to "admin")),
+                )
+            )
+            assertFalse(
+                InMemoryPropertyFilter.matchesEntity(
+                    filter,
+                    entity(labels = setOf("Company"), properties = mapOf("role" to "member")),
+                )
+            )
+        }
+
+        @Test
+        fun `a negated label test excludes entities carrying the label`() {
+            val filter = !EntityFilter.hasAnyLabel("Company")
+
+            assertTrue(InMemoryPropertyFilter.matchesEntity(filter, entity(labels = setOf("Person"))))
+            assertFalse(InMemoryPropertyFilter.matchesEntity(filter, entity(labels = setOf("Company"))))
+        }
+
+        @Test
+        fun `grouped label and property tests follow boolean precedence`() {
+            val accessFilter = (EntityFilter.hasAnyLabel("Person", "Employee") and PropertyFilter.Eq("active", true)) or
+                    PropertyFilter.Eq("role", "admin")
+
+            assertTrue(
+                InMemoryPropertyFilter.matchesEntity(
+                    accessFilter,
+                    entity(labels = setOf("Employee"), properties = mapOf("active" to true)),
+                )
+            )
+            assertFalse(
+                InMemoryPropertyFilter.matchesEntity(
+                    accessFilter,
+                    entity(labels = setOf("Employee"), properties = mapOf("active" to false)),
+                )
+            )
+            assertTrue(
+                InMemoryPropertyFilter.matchesEntity(
+                    accessFilter,
+                    entity(labels = setOf("Company"), properties = mapOf("role" to "admin")),
+                )
+            )
+            assertFalse(
+                InMemoryPropertyFilter.matchesEntity(
+                    accessFilter,
+                    entity(labels = setOf("Company"), properties = mapOf("active" to true, "role" to "member")),
+                )
+            )
+        }
     }
 
     @Nested
@@ -199,6 +283,33 @@ class InMemoryPropertyFilterTest {
 
             assertEquals(1, filtered.size)
             assertEquals("1", filtered.single().match.id)
+        }
+
+        @Test
+        fun `applies a combined label and property entity filter to results`() {
+            val results = listOf(
+                SimpleSimilaritySearchResult(
+                    match = entity("1", labels = setOf("Person"), properties = mapOf("status" to "active")),
+                    score = 0.9,
+                ),
+                SimpleSimilaritySearchResult(
+                    match = entity("2", labels = setOf("Person"), properties = mapOf("status" to "inactive")),
+                    score = 0.8,
+                ),
+                SimpleSimilaritySearchResult(
+                    match = entity("3", labels = setOf("Company"), properties = mapOf("status" to "active")),
+                    score = 0.7,
+                ),
+            )
+            val filter = EntityFilter.hasAnyLabel("Person") and PropertyFilter.Eq("status", "active")
+
+            val filtered = InMemoryPropertyFilter.filterResults(
+                results,
+                metadataFilter = null,
+                entityFilter = filter,
+            )
+
+            assertEquals(listOf("1"), filtered.map { it.match.id })
         }
 
         @Test
