@@ -19,8 +19,9 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 
-/** Verifies [LabelFilter] construction. */
+/** Verifies [LabelFilter] construction, and that the map evaluator beside it leaves label filters alone. */
 class LabelFilterTest {
 
     @Nested
@@ -68,6 +69,18 @@ class LabelFilterTest {
             assertFailsWith<IllegalArgumentException> {
                 LabelFilter.HasAnyLabel(emptySet())
             }
+        }
+    }
+
+    @Nested
+    inner class MapEvaluation {
+
+        @Test
+        fun `InMemoryPropertyFilter never matches a label filter, which needs an evaluator that reads labels`() {
+            val filter = LabelFilter.hasAnyLabel("Person")
+
+            assertFalse(InMemoryPropertyFilter.matches(filter, mapOf("labels" to setOf("Person"))))
+            assertFalse(InMemoryPropertyFilter.matches(filter and PropertyFilter.eq("a", 1), mapOf("a" to 1)))
         }
     }
 }
