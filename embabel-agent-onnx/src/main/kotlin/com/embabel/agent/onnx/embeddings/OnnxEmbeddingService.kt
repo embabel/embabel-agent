@@ -25,6 +25,9 @@ import com.embabel.common.ai.model.PricingModel
 import tools.jackson.databind.annotation.JsonSerialize
 import java.nio.LongBuffer
 import java.nio.file.Path
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 /**
  * Local embedding service using ONNX Runtime for inference and DJL HuggingFace tokenizer.
@@ -44,10 +47,25 @@ class OnnxEmbeddingService(
 
     override val pricingModel: PricingModel = PricingModel.ALL_YOU_CAN_EAT
 
+    // Embeds hold the read lock for the whole native call and close() takes the
+    // write lock, so the session and tokenizer are never freed under an embed
+    // that is still running on another thread.
+    private val lifecycleLock = ReentrantReadWriteLock()
+
+    @Volatile
+    private var closed = false
+
     override fun embed(text: String): FloatArray = embed(listOf(text)).first()
 
     override fun embed(texts: List<String>): List<FloatArray> {
         if (texts.isEmpty()) return emptyList()
+        return lifecycleLock.read {
+            check(!closed) { "OnnxEmbeddingService is closed" }
+            embedLocked(texts)
+        }
+    }
+
+    private fun embedLocked(texts: List<String>): List<FloatArray> {
         val encodings = texts.map { tokenizer.encode(it) }
         val batchSize = encodings.size
         val maxSeqLen = encodings.maxOf { it.ids.size }
@@ -88,8 +106,15 @@ class OnnxEmbeddingService(
     }
 
     override fun close() {
-        session.close()
-        tokenizer.close()
+        lifecycleLock.write {
+            if (closed) return
+            closed = true
+            try {
+                session.close()
+            } finally {
+                tokenizer.close()
+            }
+        }
     }
 
     companion object {
