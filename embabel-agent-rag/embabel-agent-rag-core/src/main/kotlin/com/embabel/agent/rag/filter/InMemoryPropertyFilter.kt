@@ -74,9 +74,16 @@ object InMemoryPropertyFilter {
     /**
      * Test if a [NamedEntityData] matches a [PropertyFilter], including support for
      * [EntityFilter.HasAnyLabel] label-based filtering.
+     *
+     * Composite filters ([PropertyFilter.And], [PropertyFilter.Or], [PropertyFilter.Not]) are
+     * evaluated recursively so that label tests check the entity's labels and property tests
+     * check its properties, on the same entity.
      */
     fun matchesEntity(filter: PropertyFilter, entity: NamedEntityData): Boolean = when (filter) {
         is EntityFilter.HasAnyLabel -> entity.labels().any { it in filter.labels }
+        is PropertyFilter.And -> filter.filters.all { matchesEntity(it, entity) }
+        is PropertyFilter.Or -> filter.filters.any { matchesEntity(it, entity) }
+        is PropertyFilter.Not -> !matchesEntity(filter.filter, entity)
         else -> GenericPropertyFilter.matches(filter, entity.properties)
     }
 

@@ -16,6 +16,9 @@
 package com.embabel.agent.rag.service.support
 
 import com.embabel.agent.core.DataDictionary
+import com.embabel.agent.filter.PropertyFilter
+import com.embabel.agent.rag.filter.EntityFilter
+import com.embabel.agent.rag.filter.InMemoryPropertyFilter
 import com.embabel.agent.rag.model.SimpleNamedEntityData
 import com.embabel.common.ai.model.EmbeddingService
 import com.embabel.common.core.types.TextSimilaritySearchRequest
@@ -464,6 +467,64 @@ class InMemoryNamedEntityDataRepositoryTest {
             for (v in this) norm += v * v
             norm = kotlin.math.sqrt(norm)
             return if (norm > 0) FloatArray(size) { this[it] / norm } else this
+        }
+    }
+
+    @Nested
+    inner class CombinedEntityFilterTest {
+
+        private lateinit var repository: InMemoryNamedEntityDataRepository
+
+        @BeforeEach
+        fun setup() {
+            repository = InMemoryNamedEntityDataRepository(emptyDictionary)
+            repository.save(
+                SimpleNamedEntityData(
+                    id = "person-active",
+                    name = "Ada Consultant",
+                    description = "Advisory consultant",
+                    labels = setOf("Person"),
+                    properties = mapOf("status" to "active")
+                )
+            )
+            repository.save(
+                SimpleNamedEntityData(
+                    id = "person-inactive",
+                    name = "Bob Consultant",
+                    description = "Former consultant",
+                    labels = setOf("Person"),
+                    properties = mapOf("status" to "inactive")
+                )
+            )
+            repository.save(
+                SimpleNamedEntityData(
+                    id = "company-active",
+                    name = "Acme Consultant",
+                    description = "Consultant network",
+                    labels = setOf("Company"),
+                    properties = mapOf("status" to "active")
+                )
+            )
+        }
+
+        @Test
+        fun `search results filtered by a combined label and property filter keep only entities matching both`() {
+            val request = TextSimilaritySearchRequest(
+                query = "consultant",
+                similarityThreshold = 0.0,
+                topK = 10
+            )
+            val results = repository.textSearch(request)
+            assertEquals(3, results.size)
+
+            val filter = EntityFilter.hasAnyLabel("Person") and PropertyFilter.Eq("status", "active")
+            val filtered = InMemoryPropertyFilter.filterResults(
+                results,
+                metadataFilter = null,
+                entityFilter = filter
+            )
+
+            assertEquals(listOf("person-active"), filtered.map { it.match.id })
         }
     }
 }
