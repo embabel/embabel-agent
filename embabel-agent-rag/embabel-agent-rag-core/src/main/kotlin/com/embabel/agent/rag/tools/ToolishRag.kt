@@ -86,8 +86,8 @@ fun interface ResultsListener {
  * Useful for multi-tenant scenarios where searches should be scoped to a specific owner.
  * The filter is applied transparently - the LLM does not see or control it.
  * @param labelFilter optional filter applied to the labels of the results.
- * Named for its [LabelFilter] type, which filters any [com.embabel.agent.data.Datum] by its labels, not only
- * entities: it was `entityFilter` in 1.5.x. Non-entity results such as chunks pass through unless
+ * Named for its [LabelFilter] type, a filter on labels that is not tied to entities: it was `entityFilter` in 1.5.x.
+ * Applied in memory it tests the labels of entities only, so non-entity results such as chunks pass through unless
  * [entitiesOnly] is set.
  * The filter is applied transparently - the LLM does not see or control it.
  * @param entitiesOnly whether searches should exclude non-entity results such as chunks.
@@ -279,8 +279,9 @@ data class ToolishRag @JvmOverloads constructor(
      * Set a label filter to apply to all searches.
      * Filters on labels rather than metadata.
      * The filter is applied transparently - the LLM does not see or control it.
-     * Named for its [LabelFilter] type, which filters any [com.embabel.agent.data.Datum] by its labels, not only
-     * entities: it was `withEntityFilter` in 1.5.x.
+     * Named for its [LabelFilter] type, a filter on labels that is not tied to entities: it was `withEntityFilter`
+     * in 1.5.x. Applied in memory it tests the labels of entities only; non-entity results such as chunks pass
+     * through unless [entitiesOnly] is set.
      */
     fun withLabelFilter(filter: LabelFilter): ToolishRag =
         copy(labelFilter = filter)

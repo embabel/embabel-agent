@@ -32,6 +32,8 @@ sealed interface LabelFilter : ObjectFilter {
      * Matches data that have at least one of the specified labels.
      *
      * Labels are matched case-sensitively against [com.embabel.agent.data.Datum.labels].
+     * Which results a store tests is the store's: the in-memory fallback tests entities only, and passes
+     * other results, such as chunks, through unchanged.
      */
     data class HasAnyLabel(val labels: Set<String>) : LabelFilter {
         constructor(vararg labels: String) : this(labels.toSet())

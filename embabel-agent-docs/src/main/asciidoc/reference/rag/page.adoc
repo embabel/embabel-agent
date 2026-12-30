@@ -277,7 +277,7 @@ Renamed members of the fundamental types:
 The same parameter is _renamed_ to `labelFilter` wherever it is a `LabelFilter`: `FilteringRegexSearch.regexSearchWithFilter` and the `vectorSearch` and `textSearch` overloads of `NamedEntityDataRepository`.
 So is the filter of `ToolishRag`:
 
-* `ToolishRag.entityFilter` -> `ToolishRag.labelFilter`, and `withEntityFilter(filter)` -> `withLabelFilter(filter)` (_renamed_: the filter is a `LabelFilter`, which filters any `Datum` by its labels, not only entities, and the imports above break callers of this release anyway, so the new name costs them no extra migration)
+* `ToolishRag.entityFilter` -> `ToolishRag.labelFilter`, and `withEntityFilter(filter)` -> `withLabelFilter(filter)` (_renamed_: the filter is a `LabelFilter`, a filter on labels that is not tied to entities, and the imports above break callers of this release anyway, so the new name costs them no extra migration)
 
 The `entityFilter` parameter of `EntityPropertyFilter.filterResults` keeps its name: it is a `PropertyFilter` on the entity's properties.
 
