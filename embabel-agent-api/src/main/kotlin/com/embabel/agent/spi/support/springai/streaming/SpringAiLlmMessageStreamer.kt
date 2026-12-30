@@ -22,15 +22,18 @@ import com.embabel.agent.spi.loop.streaming.LlmInferenceStreamEvent
 import com.embabel.agent.spi.support.springai.SpringAiLlmMessageSender
 import com.embabel.agent.spi.support.springai.toSpringAiMessage
 import com.embabel.agent.spi.support.springai.toEmbabelMessage
+import com.embabel.agent.spi.support.springai.SpringAiNativeThinkingExtractor
 import com.embabel.agent.spi.support.springai.SpringAiNativeUsageReader
 import com.embabel.common.ai.model.NativeUsage
 import com.embabel.agent.spi.support.springai.toEmbabelUsage
 import com.embabel.agent.spi.support.springai.toSpringToolCallbacks
 import com.embabel.agent.spi.support.springai.ToolResponseContentAdapter
 import com.embabel.chat.Message
+import org.springframework.ai.chat.messages.AssistantMessage
 import org.springframework.ai.chat.metadata.DefaultUsage
 import org.springframework.ai.chat.model.ChatModel
 import org.springframework.ai.chat.model.ChatResponse
+import org.springframework.ai.chat.model.Generation
 import org.springframework.ai.chat.model.MessageAggregator
 import org.springframework.ai.chat.prompt.ChatOptions
 import org.springframework.ai.chat.prompt.Prompt
@@ -49,6 +52,8 @@ import reactor.core.publisher.Sinks
  *
  * @param chatModel The Spring AI model for streaming
  * @param chatOptions Options for the LLM call (temperature, model, etc.)
+ * @param nativeThinkingExtractor Tells the provider's reasoning generations apart, as it does for
+ *        [SpringAiLlmMessageSender]
  * @see SpringAiLlmMessageSender for non-streaming equivalent
  */
 internal class SpringAiLlmMessageStreamer(
@@ -57,6 +62,7 @@ internal class SpringAiLlmMessageStreamer(
     private val toolResponseContentAdapter: ToolResponseContentAdapter = ToolResponseContentAdapter.PASSTHROUGH,
     private val promptTokensExcludeCache: Boolean = false,
     private val nativeUsageReader: SpringAiNativeUsageReader = SpringAiNativeUsageReader.NONE,
+    private val nativeThinkingExtractor: SpringAiNativeThinkingExtractor = SpringAiNativeThinkingExtractor.NOOP,
 ) : LlmMessageStreamer {
 
     override fun stream(
@@ -106,35 +112,23 @@ internal class SpringAiLlmMessageStreamer(
         // assembled assistant response. The aggregate becomes the terminal SPI event;
         // this adapter deliberately performs no tool execution.
         chatModel.stream(prompt).publish { responses ->
+            // A chunk can hold several generations: Google GenAI makes one of each part of Gemini's
+            // response, so a thought and the start of the answer can arrive together. Read them all.
             val content = responses
-                .flatMapIterable { response ->
-                    val output = response.result?.output ?: return@flatMapIterable emptyList()
-                    // Ollama supplies a separate reasoning delta. Anthropic marks the text itself.
-                    val thinking = output.metadata["thinking"]
-                    buildList<LlmInferenceStreamEvent> {
-                        if (thinking is String && thinking.isNotEmpty()) {
-                            add(LlmInferenceStreamEvent.NativeThinking(thinking))
-                        }
-                        val text = output.text
-                        if (!text.isNullOrEmpty()) {
-                            add(
-                                if (thinking == true) LlmInferenceStreamEvent.NativeThinking(text)
-                                else LlmInferenceStreamEvent.Content(text)
-                            )
-                        }
-                    }
-                }
+                .flatMapIterable { response -> response.results.flatMap { inferenceEvents(it.output) } }
             val completion = MessageAggregator()
                 .aggregate(
-                    responses.doOnNext { response ->
-                        response.metadata?.usage?.let { usage ->
-                            usage.cacheReadInputTokens?.takeIf { it > 0 }?.let { cacheRead = it }
-                            usage.cacheWriteInputTokens?.takeIf { it > 0 }?.let { cacheWrite = it }
-                            // The aggregate drops provider usage, so read it from the chunk that carries it.
-                            // An all-zero record (e.g. Gemini's trailing chunk) is no measurement; keep the last one.
-                            nativeUsageReader.read(usage)?.takeUnless { it == NativeUsage() }?.let { nativeUsage = it }
+                    responses
+                        .doOnNext { response ->
+                            response.metadata?.usage?.let { usage ->
+                                usage.cacheReadInputTokens?.takeIf { it > 0 }?.let { cacheRead = it }
+                                usage.cacheWriteInputTokens?.takeIf { it > 0 }?.let { cacheWrite = it }
+                                // The aggregate drops provider usage, so read it from the chunk that carries it.
+                                // An all-zero record (e.g. Gemini's trailing chunk) is no measurement; keep the last one.
+                                nativeUsageReader.read(usage)?.takeUnless { it == NativeUsage() }?.let { nativeUsage = it }
+                            }
                         }
-                    },
+                        .map(::withoutReasoning),
                     aggregate::tryEmitValue,
                 )
                 .then(aggregate.asMono())
@@ -163,5 +157,56 @@ internal class SpringAiLlmMessageStreamer(
             // Keep the model reachable until the stream terminates so cleanup cannot close its clients mid-stream.
             Reference.reachabilityFence(chatModel)
         }
+    }
+
+    /**
+     * The events of one generation of a streamed chunk. Ollama supplies a separate reasoning delta,
+     * and Anthropic marks the text itself. A provider that sends its reasoning as generations of
+     * their own, such as Google GenAI, is recognised by [nativeThinkingExtractor].
+     */
+    private fun inferenceEvents(output: AssistantMessage): List<LlmInferenceStreamEvent> {
+        val thinking = output.metadata["thinking"]
+        return buildList {
+            if (thinking is String && thinking.isNotEmpty()) {
+                add(LlmInferenceStreamEvent.NativeThinking(thinking))
+            }
+            val text = output.text
+            if (!text.isNullOrEmpty()) {
+                add(
+                    if (thinking == true || nativeThinkingExtractor.isReasoningGeneration(output)) {
+                        LlmInferenceStreamEvent.NativeThinking(text)
+                    } else {
+                        LlmInferenceStreamEvent.Content(text)
+                    }
+                )
+            }
+        }
+    }
+
+    /**
+     * [MessageAggregator] reads only the first generation of each chunk. When a chunk has more than
+     * one, or its only generation is reasoning, this hands the aggregator one generation with what
+     * the chunk adds to the assembled message: the text of the generations that are not reasoning,
+     * every tool call in order, and the metadata of every generation, so provider state such as
+     * Gemini's thoughtSignatures reaches the next request. Reasoning text was already emitted as
+     * [LlmInferenceStreamEvent.NativeThinking], and stays out of the message, as it does in
+     * [SpringAiLlmMessageSender]. Any other chunk is passed on unchanged.
+     */
+    private fun withoutReasoning(response: ChatResponse): ChatResponse {
+        val outputs = response.results.map { it.output }
+        if (outputs.isEmpty() || (outputs.size == 1 && !nativeThinkingExtractor.isReasoningGeneration(outputs[0]))) {
+            return response
+        }
+        val merged = AssistantMessage.builder()
+            .content(
+                outputs
+                    .filterNot { nativeThinkingExtractor.isReasoningGeneration(it) }
+                    .mapNotNull { it.text }
+                    .joinToString("")
+            )
+            .toolCalls(outputs.flatMap { it.toolCalls ?: emptyList() })
+            .properties(outputs.mapNotNull { it.metadata }.fold(emptyMap()) { acc, metadata -> acc + metadata })
+            .build()
+        return ChatResponse(listOf(Generation(merged, response.results.first().metadata)), response.metadata)
     }
 }

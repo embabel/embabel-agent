@@ -43,8 +43,11 @@ missing or blank ID. Provider adapters must not execute those calls themselves.
 ==== Native and prompt-based thinking
 
 The provider adapter identifies native thinking. The Spring AI adapter emits
-`LlmInferenceStreamEvent.NativeThinking` for Anthropic text marked with `metadata["thinking"] == true`
-and for Ollama reasoning supplied as a string in `metadata["thinking"]`.
+`LlmInferenceStreamEvent.NativeThinking` for Anthropic text marked with `metadata["thinking"] == true`,
+for Ollama reasoning supplied as a string in `metadata["thinking"]`, and for each generation that the
+provider's `SpringAiNativeThinkingExtractor` classifies as reasoning, such as a Gemini thought part.
+The adapter reads every generation of a chunk, in order. It leaves reasoning text out of the message in
+`Complete`, and keeps the tool calls and the metadata of every generation, such as Gemini's thought signatures.
 When Ollama sends reasoning and answer text in the same chunk, the adapter emits the reasoning first.
 Prompt-based reasoning arrives as `Content` and passes through the JSONL parser, which recognizes
 markers such as `<think>`. Both paths produce `StreamingEvent.Thinking` in `createObjectStreamWithThinking()`.

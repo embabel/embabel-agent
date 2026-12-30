@@ -242,6 +242,7 @@ data class SpringAiLlmService @JvmOverloads constructor(
             toolResponseContentAdapter = toolResponseContentAdapter,
             promptTokensExcludeCache = promptTokensExcludeCache,
             nativeUsageReader = nativeUsageReader,
+            nativeThinkingExtractor = nativeThinkingExtractor,
         )
     }
 
