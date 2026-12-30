@@ -85,7 +85,10 @@ fun interface ResultsListener {
  * @param metadataFilter optional filter applied to [com.embabel.agent.data.Datum.metadata].
  * Useful for multi-tenant scenarios where searches should be scoped to a specific owner.
  * The filter is applied transparently - the LLM does not see or control it.
- * @param entityFilter optional filter applied to the labels of the results.
+ * @param labelFilter optional filter applied to the labels of the results.
+ * Named for its [LabelFilter] type, which filters any [com.embabel.agent.data.Datum] by its labels, not only
+ * entities: it was `entityFilter` in 1.5.x. Non-entity results such as chunks pass through unless
+ * [entitiesOnly] is set.
  * The filter is applied transparently - the LLM does not see or control it.
  * @param entitiesOnly whether searches should exclude non-entity results such as chunks.
  */
@@ -100,7 +103,7 @@ data class ToolishRag @JvmOverloads constructor(
     val hints: List<PromptContributor> = listOf(),
     val listener: ResultsListener? = null,
     val metadataFilter: PropertyFilter? = null,
-    val entityFilter: LabelFilter? = null,
+    val labelFilter: LabelFilter? = null,
     val maxZoomOutChars: Int = ResultExpanderTools.DEFAULT_MAX_ZOOM_OUT_CHARS,
     val maxReadSectionChars: Int = SectionReadingTools.DEFAULT_MAX_READ_SECTION_CHARS,
     /**
@@ -173,7 +176,7 @@ data class ToolishRag @JvmOverloads constructor(
                         textSearch = searchOperations,
                         searchFor = textSearchFor,
                         metadataFilter = metadataFilter,
-                        labelFilter = entityFilter,
+                        labelFilter = labelFilter,
                         resultsListener = listener,
                         searchDefaults = searchDefaults,
                         resultExpander = searchOperations as? ResultExpander,
@@ -196,7 +199,7 @@ data class ToolishRag @JvmOverloads constructor(
                     RegexSearchTools(
                         regexSearch = searchOperations,
                         metadataFilter = metadataFilter,
-                        labelFilter = entityFilter,
+                        labelFilter = labelFilter,
                         resultsListener = listener,
                         entitiesOnly = entitiesOnly,
                         formatter = formatter,
@@ -214,7 +217,7 @@ data class ToolishRag @JvmOverloads constructor(
         vectorSearch,
         vectorSearchFor,
         metadataFilter,
-        entityFilter,
+        labelFilter,
         listener,
         searchDefaults,
         searchOperations as? ResultExpander,
@@ -276,9 +279,11 @@ data class ToolishRag @JvmOverloads constructor(
      * Set a label filter to apply to all searches.
      * Filters on labels rather than metadata.
      * The filter is applied transparently - the LLM does not see or control it.
+     * Named for its [LabelFilter] type, which filters any [com.embabel.agent.data.Datum] by its labels, not only
+     * entities: it was `withEntityFilter` in 1.5.x.
      */
-    fun withEntityFilter(filter: LabelFilter): ToolishRag =
-        copy(entityFilter = filter)
+    fun withLabelFilter(filter: LabelFilter): ToolishRag =
+        copy(labelFilter = filter)
 
     /**
      * Limit search results to named entities.

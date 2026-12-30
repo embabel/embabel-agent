@@ -243,7 +243,7 @@ Code that needs only entities can depend on `embabel-agent-entity` alone.
 *Migrating from 1.5.x:* this is a breaking change for any application that imports these types.
 The entity types and the fundamental types moved out of `com.embabel.agent.rag`, the filters out of `com.embabel.agent.filter`, and the old names are gone: there are no aliases, except `com.embabel.agent.api.common.Embedding` and the deprecated `com.embabel.agent.rag.filter.PropertyFilter`.
 Update each import, and rebuild code compiled against the old names.
-Two types are also renamed and four members renamed or moved; each is marked _renamed_ or _moved_ below.
+Two types are also renamed and six members renamed or moved; each is marked _renamed_ or _moved_ below.
 
 The fundamental types, now in `embabel-agent-data`:
 
@@ -275,6 +275,11 @@ Renamed members of the fundamental types:
 * `RetrievableIdentifier.forChunk(id)` -> `Chunk.identifier(id)`, in `com.embabel.agent.rag.model` (_moved_ to rag-core: a chunk is a RAG type)
 
 The same parameter is renamed to `labelFilter` wherever it is a `LabelFilter`: `RegexSearchOperations.regexSearchWithFilter` and the `vectorSearch` and `textSearch` overloads of `NamedEntityDataRepository`.
+So is the filter of `ToolishRag`:
+
+* `ToolishRag.entityFilter` -> `ToolishRag.labelFilter`, and `withEntityFilter(filter)` -> `withLabelFilter(filter)` (_renamed_: the filter is a `LabelFilter`, which filters any `Datum` by its labels, not only entities, and the imports above break callers of this release anyway, so the new name costs them no extra migration)
+
+The `entityFilter` parameter of `EntityPropertyFilter.filterResults` keeps its name: it is a `PropertyFilter` on the entity's properties.
 
 `ContentElement`, `Chunk` and the other document types keep their `com.embabel.agent.rag.model` imports, and so do the rest of the `com.embabel.agent.rag.service` types (`RagRequest`, `RegexSearchOperations`, `ResultExpander` and so on).
 
@@ -925,7 +930,7 @@ Since `LabelFilter` extends `PropertyFilter`, all filter types share the same `a
 
 ====== Entity-only results
 
-An entity filter leaves non-entity results such as chunks unchanged. To select only matching entities from a mixed
+A label filter leaves non-entity results such as chunks unchanged. To select only matching entities from a mixed
 result set, set `entitiesOnly` on `ToolishRag`:
 
 [source,kotlin]
@@ -936,7 +941,7 @@ val rag = ToolishRag(
     name = "people-search",
     description = "Search for people",
     searchOperations = repository,
-    entityFilter = LabelFilter.hasAnyLabel("Person"),
+    labelFilter = LabelFilter.hasAnyLabel("Person"),
     entitiesOnly = true,
 )
 ----
@@ -1010,12 +1015,12 @@ val accessFilter = (eq("owner", userId) and ne("status", "deleted")) or
 ----
 ====
 
-====== Metadata vs Entity Filters
+====== Metadata vs Label Filters
 
 `ToolishRag` accepts two separate filter parameters:
 
 - **`metadataFilter`**: A `PropertyFilter` that filters on the `metadata` map of `Datum` objects. Metadata is typically ingestion-time information like source URI, ingestion date, owner ID, etc.
-- **`entityFilter`**: A `LabelFilter` that filters on entity properties and labels. For `NamedEntityData`, this filters on the `properties` map and `labels()`. For typed entities, reflection is used to access top-level fields.
+- **`labelFilter`**: A `LabelFilter` that filters results by their labels. For `NamedEntityData`, this matches `labels()`. Results that are not entities, such as chunks, pass through unchanged unless `entitiesOnly` is set. A `LabelFilter` matches labels only: a property condition combined with it (`LabelFilter.hasAnyLabel("Person") and PropertyFilter.eq("status", "active")`) is a `PropertyFilter`, which `withLabelFilter` does not accept.
 
 [tabs]
 ====
@@ -1026,13 +1031,13 @@ Java::
 // Filter on metadata (e.g., which user owns the document)
 PropertyFilter metadataFilter = PropertyFilter.eq("ownerId", currentUserId);
 
-// Filter on entity labels and properties
-LabelFilter entityFilter = LabelFilter.hasAnyLabel("Person");
+// Filter on labels
+LabelFilter labelFilter = LabelFilter.hasAnyLabel("Person");
 
 // Apply both filters
 ToolishRag scopedRag = toolishRag
     .withMetadataFilter(metadataFilter)
-    .withEntityFilter(entityFilter);
+    .withLabelFilter(labelFilter);
 ----
 
 Kotlin::
@@ -1042,17 +1047,17 @@ Kotlin::
 // Filter on metadata (e.g., which user owns the document)
 val metadataFilter = PropertyFilter.eq("ownerId", currentUserId)
 
-// Filter on entity labels and properties (combine label filtering with property filtering)
-val entityFilter = LabelFilter.hasAnyLabel("Person") and PropertyFilter.eq("status", "active")
+// Filter on labels (any of them matches)
+val labelFilter = LabelFilter.hasAnyLabel("Person", "Organization")
 
 // Apply both filters
 val scopedRag = toolishRag
     .withMetadataFilter(metadataFilter)
-    .withEntityFilter(entityFilter)
+    .withLabelFilter(labelFilter)
 ----
 ====
 
-In most cases, you'll use metadata filters for access control and entity filters for type-based and business logic filtering.
+In most cases, you'll use metadata filters for access control and label filters for type-based filtering.
 
 ===== Neo4j Cypher Filtering
 

@@ -20,6 +20,7 @@ import com.embabel.agent.api.tool.Tool
 import com.embabel.agent.api.tool.ToolObject
 import com.embabel.agent.core.support.safelyGetToolsFrom
 import com.embabel.agent.data.Retrievable
+import com.embabel.agent.data.filter.LabelFilter
 import com.embabel.agent.data.filter.PropertyFilter
 import com.embabel.agent.data.search.CoreSearchOperations
 import com.embabel.agent.data.search.FilteringTextSearch
@@ -1210,6 +1211,22 @@ class ToolishRagTest {
 
             assertEquals(50_000, updated.maxZoomOutChars)
             assertEquals(ResultExpanderTools.DEFAULT_MAX_ZOOM_OUT_CHARS, original.maxZoomOutChars)
+        }
+
+        @Test
+        fun `withLabelFilter returns new instance with updated labelFilter`() {
+            val vectorSearch = mockk<VectorSearch>()
+            val original = ToolishRag(name = "test", description = "Test", searchOperations = vectorSearch)
+            val metadataFilter = PropertyFilter.eq("ownerId", "alice")
+            val labelFilter = LabelFilter.hasAnyLabel("Person")
+
+            val updated = original
+                .withMetadataFilter(metadataFilter)
+                .withLabelFilter(labelFilter)
+
+            assertEquals(labelFilter, updated.labelFilter)
+            assertEquals(metadataFilter, updated.metadataFilter)
+            assertNull(original.labelFilter)
         }
     }
 

@@ -108,6 +108,9 @@ object EntityPropertyFilter {
     /**
      * Filter results using both metadata and entity filters.
      * Both filters must match for a result to be included.
+     *
+     * @param entityFilter filter on the entity's properties (and labels, when it holds a [LabelFilter]);
+     * a [PropertyFilter], so not renamed to `labelFilter`
      */
     fun <T> filterResults(
         results: List<SimilarityResult<T>>,

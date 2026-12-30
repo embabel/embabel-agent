@@ -110,7 +110,7 @@ val rag = ToolishRag(
     description = "Search for people",
     searchOperations = repository,
     metadataFilter = PropertyFilter.eq("tenant", tenantId),
-    entityFilter = LabelFilter.hasAnyLabel("Person")
+    labelFilter = LabelFilter.hasAnyLabel("Person")
 )
 ```
 
@@ -135,14 +135,14 @@ the same filter to be used for searches that return both chunks and entities.
 
 ## Entity-only results
 
-Set `entitiesOnly` with an entity filter when a mixed search should exclude chunks:
+Set `entitiesOnly` with a label filter when a mixed search should exclude chunks:
 
 ```kotlin
 val rag = ToolishRag(
     name = "people-search",
     description = "Search for people",
     searchOperations = repository,
-    entityFilter = LabelFilter.hasAnyLabel("Person"),
+    labelFilter = LabelFilter.hasAnyLabel("Person"),
     entitiesOnly = true,
 )
 ```
