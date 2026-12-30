@@ -3,7 +3,8 @@
 The types for working with data: values that can be retrieved and embedded,
 the contracts for searching them, and the filters that narrow a search.
 
-RAG and the entity SPI both build on these types. They live in a module of
+RAG and the entity SPI (the interface an entity store implements, in
+`embabel-agent-entity`) both build on these types. They live in a module of
 their own so that code which only searches or filters data needs nothing else,
 and so that neither RAG nor entities has to depend on the other to share them.
 This module depends only on `embabel-common-core`. It names no agent, entity or
@@ -35,7 +36,7 @@ embabel-agent-rag-core ──> embabel-agent-entity ──> embabel-agent-data
 - `embabel-agent-api` depends on it only for `Embedding`:
   `com.embabel.agent.api.common.Embedding` is an alias of
   `com.embabel.agent.data.embedding.Embedding`.
-- This module never points up. It must not name a class in `com.embabel.agent.api`,
+- This module depends on none of the modules above it. It must not name a class in `com.embabel.agent.api`,
   `com.embabel.agent.entity` or `com.embabel.agent.rag`. A test in rag-core
   (`MovedEntityClassesLoadTest`) checks the class files for this.
 
@@ -53,7 +54,8 @@ import com.embabel.agent.data.search.FilteringVectorSearch
 import com.embabel.common.core.types.SimilarityResult
 import com.embabel.common.core.types.TextSimilaritySearchRequest
 
-// Active people only: the ten best matches scoring at least 0.7
+// The ten best matches with a similarity of at least 0.7,
+// among data labelled Person whose metadata says they are active adults
 fun <T : Retrievable> searchActivePeople(
     search: FilteringVectorSearch,
     query: String,
@@ -62,13 +64,13 @@ fun <T : Retrievable> searchActivePeople(
     search.vectorSearchWithFilter(
         request = TextSimilaritySearchRequest(query, 0.7, 10),
         clazz = type,
-        metadataFilter = eq("status", "active") and gte("score", 0.8),
+        metadataFilter = eq("status", "active") and gte("age", 18),
         labelFilter = LabelFilter.hasAnyLabel("Person"),
     )
 
 // A store with no native filtering can test a filter in memory
-val active = eq("status", "active") and gte("score", 0.8)
-InMemoryPropertyFilter.matches(active, mapOf("status" to "active", "score" to 0.9)) // true
+val activeAdult = eq("status", "active") and gte("age", 18)
+InMemoryPropertyFilter.matches(activeAdult, mapOf("status" to "active", "age" to 30)) // true
 ```
 
 From Java the factories are static: `PropertyFilter.eq(...)`,

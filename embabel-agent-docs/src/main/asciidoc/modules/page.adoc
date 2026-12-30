@@ -35,7 +35,7 @@ The following are modules intended for direct use (versus supporting infrastruct
 
 | `embabel-agent-data`
 | This repo
-| Data root
+| Core data, search and filter types
 | The fundamental types for working with data, under `com.embabel.agent.data`: `Datum`, `Retrievable` and `RetrievableIdentifier`; `Embedding`, `Embeddable` and `Embedded` in `.embedding`; the `SearchOperations` contracts in `.search`; `PropertyFilter`, `ObjectFilter`, `InMemoryPropertyFilter` and `LabelFilter` in `.filter`. It depends only on `embabel-common-core`.
 | Stable
 

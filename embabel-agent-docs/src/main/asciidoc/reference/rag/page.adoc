@@ -194,6 +194,9 @@ This hierarchical model enables advanced RAG capabilities like "zoom out" to par
 
 ===== Named Entities
 
+A named entity is a domain object, such as a person or a product, that has an id, a name and a description, and can be linked to other entities by relationships.
+An application declares its entity types as subtypes of `NamedEntity`, and stores them through a `NamedEntityDataRepository`.
+
 The entity types live in the `embabel-agent-entity` module, under `com.embabel.agent.entity`:
 
 [cols="2,3"]
@@ -213,7 +216,7 @@ The entity types live in the `embabel-agent-entity` module, under `com.embabel.a
 | `EntityPropertyFilter`, `matchesEntityFilter`
 |===
 
-The fundamental types they extend are in the `embabel-agent-data` module, the data root, which depends only on `embabel-common-core` and knows nothing of agents, entities or RAG:
+The fundamental types they extend are in the `embabel-agent-data` module, which depends only on `embabel-common-core` and knows nothing of agents, entities or RAG:
 
 [cols="2,3"]
 |===
@@ -300,7 +303,7 @@ The entity types, in `embabel-agent-entity`:
 * `com.embabel.agent.rag.filter.InMemoryPropertyFilter` -> `com.embabel.agent.entity.filter.EntityPropertyFilter` (_renamed_, so that it no longer shares a name with `com.embabel.agent.data.filter.InMemoryPropertyFilter`)
 * `com.embabel.agent.rag.filter.matchesEntityFilter` -> `com.embabel.agent.entity.filter.matchesEntityFilter`
 
-From Java, `EntityFilterKt.matchesEntityFilter` is now `MatchesEntityFilterKt.matchesEntityFilter`, and `InMemoryPropertyFilter.INSTANCE` of rag-core is `EntityPropertyFilter`, whose methods are static, so `EntityPropertyFilter.filterResults(...)` needs no `INSTANCE`.
+From Java, `EntityFilterKt.matchesEntityFilter` is now `MatchesEntityFilterKt.matchesEntityFilter`, and `com.embabel.agent.rag.filter.InMemoryPropertyFilter.INSTANCE` is `EntityPropertyFilter`, whose methods are static, so `EntityPropertyFilter.filterResults(...)` needs no `INSTANCE`.
 The factories of `PropertyFilter` and `LabelFilter` are static too, so Java calls `PropertyFilter.eq(...)` and `LabelFilter.hasAnyLabel(...)`.
 `NamedEntity.dataDictionaryFromPackages` finds types by package, so a scan of `com.embabel.agent.rag` no longer finds `SimpleNamedEntityData`; scan `com.embabel.agent.entity.model` for it.
 ====

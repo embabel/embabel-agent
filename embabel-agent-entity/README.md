@@ -3,11 +3,15 @@
 The entity SPI: named entities, the relationships between them, and the
 repository a provider implements to store and search them.
 
-It is a module of its own so that a provider of entities (Dice's graph store,
-or the in-memory one here) doesn't have to pull in RAG, and so that RAG without
-a graph doesn't carry an entity concept it doesn't use. It is also the seam
-that lets exactly one provider own entities at runtime. It builds only on
-`embabel-agent-data` and `embabel-agent-api`.
+A named entity is a domain object, such as a person or a company, that has an
+id, a name and a description, and can be linked to other entities.
+
+It is a module of its own so that a provider of entities (the graph store in
+[Dice](https://github.com/embabel/dice), or the in-memory one here) doesn't
+have to pull in RAG, and so that RAG without a graph doesn't carry an entity
+concept it doesn't use. An application has one provider: the repository bean
+it defines (see "The SPI" below). It builds only on `embabel-agent-data` and
+`embabel-agent-api`.
 
 ## Packages
 
@@ -28,7 +32,7 @@ search contracts in `embabel-agent-data` (`CoreSearchOperations`,
 read.
 
 The platform registers no `NamedEntityDataRepository` bean. An application
-defines one, as it does a Lucene store. Dice provides the store-backed one;
+defines one, as it does a Lucene store. Dice provides one backed by a graph store;
 `InMemoryNamedEntityDataRepository` keeps entities in memory, for tests and
 small applications.
 
@@ -124,8 +128,8 @@ The [RAG reference](../embabel-agent-docs/src/main/asciidoc/reference/rag/page.a
 
 ## Coming from 1.5.x
 
-These types used to live in `com.embabel.agent.rag`, and rag-core's
-`InMemoryPropertyFilter` is now `EntityPropertyFilter`.
+These types used to live in `com.embabel.agent.rag`, and
+`com.embabel.agent.rag.filter.InMemoryPropertyFilter` is now `EntityPropertyFilter`.
 The "Migrating from 1.5.x" note under "Named Entities" in the
 [RAG reference](../embabel-agent-docs/src/main/asciidoc/reference/rag/page.adoc)
 lists every old name and its new one.
