@@ -52,7 +52,7 @@ interface Datum {
     ) + metadata
 
     /**
-     * Labels of the entity. In Neo, this might include multiple labels.
+     * Labels of this datum. In Neo, this might include multiple labels.
      * In a relational database, this might be a single table name.
      */
     @Schema(

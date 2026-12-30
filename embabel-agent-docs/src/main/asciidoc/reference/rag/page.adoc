@@ -863,7 +863,7 @@ import com.embabel.agent.data.filter.PropertyFilter;
 LabelFilter personFilter = LabelFilter.hasAnyLabel("Person");
 
 // Filter by multiple labels (OR semantics - entity must have ANY of these labels)
-LabelFilter entityFilter = LabelFilter.hasAnyLabel("Person", "Organization");
+LabelFilter labelFilter = LabelFilter.hasAnyLabel("Person", "Organization");
 
 // Combine HasAnyLabel with property filters using fluent API
 PropertyFilter simpleCombo = LabelFilter.hasAnyLabel("Person")
@@ -904,7 +904,7 @@ import com.embabel.agent.data.filter.PropertyFilter.Companion.gte
 val personFilter = LabelFilter.hasAnyLabel("Person")
 
 // Filter by multiple labels (OR semantics - entity must have ANY of these labels)
-val entityFilter = LabelFilter.hasAnyLabel("Person", "Organization")
+val labelFilter = LabelFilter.hasAnyLabel("Person", "Organization")
 
 // Combine HasAnyLabel with property filters using fluent API
 val simpleCombo = LabelFilter.hasAnyLabel("Person") and eq("status", "active")

@@ -23,7 +23,7 @@ PropertyFilter (sealed interface)
 ### Usage
 
 ```kotlin
-import com.embabel.agent.rag.filter.PropertyFilter.Companion.*
+import com.embabel.agent.data.filter.PropertyFilter.Companion.*
 
 // Simple equality
 val ownerFilter = eq("owner", "alice")
@@ -51,14 +51,14 @@ Filters entities that have at least one of the specified labels:
 
 ```kotlin
 import com.embabel.agent.data.filter.LabelFilter
-import com.embabel.agent.rag.filter.PropertyFilter.Companion.eq
-import com.embabel.agent.rag.filter.PropertyFilter.Companion.gte
+import com.embabel.agent.data.filter.PropertyFilter.Companion.eq
+import com.embabel.agent.data.filter.PropertyFilter.Companion.gte
 
 // Filter by single label
 val personFilter = LabelFilter.hasAnyLabel("Person")
 
 // Filter by multiple labels (OR semantics - entity must have ANY of these labels)
-val entityFilter = LabelFilter.hasAnyLabel("Person", "Organization")
+val labelFilter = LabelFilter.hasAnyLabel("Person", "Organization")
 
 // Combine HasAnyLabel with property filters using fluent API
 val simpleCombo = LabelFilter.hasAnyLabel("Person") and eq("status", "active")
@@ -130,7 +130,7 @@ val filtered = EntityPropertyFilter.filterResults(
 )
 ```
 
-Entity filters apply only to `NamedEntityData`. Non-entity results such as chunks pass through unchanged, which allows
+Label filters apply only to `NamedEntityData`. Non-entity results such as chunks pass through unchanged, which allows
 the same filter to be used for searches that return both chunks and entities.
 
 ## Entity-only results
