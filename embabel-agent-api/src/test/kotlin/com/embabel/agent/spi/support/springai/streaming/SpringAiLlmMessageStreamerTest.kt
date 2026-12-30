@@ -21,6 +21,7 @@ import com.embabel.agent.spi.loop.streaming.LlmInferenceStreamEvent
 import com.embabel.agent.spi.loop.streaming.StreamingToolLoop
 import com.embabel.chat.AssistantMessageWithToolCalls
 import com.embabel.chat.UserMessage
+import com.embabel.agent.spi.support.springai.ReasoningGenerationThinkingExtractor
 import com.embabel.agent.spi.support.springai.SpringAiNativeUsageReader
 import com.embabel.common.ai.model.LlmMetadata
 import com.embabel.common.ai.model.NativeUsage
@@ -30,6 +31,7 @@ import io.mockk.mockk
 import io.mockk.slot
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -171,6 +173,90 @@ class SpringAiLlmMessageStreamerTest {
     }
 
     @Test
+    fun `streams thought parts as native thinking and keeps them out of the assembled answer`() {
+        // A thought-only chunk, a chunk with the last thought and the start of the answer, and the
+        // rest of the answer: the JSON of a structured answer is split across the last two chunks.
+        every { chatModel.stream(any<Prompt>()) } returns Flux.just(
+            parts(thought("The hottest month? ")),
+            parts(thought("July."), answer("{\"name\":\"Ju")),
+            parts(answer("ly\",\"temperature\":98}")),
+        )
+        val streamer = SpringAiLlmMessageStreamer(chatModel, chatOptions, nativeThinkingExtractor = thoughtParts)
+
+        StepVerifier.create(streamer.streamInference(listOf(UserMessage("Hi")), emptyList()))
+            .expectNext(
+                LlmInferenceStreamEvent.NativeThinking("The hottest month? "),
+                LlmInferenceStreamEvent.NativeThinking("July."),
+                LlmInferenceStreamEvent.Content("{\"name\":\"Ju"),
+                LlmInferenceStreamEvent.Content("ly\",\"temperature\":98}"),
+            )
+            .assertNext { event ->
+                val completion = assertInstanceOf(LlmInferenceStreamEvent.Complete::class.java, event)
+                assertEquals("{\"name\":\"July\",\"temperature\":98}", completion.message.content)
+            }
+            .verifyComplete()
+    }
+
+    @Test
+    fun `assembles a streamed tool call turn with its signatures, call order and usage but not the thought`() {
+        val signature = byteArrayOf(7, 7)
+        every { chatModel.stream(any<Prompt>()) } returns Flux.just(
+            parts(thought("Look both up. ")),
+            ChatResponse(
+                listOf(thought("Then compare."), toolCalls(signature, "call-1", "call-2")),
+                ChatResponseMetadata.builder().usage(DefaultUsage(100, 20, 120)).build(),
+            ),
+        )
+        val streamer = SpringAiLlmMessageStreamer(chatModel, chatOptions, nativeThinkingExtractor = thoughtParts)
+
+        val events = streamer.streamInference(listOf(UserMessage("Compare 1 and 2")), emptyList())
+            .collectList()
+            .block()!!
+
+        assertEquals(
+            listOf(
+                LlmInferenceStreamEvent.NativeThinking("Look both up. "),
+                LlmInferenceStreamEvent.NativeThinking("Then compare."),
+            ),
+            events.dropLast(1),
+        )
+        val completion = assertInstanceOf(LlmInferenceStreamEvent.Complete::class.java, events.last())
+        val message = assertInstanceOf(AssistantMessageWithToolCalls::class.java, completion.message)
+        assertEquals("", message.content)
+        assertEquals(listOf("call-1", "call-2"), message.toolCalls.map { it.id })
+        assertSame(signature, (message.metadata["thoughtSignatures"] as List<*>).single())
+        assertEquals(100, completion.usage?.promptTokens)
+        assertEquals(20, completion.usage?.completionTokens)
+    }
+
+    @Test
+    fun `sends streamed tool calls and their signatures back without the thought`() {
+        val signature = byteArrayOf(7, 7)
+        every { chatModel.stream(capture(capturedPrompt)) } returnsMany listOf(
+            Flux.just(parts(thought("Look both up."), toolCalls(signature, "call-1", "call-2"))),
+            Flux.just(parts(answer("Both are in stock."))),
+        )
+        val tool = Tool.of("lookup", "Lookup") { Tool.Result.text("in stock") }
+        val loop = StreamingToolLoop.create(
+            SpringAiLlmMessageStreamer(chatModel, chatOptions, nativeThinkingExtractor = thoughtParts),
+            jacksonObjectMapper(),
+        )
+
+        val output = loop.execute(listOf(UserMessage("Compare 1 and 2")), listOf(tool)).collectList().block()!!
+
+        assertEquals("Both are in stock.", output.last())
+        val history = capturedPrompt.captured.getInstructions()
+        val assistant = history.filterIsInstance<AssistantMessage>().single()
+        assertTrue(assistant.text.isNullOrEmpty())
+        assertEquals(listOf("call-1", "call-2"), assistant.toolCalls.map { it.id() })
+        assertSame(signature, (assistant.metadata["thoughtSignatures"] as List<*>).single())
+        assertEquals(
+            listOf("call-1", "call-2"),
+            history.filterIsInstance<ToolResponseMessage>().flatMap { it.responses }.map { it.id() },
+        )
+    }
+
+    @Test
     fun `preserves the original raw content streaming signature`() {
         every { chatModel.stream(capture(capturedPrompt)) } returns Flux.just(
             ChatResponse(listOf(Generation(AssistantMessage("hello"))))
@@ -260,6 +346,34 @@ class SpringAiLlmMessageStreamerTest {
         listOf(Generation(AssistantMessage(text))),
         ChatResponseMetadata.builder().usage(usage).build(),
     )
+
+    /**
+     * How Google GenAI marks reasoning: it makes a generation of each part of Gemini's response, and a
+     * thought part has `isThought` set. The Google GenAI module wires the same check.
+     */
+    private val thoughtParts = ReasoningGenerationThinkingExtractor { it.metadata["isThought"] == true }
+
+    private fun thought(text: String) = part(text, isThought = true)
+
+    private fun answer(text: String) = part(text, isThought = false)
+
+    private fun part(text: String, isThought: Boolean) = Generation(
+        AssistantMessage.builder()
+            .content(text)
+            .properties(mapOf("isThought" to isThought, "candidateIndex" to 0))
+            .build()
+    )
+
+    /** The generation Google GenAI makes of a chunk's function calls, with the signature Gemini sent. */
+    private fun toolCalls(signature: ByteArray, vararg ids: String) = Generation(
+        AssistantMessage.builder()
+            .content("")
+            .toolCalls(ids.map { AssistantMessage.ToolCall(it, "function", "lookup", "{}") })
+            .properties(mapOf("candidateIndex" to 0, "thoughtSignatures" to listOf(signature)))
+            .build()
+    )
+
+    private fun parts(vararg generations: Generation) = ChatResponse(generations.toList())
 
     @Test
     fun `propagates model streaming errors`() {
