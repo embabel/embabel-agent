@@ -16,11 +16,13 @@
 package com.embabel.agent.config.models.googlegenai
 
 import com.embabel.agent.api.common.Ai
+import com.embabel.agent.api.common.streaming.asStreamingWithValidation
 import com.embabel.agent.autoconfigure.models.googlegenai.AgentGoogleGenAiAutoConfiguration
 import com.embabel.agent.spi.support.springai.SpringAiLlmService
 import com.embabel.common.ai.model.LlmOptions
 import com.embabel.common.ai.model.ReasoningEffort
 import com.embabel.common.ai.model.Thinking
+import com.embabel.common.core.streaming.StreamingEvent
 import com.embabel.common.core.thinking.ThinkingOrigin
 import com.embabel.common.core.thinking.ThinkingResponse
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -39,13 +41,15 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.test.context.ActiveProfiles
+import reactor.core.publisher.Flux
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * #1813 was reported through `thinking().createObject()`. This makes that call on a platform
  * booted with the Google GenAI auto-configuration, against a Gemini stub that answers the way
  * Gemini does with thoughts included: a thought part, then the JSON. The stub keeps the requests
- * it gets, so the tests also check how the budget or the effort is sent.
+ * it gets, so the tests also check how the budget or the effort is sent. It also streams the way
+ * Gemini does (#2411), so `createObjectStreamWithThinking()` is checked through the same wiring.
  */
 @SpringBootTest(
     properties = [
@@ -95,6 +99,19 @@ class GoogleGenAiNativeThinkingPromptRunnerTest(
         assertAnswerAndThought(response)
     }
 
+    @Test
+    fun `streaming with thinking streams the thought and builds the object from the other parts`() {
+        val events = ai.withLlm(LlmOptions(STUB).withThinking(Thinking.withTokenBudget(1024)))
+            .asStreamingWithValidation()
+            .withPrompt("Which month is hottest in Florida?")
+            .createObjectStreamWithThinking(MonthItem::class.java)
+            .collectList()
+            .block()!!
+
+        assertEquals(listOf(MonthItem("July", 98)), events.mapNotNull { it.getObject() })
+        assertEquals(THOUGHT, events.filterIsInstance<StreamingEvent.Thinking>().joinToString("") { it.content })
+    }
+
     private fun assertAnswerAndThought(response: ThinkingResponse<MonthItem>) {
         assertEquals(MonthItem("July", 98), response.result)
         assertEquals(
@@ -135,6 +152,17 @@ class GoogleGenAiNativeThinkingPromptRunnerTest(
                             ).map { Generation(it) }
                         )
                     }
+
+                    // A thought-only chunk, then the last thought with the start of the JSON, then
+                    // the rest of the JSON: Google GenAI makes a generation of each part of a chunk.
+                    override fun stream(prompt: Prompt): Flux<ChatResponse> {
+                        requests.record(prompt)
+                        return Flux.just(
+                            listOf(part(THOUGHT_START, isThought = true)),
+                            listOf(part(THOUGHT_END, isThought = true), part("""{"name":"Ju""", isThought = false)),
+                            listOf(part("""ly","temperature":98}""", isThought = false)),
+                        ).map { chunk -> ChatResponse(chunk.map { Generation(it) }) }
+                    }
                 },
             )
 
@@ -147,6 +175,8 @@ class GoogleGenAiNativeThinkingPromptRunnerTest(
 
     private companion object {
         const val STUB = "gemini-thinking-stub"
-        const val THOUGHT = "The user wants the hottest month in Florida. That is July."
+        const val THOUGHT_START = "The user wants the hottest month in Florida. "
+        const val THOUGHT_END = "That is July."
+        const val THOUGHT = THOUGHT_START + THOUGHT_END
     }
 }
