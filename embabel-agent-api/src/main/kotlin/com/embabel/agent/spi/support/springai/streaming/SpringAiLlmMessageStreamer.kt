@@ -160,15 +160,22 @@ internal class SpringAiLlmMessageStreamer(
     }
 
     /**
-     * The events of one generation of a streamed chunk. Ollama supplies a separate reasoning delta,
-     * and Anthropic marks the text itself. A provider that sends its reasoning as generations of
-     * their own, such as Google GenAI, is recognised by [nativeThinkingExtractor].
+     * The events of one generation of a streamed chunk. Ollama supplies a separate reasoning delta.
+     * Spring AI's Anthropic model marks a thinking delta with `thinking == true` and sends its text
+     * in `thinkingText`, leaving the generation's text empty; text marked with `thinking == true` is
+     * reasoning too. A provider that sends its reasoning as generations of their own, such as
+     * Google GenAI, is recognised by [nativeThinkingExtractor].
      */
     private fun inferenceEvents(output: AssistantMessage): List<LlmInferenceStreamEvent> {
         val thinking = output.metadata["thinking"]
         return buildList {
             if (thinking is String && thinking.isNotEmpty()) {
                 add(LlmInferenceStreamEvent.NativeThinking(thinking))
+            }
+            // AnthropicChatModel.THINKING_TEXT_METADATA_KEY, which this module can't reference.
+            val thinkingText = output.metadata["thinkingText"]
+            if (thinking == true && thinkingText is String && thinkingText.isNotEmpty()) {
+                add(LlmInferenceStreamEvent.NativeThinking(thinkingText))
             }
             val text = output.text
             if (!text.isNullOrEmpty()) {

@@ -157,6 +157,37 @@ class SpringAiLlmMessageStreamerTest {
     }
 
     @Test
+    fun `streams Anthropic thinking sent in thinkingText metadata`() {
+        // Spring AI's AnthropicChatModel sends each thinking delta without text, marked with thinking == true and
+        // the thinking in thinkingText. The block's signature follows in a chunk of its own.
+        fun thinkingDelta(text: String) = ChatResponse(
+            listOf(Generation(AssistantMessage.builder()
+                .properties(mapOf("thinking" to true, "thinkingText" to text))
+                .build()))
+        )
+        val signature = AssistantMessage.builder().properties(mapOf("signature" to "c2lnLTE=")).build()
+        every { chatModel.stream(any<Prompt>()) } returns Flux.just(
+            thinkingDelta("Let me add them. "),
+            thinkingDelta("2 + 2 = 4."),
+            ChatResponse(listOf(Generation(signature))),
+            ChatResponse(listOf(Generation(AssistantMessage("4")))),
+        )
+        val streamer = SpringAiLlmMessageStreamer(chatModel, chatOptions)
+
+        StepVerifier.create(streamer.streamInference(listOf(UserMessage("What is 2 + 2?")), emptyList()))
+            .expectNext(
+                LlmInferenceStreamEvent.NativeThinking("Let me add them. "),
+                LlmInferenceStreamEvent.NativeThinking("2 + 2 = 4."),
+                LlmInferenceStreamEvent.Content("4"),
+            )
+            .assertNext { event ->
+                val completion = assertInstanceOf(LlmInferenceStreamEvent.Complete::class.java, event)
+                assertEquals("4", completion.message.content)
+            }
+            .verifyComplete()
+    }
+
+    @Test
     fun `preserves native thinking text through original raw signature`() {
         val thinking = AssistantMessage.builder()
             .content("native reasoning")
